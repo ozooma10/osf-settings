@@ -3,6 +3,7 @@
 #include "Settings/SettingsSchema.h"
 #include "Settings/SettingsStore.h"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -37,11 +38,11 @@ int TestExtensionPages()
     const auto extension = parse(joins, "basemod-combat");
     check(extension.extends == "basemod" && extension.page == "basemod-combat",
         "extends is parsed and the page starts out as the mod's own");
-    check(extension.dependencies.size() == 1 && extension.dependencies.at("basemod") == SettingsVersion{},
+    check(extension.dependencies.size() == 1 && extension.dependencies.at("basemod").minimum == SettingsVersion{},
         "extending a page implies a dependency on the host");
     auto explicitFloor = joins;
     explicitFloor["dependencies"] = {{ "basemod", "2.0.0" }};
-    check(parse(explicitFloor, "basemod-combat").dependencies.at("basemod") == *SettingsVersion::Parse("2.0.0"),
+    check(parse(explicitFloor, "basemod-combat").dependencies.at("basemod").minimum == *SettingsVersion::Parse("2.0.0"),
         "an explicit minimum version is not replaced by the implied dependency");
 
     for (const auto& bad : { Json("basemod-combat"), Json("internal"), Json("Uppercase"), Json("bad/id"), Json(2), Json("") }) {
@@ -144,8 +145,18 @@ int TestExtensionPages()
     DependencyVersions failedDependencies;
     auto failing = optionalFloor;
     failing["groups"] = Json::array();
-    check(!SettingsJson::ParseSchema(failing, "basemod-combat", error, &failedDependencies) && failedDependencies.empty(),
-        "a failed schema does not report its optional host");
+    check(!SettingsJson::ParseSchema(failing, "basemod-combat", error, &failedDependencies) &&
+        failedDependencies.at("basemod").optional, "a failed schema retains the optional host minimum");
+    const std::array failed{ SettingsLoadError{ "basemod-combat.json", error, true, failedDependencies } };
+    std::vector<ModSettings> hosts;
+    check(DependencyIssues(hosts, failed).empty(), "a failed extension stays quiet about its absent optional host");
+    hosts.push_back({ .schema = oldHost });
+    const auto failedIssues = DependencyIssues(hosts, failed);
+    check(failedIssues.size() == 1 && failedIssues.front().installedVersion == "1.0.0" &&
+        failedIssues.front().requiredVersion == "2.0.0" && failedIssues.front().affectedMods == std::vector<std::string>{ "basemod-combat.json" },
+        "a failed extension names its file and the outdated optional host");
+    hosts.front().schema.version = SettingsVersion::Parse("2.0.0");
+    check(DependencyIssues(hosts, failed).empty(), "a current optional host satisfies a failed extension");
 
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() /

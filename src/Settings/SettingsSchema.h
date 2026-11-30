@@ -111,7 +111,12 @@ namespace OSFSettings
         std::vector<std::variant<SettingDefinition, ActionDefinition>> controls;
     };
 
-    using DependencyVersions = std::map<std::string, SettingsVersion>;
+    struct DependencyRequirement
+    {
+        SettingsVersion minimum;
+        bool optional{}; // Check the minimum only when the provider is installed.
+    };
+    using DependencyVersions = std::map<std::string, DependencyRequirement>;
 
     struct ModSchema
     {

@@ -30,7 +30,7 @@ int TestDependencyVersions()
         { "dependencies", {{ "osfui", "2.1.0" }} }, { "groups", Json::object() }};
     const auto parsed = parse(document);
     check(parsed && parsed->version == version("1.0.0") && parsed->nexusModId == 42 &&
-        parsed->dependencies.size() == 1 && parsed->dependencies.at("osfui") == version("2.1.0"),
+        parsed->dependencies.size() == 1 && parsed->dependencies.at("osfui").minimum == version("2.1.0"),
         "own version, Nexus ID and dependencies load");
 
     for (const auto* id : { "../outside", "bad/id", "con", "internal" }) {
@@ -94,26 +94,33 @@ int TestDependencyVersions()
     auto future = consumer;
     future["dependencies"]["osfsettings"] = "2.0.0";
     future["groups"]["General"] = Json::array({{{"key", "new"}, {"type", "future-control"}, {"default", true}}});
-    check(!SettingsJson::ParseSchema(future, "future", error, &retained) && retained.at("osfsettings") == version("2.0.0"),
+    check(!SettingsJson::ParseSchema(future, "future", error, &retained) && retained.at("osfsettings").minimum == version("2.0.0"),
         "unsupported controls retain validated dependency metadata");
     auto newerFormat = future;
     newerFormat["schemaVersion"] = 2;
     check(!SettingsJson::ParseSchema(newerFormat, "future", error, &retained) &&
-        has(error, "schemaVersion") && retained.at("osfsettings") == version("2.0.0"),
+        has(error, "schemaVersion") && retained.at("osfsettings").minimum == version("2.0.0"),
         "unsupported schema formats retain update guidance");
     std::istringstream duplicate(R"({"groups":{"General":[],"General":[]},"dependencies":{"osfsettings":"2.0.0"}})");
     check(!SettingsJson::ParseSchema(duplicate, "future", error, &retained) &&
-        has(error, "duplicate group") && retained.at("osfsettings") == version("2.0.0"),
+        has(error, "duplicate group") && retained.at("osfsettings").minimum == version("2.0.0"),
         "duplicate groups still fail without losing later dependency metadata");
     auto malformedDependencies = future;
+    for (const char* ambiguous : {
+        R"({"dependencies":{"osfui":"2.0.0","osfui":"1.0.0"},"groups":{}})",
+        R"({"dependencies":{"osfui":"2.0.0"},"dependencies":{"osfui":"1.0.0"},"groups":{}})" }) {
+        std::istringstream input(ambiguous);
+        check(!SettingsJson::ParseSchema(input, "future", error, &retained) && has(error, "duplicate dependenc") && retained.empty(),
+            "ambiguous dependency metadata fails without publishing either version");
+    }
     malformedDependencies["dependencies"]["osfui"] = "invalid";
     check(!SettingsJson::ParseSchema(malformedDependencies, "future", error, &retained) && retained.empty(),
         "invalid dependency metadata does not leak a partially validated map");
-    retained["stale"] = version("1.0.0");
+    retained["stale"] = { version("1.0.0") };
     std::istringstream malformedJson(R"({"dependencies":{"osfsettings":"2.0.0"},)");
     check(!SettingsJson::ParseSchema(malformedJson, "future", error, &retained) && retained.empty(),
         "malformed JSON clears previous metadata without inventing dependencies");
-    retained["stale"] = version("1.0.0");
+    retained["stale"] = { version("1.0.0") };
     check(SettingsJson::ParseSchema(Json{{"groups", Json::object()}}, "plain", error, &retained).has_value() && retained.empty(),
         "omitted dependencies clear previous metadata");
 
@@ -134,7 +141,7 @@ int TestDependencyVersions()
     SettingsStore failedStore;
     failedStore.LoadAll(root / "schemas", root / "values");
     check(failedStore.Mods().size() == 1 && failedStore.LoadErrors().size() == 1 &&
-        failedStore.LoadErrors()[0].dependencies.at("osfsettings") == version("2.0.0"),
+        failedStore.LoadErrors()[0].dependencies.at("osfsettings").minimum == version("2.0.0"),
         "file discovery retains a failed consumer's dependencies");
     issues = DependencyIssues(failedStore.Mods(), failedStore.LoadErrors());
     check(issues.size() == 1 && issues[0].id == "dependency:osfsettings" &&

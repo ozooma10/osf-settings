@@ -66,7 +66,7 @@ namespace OSFSettings::SettingsJson
                 Require(dependencies->is_object(), "dependencies must be an object mapping settings mod ids to minimum versions");
                 for (const auto& [id, minimum] : dependencies->items()) {
                     Require(IsValidModId(id) && id != "internal", "dependency must name a settings mod id: " + id);
-                    result[id] = ReadVersion(minimum, "dependency " + id);
+                    result.emplace(id, DependencyRequirement{ ReadVersion(minimum, "dependency " + id) });
                 }
             }
             return result;
@@ -92,6 +92,9 @@ namespace OSFSettings::SettingsJson
             std::set<std::string> hotkeyIds;
             std::set<std::string> menuIds;
             std::set<std::string> optionValues;
+            std::set<std::string> dependencyIds;
+            bool inDependencies{};
+            bool sawDependencies{};
             bool inGroups{};
             bool inHotkeys{};
             bool inMenus{};
@@ -105,9 +108,17 @@ namespace OSFSettings::SettingsJson
                 [&](int depth, nlohmann::ordered_json::parse_event_t event, nlohmann::ordered_json& value) {
                     if (event == nlohmann::ordered_json::parse_event_t::key) {
                         if (depth == 1) {
+                            inDependencies = value == "dependencies";
+                            if (inDependencies) {
+                                Require(!sawDependencies, "duplicate dependencies object");
+                                sawDependencies = true;
+                            }
                             inGroups = value == "groups";
                             inHotkeys = value == "hotkeys";
                             inMenus = value == "menus";
+                        } else if (depth == 2 && inDependencies) {
+                            const auto& id = value.get_ref<const std::string&>();
+                            Require(dependencyIds.insert(id).second, "duplicate dependency id: " + id);
                         } else if (depth == 2 && inGroups) {
                             const auto& name = value.get_ref<const std::string&>();
                             unique(groupNames.insert(name).second, "duplicate group name: " + name);
@@ -172,13 +183,13 @@ namespace OSFSettings::SettingsJson
                 Require(mod.extends != mod.id, "extends must not name the schema's own mod id");
             }
             mod.dependencies = ReadDependencies(document);
-            // Extending a page needs the host installed, so report it like any other dependency.
-            if (!mod.extends.empty() && !mod.extendsOptional) mod.dependencies.emplace(mod.extends, SettingsVersion{});
-            if (dependencies) {
-                *dependencies = mod.dependencies;
-                // A schema that failed to load joins no page, so an optional host is never missing for it.
-                if (mod.extendsOptional) dependencies->erase(mod.extends);
+            if (mod.extendsOptional) {
+                const auto host = mod.dependencies.find(mod.extends);
+                if (host != mod.dependencies.end()) host->second.optional = true;
+            } else if (!mod.extends.empty()) {
+                mod.dependencies.try_emplace(mod.extends);
             }
+            if (dependencies) *dependencies = mod.dependencies;
             Require(!document.contains("actions"), "top-level actions are no longer supported; move each action into a group with type: action and remove its group field");
             const auto version = document.find("schemaVersion");
             Require(version == document.end() || (version->is_number_integer() && *version == 1), "schemaVersion must be the integer 1 when present");

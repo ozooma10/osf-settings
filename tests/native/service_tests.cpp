@@ -1,5 +1,7 @@
 #include "../FileLock.h"
 #include "API/SettingsApi.h"
+#include "Core/Compatibility.h"
+#include "Diagnostics/DiagnosticsService.h"
 #include "Input/HotkeyInputState.h"
 #include "Settings/SettingsService.h"
 #include "Settings/SettingsJson.h"
@@ -389,6 +391,22 @@ int TestSettingsService()
     invalid["groups"]["main"][0]["key"] = std::string("enabled\0suffix", 14);
     std::string error;
     check(!SettingsJson::ParseSchema(invalid, "sample", error) && error.find("NUL") != std::string::npos, "schema rejects keys truncated by the ABI");
+
+    // A damaged settings page must still get its own diagnostic beside the DLL version check.
+    std::ofstream(schemas / "osfsettings.json") << "{";
+    std::ofstream(schemas / "consumer.json") << R"({"groups":{},"dependencies":{"osfsettings":"65535.65535.65535"}})";
+    auto& startup = SettingsService::Get();
+    startup.Load(schemas, values);
+    auto& diagnostics = DiagnosticsService::Get();
+    const auto failures = SchemaLoadIssues(startup.LoadErrors());
+    check(failures.size() == 1 && failures.front().id == "schema:osfsettings.json" && diagnostics.Report(failures.front()),
+        "a malformed OSF Settings manifest reports its file separately");
+    ReportCompatibilityIssues();
+    const auto issues = diagnostics.Snapshot();
+    const auto dependency = std::ranges::find(issues, "dependency:osfsettings", &ModIssue::id);
+    check(issues.size() == 2 && std::ranges::find(issues, "schema:osfsettings.json", &ModIssue::id) != issues.end() &&
+        dependency != issues.end() && !dependency->installedVersion.empty() && dependency->requiredVersion == "65535.65535.65535",
+        "a malformed page preserves its schema error and reports the running DLL as installed");
     return checks;
 }
 
