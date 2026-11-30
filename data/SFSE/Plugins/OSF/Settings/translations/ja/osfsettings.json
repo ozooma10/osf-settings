@@ -12,6 +12,9 @@
     }
   },
   "ui": {
+    "appearance.issueTitle": "{file} を読み込めませんでした",
+    "appearance.issueImpact": "デフォルトと、ほかのインストール済みテーマは引き続き使用できます。",
+    "appearance.issueFix": "詳細に表示された項目を修正し、Starfieldを再起動してください。",
     "menu.title": "MOD設定",
     "menu.selectedSetting": "選択中の設定",
     "menu.default": "初期値",

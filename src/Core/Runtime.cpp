@@ -1,6 +1,7 @@
 #include "Runtime.h"
 #include "Compatibility.h"
 #include "SettingsDispatcher.h"
+#include "Settings/Localization.h"
 #include "Actions/ActionService.h"
 #include "Diagnostics/DiagnosticsService.h"
 #include "Launcher/LauncherService.h"
@@ -21,6 +22,12 @@ namespace OSFSettings::Runtime
         }
     }
 
+    ThemeStore& Themes()
+    {
+        static ThemeStore themes;
+        return themes;
+    }
+
     bool Initialize() noexcept
     {
         if (!Paths::Initialize()) return false;
@@ -28,6 +35,8 @@ namespace OSFSettings::Runtime
         REX::INFO("Loading schemas from {}", schemaDir.string());
         auto& settings = SettingsService::Get();
         settings.Load(schemaDir, Paths::UserDataDir());
+        Themes().Load(schemaDir.parent_path() / "themes", Paths::UserDataDir());
+        REX::INFO("Menu themes: {} installed, preferred '{}'", Themes().Installed().size(), Themes().Preferred());
         const auto errors = settings.LoadErrors();
         const auto mods = settings.Snapshot();
 
@@ -62,6 +71,16 @@ namespace OSFSettings::Runtime
     void ReportLoadIssues()
     {
         ReportCompatibilityIssues();
+        for (const auto& [file, reason] : Themes().Errors()) {
+            ModIssue issue;
+            issue.modId = "osfsettings";
+            issue.id = "theme:" + file;
+            issue.title = tr("appearance.issueTitle", {{"file", file}});
+            issue.impact = tr("appearance.issueImpact");
+            issue.nextSteps = tr("appearance.issueFix");
+            issue.reason = reason;
+            DiagnosticsService::Get().Report(std::move(issue));
+        }
         for (auto& issue : SchemaLoadIssues(SettingsService::Get().LoadErrors())) {
             if (!DiagnosticsService::Get().Report(std::move(issue))) {
                 REX::ERROR("Could not report a schema load failure in Mod Issues");

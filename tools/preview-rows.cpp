@@ -2,6 +2,7 @@
 #include "OfflineKeyboard.h"
 #include "Menu/SettingRow.h"
 #include "Settings/SettingsJson.h"
+#include "Settings/ThemeStore.h"
 
 #include <fstream>
 #include <iostream>
@@ -10,6 +11,19 @@
 int wmain(int argc, wchar_t** argv)
 {
     try {
+        if (argc == 4 && std::wstring_view(argv[1]) == L"--themes") {
+            OSFSettings::ThemeStore themes;
+            themes.Load(argv[2], argv[3]);
+            nlohmann::json catalog = nlohmann::json::array();
+            for (const auto& theme : themes.Installed()) {
+                nlohmann::json colors = theme.colors;
+                if (theme.badges) colors["badges"] = *theme.badges;
+                catalog.push_back({{"id", theme.id}, {"name", theme.name}, {"colors", std::move(colors)}});
+            }
+            for (const auto& [file, message] : themes.Errors()) std::cerr << file << ": " << message << '\n';
+            std::cout << catalog.dump() << '\n';
+            return 0;
+        }
         if (argc < 3) throw std::runtime_error("Usage: osfsettings-preview-rows keyboard-table.utf16 schema.json [...]");
         LoadOfflineKeyboardTable(argv[1]);
 

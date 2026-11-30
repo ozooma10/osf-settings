@@ -32,10 +32,11 @@ namespace OSFSettings
         enum class Function : std::uintptr_t { GetRows = 1, SetBool, SetInt, SetFloat, SetEnum, Close, Startup, StartupFailed,
             SetKey, BeginKeyCapture, PollKeyCapture, CommitKeyCapture, CancelKeyCapture, BeginNativeBinding, EndNativeBinding, GetIssues,
             RequestBindings, PollBindings, TextInput, SetString, InvokeAction, Revision, Launch, GetLocalization, PollLaunch, OpenIssueModPage, Reset, GetGameplaySources,
-            CommitGameplayChange, CopyIssue };
+            CommitGameplayChange, CopyIssue, GetAppearance, SelectTheme };
         // Movie-callable names and the dispatch id each one carries into Call.
         constexpr std::pair<const char*, Function> kMovieFunctions[]{
             { "getLocalization", Function::GetLocalization }, { "getRows", Function::GetRows },
+            { "getAppearance", Function::GetAppearance }, { "selectTheme", Function::SelectTheme },
             { "getGameplaySources", Function::GetGameplaySources }, { "commitGameplayChange", Function::CommitGameplayChange },
             { "getIssues", Function::GetIssues }, { "openIssueModPage", Function::OpenIssueModPage }, { "copyIssue", Function::CopyIssue },
             { "invokeAction", Function::InvokeAction }, { "revision", Function::Revision },
@@ -205,6 +206,47 @@ namespace OSFSettings
             }
             Text(*params.ret, "state", state);
             Text(*params.ret, "message", message);
+            break;
+        }
+        case Function::GetAppearance: {
+            const auto& themes = Runtime::Themes();
+            const auto* active = themes.Active();
+            root->CreateObject(params.ret);
+            Text(*params.ret, "selected", active ? active->id : "default");
+            Text(*params.ret, "preferred", themes.Preferred());
+            params.ret->SetMember("preferenceError", RE::Scaleform::GFx::Value(themes.HasPreferenceError()));
+            RE::Scaleform::GFx::Value choices, colors;
+            root->CreateArray(&choices);
+            for (const auto& theme : themes.Installed()) {
+                RE::Scaleform::GFx::Value choice;
+                root->CreateObject(&choice);
+                Text(choice, "value", theme.id);
+                Text(choice, "label", theme.name);
+                choices.PushBack(choice);
+            }
+            root->CreateObject(&colors);
+            if (active) {
+                for (const auto& [role, value] : active->colors) colors.SetMember(role.c_str(), RE::Scaleform::GFx::Value(value));
+                if (active->badges) {
+                    RE::Scaleform::GFx::Value badges;
+                    root->CreateArray(&badges);
+                    for (const auto color : *active->badges) badges.PushBack(RE::Scaleform::GFx::Value(color));
+                    colors.SetMember("badges", badges);
+                }
+            }
+            params.ret->SetMember("options", choices);
+            params.ret->SetMember("colors", colors);
+            break;
+        }
+        case Function::SelectTheme: {
+            std::string error;
+            const auto id = ArgString(params, 0);
+            const bool ok = params.argCount == 1 && Runtime::Themes().Select(id, error);
+            if (ok) {
+                DiagnosticsService::Get().Clear("osfsettings", "theme:preferences/appearance.json");
+                REX::INFO("Menu theme selected: {}", id);
+            } else REX::ERROR("Could not save menu theme '{}': {}", id, error);
+            *params.ret = RE::Scaleform::GFx::Value(ok);
             break;
         }
         case Function::GetLocalization: {

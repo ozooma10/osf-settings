@@ -10,7 +10,8 @@ target("osfsettings-preview-rows")
     add_files("preview-rows.cpp", "OfflineKeyboard.cpp", "../src/Input/KeyNames.cpp",
         "../src/Settings/SettingsSchema.cpp", "../src/Settings/SettingsSchemaJson.cpp",
         "../src/Settings/SettingsJson.cpp", "../src/Settings/SettingsVersion.cpp",
-        "../src/Settings/Localization.cpp", "../src/Menu/FloatSlider.cpp", "../src/Menu/SettingRow.cpp")
+        "../src/Settings/Localization.cpp", "../src/Settings/ThemeStore.cpp", "../src/Persistence/AtomicFile.cpp",
+        "../src/Menu/FloatSlider.cpp", "../src/Menu/SettingRow.cpp")
 target_end()
 
 -- Opt-in host profiler; never linked into or installed with the plugin.

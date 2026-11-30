@@ -1,6 +1,7 @@
 #include "Settings/SettingsJson.h"
 #include "Menu/FloatSlider.h"
 #include "Settings/SettingsStore.h"
+#include "Settings/ThemeStore.h"
 
 #include <chrono>
 #include <cmath>
@@ -764,6 +765,58 @@ namespace
     }
 }
 
+static void TestLooseThemes()
+{
+    const auto root = fs::current_path() / "build/tests/themes" / std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto themes = root / "themes", user = root / "user", prefs = user / "preferences/appearance.json";
+    OSFSettings::ThemeStore store;
+    store.Load(themes, user);
+    Check(store.Errors().empty() && !store.Active() && !fs::exists(prefs), "missing optional themes folder is silent and read-only");
+    fs::create_directories(themes);
+    const auto solar = themes / "osf.solar.json";
+    fs::copy_file("examples/themes/OSF Solar/SFSE/Plugins/OSF/Settings/themes/osf.solar.json", solar);
+    auto minimal = Json{{"schemaVersion", 1}, {"name", "Amber"}, {"colors", {{"accent", "#aaBB00"}}}};
+    Write(themes / "amber.json", minimal.dump());
+    auto bad = minimal;
+    bad["colors"]["selectionFlll"] = "#112233";
+    Write(themes / "typo.json", bad.dump());
+    bad = minimal; bad["colors"]["badges"] = Json::array({"#999999"});
+    Write(themes / "badges.json", bad.dump());
+    bad = minimal; bad["colors"]["selectionText"] = "#FFFFFF";
+    Write(themes / "contrast.json", bad.dump());
+    bad = minimal; bad["colors"]["line"] = "#XX0000";
+    Write(themes / "invalid.json", bad.dump());
+    Write(themes / "custom.json", minimal.dump());
+    store.Load(themes, user);
+    Check(store.Errors().size() == 5 && store.Errors().at("typo.json").find("selectionFlll") != std::string::npos,
+        "malformed roles, values, badge length, contrast and reserved IDs are isolated per file");
+    Check(store.Installed().size() == 2 && store.Installed()[0].id == "amber" && store.Installed()[0].colors.size() == 1 &&
+        !store.Installed()[0].badges && !store.Active(), "valid sparse themes sorted by name without applying on install");
+    std::string error;
+    Check(store.Select("osf.solar", error) && store.Active() && store.Active()->colors.at("selectionAccent") == 0x824414 &&
+        store.Active()->badges.value()[5] == 0xE79979 && Json::parse(Read(prefs)) == Json{{"theme","osf.solar"}}, "standalone Solar persists only its ID");
+    Check(!store.Select("../invalid", error) && store.Preferred() == "osf.solar", "failed selection preserves previous preference");
+    fs::rename(solar, root / solar.filename());
+    store.Load(themes, user);
+    Check(!store.Active() && store.Preferred() == "osf.solar", "missing pack falls back without losing preferred ID");
+    fs::rename(root / solar.filename(), solar);
+    store.Load(themes, user);
+    Check(store.Active() && store.Active()->id == "osf.solar", "reinstalled pack reapplies on startup");
+    fs::remove(solar);
+    store.Load(themes, user);
+    Check(store.Select("default", error) && Json::parse(Read(prefs)).at("theme") == "default", "explicit Default supersedes missing preference");
+    Write(prefs, "{malformed");
+    store.Load(root / "no-themes", user);
+    Check(store.Installed().empty() && store.Preferred() == "default" && store.HasPreferenceError(),
+        "a malformed preference keeps Reset available with zero theme packs");
+    Check(store.Select("default", error) && !store.HasPreferenceError() && Json::parse(Read(prefs)).at("theme") == "default",
+        "resetting the fallback theme repairs the malformed preference");
+    store.Load(themes, user);
+    fs::remove(prefs);
+    fs::create_directory(prefs);
+    Check(!store.Select("amber", error) && !store.Active(), "atomic save failure preserves the active palette");
+}
+
 int TestDefaultInheritance();
 
 int main(int argc, char** argv)
@@ -777,6 +830,7 @@ int main(int argc, char** argv)
         TestStore(example, examplePath);
         TestPersistence(example);
         checks += TestDefaultInheritance();
+        TestLooseThemes();
         TestIntegers(example);
         TestFloats(example);
         TestEnums(example);

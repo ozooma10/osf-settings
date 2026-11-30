@@ -12,6 +12,9 @@
     }
   },
   "ui": {
+    "appearance.issueTitle": "Could not load {file}",
+    "appearance.issueImpact": "The menu can still use Default and other installed themes.",
+    "appearance.issueFix": "Correct the field named in the details, then restart Starfield.",
     "menu.title": "MOD SETTINGS",
     "menu.selectedSetting": "SELECTED SETTING",
     "menu.default": "DEFAULT",
