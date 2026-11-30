@@ -8,9 +8,11 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <latch>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
 #include <nlohmann/json.hpp>
 
@@ -548,7 +550,10 @@ namespace
         Write(schemaFile, document.dump(2));
         Write(valuesFile, R"({"formatVersion":1,"values":{}})");
         store.LoadAll(schemas, values);
-        Check(store.LoadErrors().empty() && store.Set("learning", "notificationMode", OSFSettings::EnumValue{}).ok(),
+        for (const auto& issue : store.LoadErrors()) std::cerr << issue.file << ": " << issue.message << '\n';
+        const auto emptyChoice = store.Set("learning", "notificationMode", OSFSettings::EnumValue{});
+        if (!emptyChoice.ok()) std::cerr << valuesFile << ": " << emptyChoice.error << '\n';
+        Check(store.LoadErrors().empty() && emptyChoice.ok(),
             "an empty enum choice can be saved when it is a declared non-default option");
         restarted.LoadAll(schemas, values);
         Check(restarted.LoadErrors().empty() && restarted.GetValue("learning", "notificationMode") == SettingValue{ OSFSettings::EnumValue{} } &&
@@ -687,6 +692,27 @@ namespace
             Check(Read(valuesFile) == committed, "failed atomic replacement preserves the old file");
             Check(store.Set("learning", "notifications", true).ok(), "saving can be retried after the replacement failure is removed");
         }
+        const auto reader = ::CreateFileW(valuesFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Check(reader != INVALID_HANDLE_VALUE, "a short-lived reader opens the committed save");
+        if (reader != INVALID_HANDLE_VALUE) {
+            std::latch started(1);
+            std::thread release([reader, &started] {
+                started.count_down();
+                ::Sleep(4);
+                ::CloseHandle(reader);
+            });
+            started.wait();
+            const auto savedAfterRead = store.Set("learning", "notifications", false);
+            release.join();
+            Check(savedAfterRead.ok() && Json::parse(Read(valuesFile))["values"]["notifications"] == false,
+                "a short-lived read lock allows the same save to finish atomically");
+        }
+        const auto attributes = ::GetFileAttributesW(valuesFile.c_str());
+        Check(::SetFileAttributesW(valuesFile.c_str(), attributes | FILE_ATTRIBUTE_READONLY), "the save fixture can be made read-only");
+        const auto readOnly = store.Set("learning", "notifications", true);
+        ::SetFileAttributesW(valuesFile.c_str(), attributes);
+        Check(!readOnly.ok() && store.GetValue("learning", "notifications") == SettingValue{ false } && Read(valuesFile) == committed,
+            "a permanently read-only file preserves both the saved bytes and the previous value");
 #endif
 
         const auto blocked = root / "blocked";
