@@ -89,13 +89,14 @@ package
             // assertions advance on rendered frames and observable async results.
             if (captures && ++tick % 12) return;
             try {
-                if (getTimer() - waitingSince > 2000) throw new Error("step " + step + " did not become ready");
-                if (!readyForStep()) { readyFrames = 0; return; }
+                if (!readyForStep()) {
+                    if (getTimer() - waitingSince > 2000) throw new Error("step " + step + " did not become ready");
+                    readyFrames = 0; return;
+                }
                 // Allow the menu's activation-frame guard and list rendering to
                 // finish before the next synthetic input event.
                 if (!captures && ++readyFrames < 2) return;
                 readyFrames = 0;
-                waitingSince = getTimer();
                 switch (step++) {
                 case -1:
                     require(Object(menu).startupPhase == "ready" && list != null, "menu ready at root");
@@ -106,13 +107,26 @@ package
                     require(navFocused(), "menu opens in the sidebar");
                     capture("all-mods");
                     if (bindingsOnly) step = 34;
-                    else { userEvent("Accept"); require(!navFocused(), "Accept enters Home from the sidebar"); userEvent("Accept"); }
+                    else { userEvent("Accept"); step = 233; }
                     break;
+                case 233:
+                    require(!navFocused() && !list.disableInput && menu.stage.focus == list, "Accept enters Home from the sidebar");
+                    userEvent("Accept"); step = 0; break;
                 case 0:
                     require(Object(menu).startupPhase == "ready" && list != null, "menu ready");
                     requireGlyphs("SELECTED SETTING");
                     requireGlyphs("Auto-advance stages");
                     require(list.entryCount == 19 && list.GetDataForEntry(0).row.type == "section", "the mod's four groups share one list under headers");
+                    var contributed:Object = list.GetDataForEntry(indexOf("restoreView")).row;
+                    require(contributed.mod == "design-addon" && contributed.page == "design-preview" && contributed.pageTitle == "OSF Animation" &&
+                        indexOf("restoreView") == indexOf("smoothTransitions") + 1 &&
+                        list.GetDataForEntry(indexOf("restoreView") + 1).row.group == "Camera",
+                        "the exported extension control joins its host group before the next heading");
+                    var contributedAction:Object = list.GetDataForEntry(indexOf("rescan")).row;
+                    require(contributedAction.mod == "design-addon" && contributedAction.page == "design-preview" &&
+                        contributedAction.pageTitle == "OSF Animation" && contributedAction.groupSource == "Animation Extras" &&
+                        list.GetDataForEntry(indexOf("debug") - 1).row.title == "Advanced (Animation Extras)",
+                        "the exported extension action retains its host page and attributed section");
                     require(list.selectedEntry.row.key == "autoAdvance", "first setting selected");
                     require(findInput(menu) == null, "menu has no text input");
                     key(Keyboard.F);
@@ -611,9 +625,9 @@ package
                     requireGlyphs("INTERFACES"); requireGlyphs("MODS");
                     list.selectedIndex = 0;
                     require(list.selectedEntry.row.mod == "design-preview", "select the first mod before navigating to the shelf");
-                    require(list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS" && list.GetDataForEntry(1).row.summary == "4 HOTKEYS",
+                    require(list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION" && list.GetDataForEntry(1).row.summary == "4 HOTKEYS",
                         "mod rows summarize settings, actions and hotkeys");
-                    require(homeDetail().title == "OSF Animation" && homeDetail().chips.join() == "13 SETTINGS,2 ACTIONS", "detail card describes the selected mod");
+                    require(homeDetail().title == "OSF Animation" && homeDetail().chips.join() == "13 SETTINGS,2 ACTIONS,1 EXTENSION", "detail card describes the selected mod");
                     userEvent("Right");
                     require(!navFocused(), "Right enters Home from the sidebar");
                     capture("home"); userEvent("Up"); break;
@@ -816,15 +830,18 @@ package
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 212:
                     require(list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
-                        list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS", "panel fixture restores the original Home rows");
+                        list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION", "panel fixture restores the original Home rows");
                     userEvent("Right");
                     MovieClip(list.FindClipForEntry(1)).dispatchEvent(new MouseEvent(MouseEvent.MOUSE_OVER, true));
                     require(list.selectedIndex == 1, "pooled rows restore vanilla hover selection on Home");
                     list.selectedIndex = 0;
                     modPageRows = Object(menu).BGSCodeObj.getRows;
                     Object(menu).BGSCodeObj.getRows = function():Array {
-                        return modPageRows().concat({type:"launcher", mod:"design-preview", modTitle:"Design Preview", key:"studio",
-                            title:"Open studio", hint:"Open this mod's interface.", recentOrder:0, editable:true, message:""});
+                        return modPageRows().concat(
+                            {type:"launcher", mod:"design-addon", page:"design-preview", modTitle:"Animation Extras", key:"studio",
+                                title:"Open add-on studio", hint:"", recentOrder:0, editable:true, message:""},
+                            {type:"launcher", mod:"design-preview", modTitle:"OSF Animation", key:"studio",
+                                title:"Open studio", hint:"", recentOrder:0, editable:true, message:""});
                     };
                     Object(menu).BGSCodeObj.revision = function():String { return "mod-interface"; };
                     step = 222; break;
@@ -833,25 +850,28 @@ package
                     list.selectedIndex = 0; userEvent("Accept"); break;
                 case 224:
                     var localization:Object = menu.loaderInfo.applicationDomain.getDefinition("Localization");
-                    require(list.entryCount == 21 && list.GetDataForEntry(0).row.title == localization.text("home.interfaces") &&
-                        list.GetDataForEntry(1).row.key == "@launcher/studio" && list.GetDataForEntry(1).row.actionState == localization.text("buttons.open") &&
-                        list.GetDataForEntry(2).row.type == "section", "a mod's full page leads with its own interfaces");
+                    require(list.entryCount == 22 && list.GetDataForEntry(0).row.title == localization.text("home.interfaces") &&
+                        list.GetDataForEntry(1).row.key == "@launcher/studio" && list.GetDataForEntry(1).row.mod == "design-addon" &&
+                        list.GetDataForEntry(1).row.actionState == localization.text("buttons.open") &&
+                        list.GetDataForEntry(2).row.key == "@launcher/studio" && list.GetDataForEntry(2).row.mod == "design-preview" &&
+                        list.GetDataForEntry(3).row.type == "section", "a shared page leads with contributed and host interfaces");
                     Object(menu).BGSCodeObj.launch = function(mod:String, id:String):int { launchedInterface = mod + "/" + id; return 0; };
                     list.selectedIndex = 1;
                     Object(menu).ProcessUserEvent("Accept", true);
                     require(launchedInterface == "", "a mod page interface waits for Accept release");
                     Object(menu).ProcessUserEvent("Accept", false); break;
                 case 225:
-                    require(launchedInterface == "design-preview/studio", "a mod page Open button launches its interface");
+                    require(launchedInterface == "design-addon/studio", "the contributed Open button dispatches to its owner");
                     launchedInterface = "";
+                    list.selectedIndex = 2;
                     Object(menu).ProcessUserEvent("Accept", true);
                     key(Keyboard.DOWN);
                     require(list.selectedEntry.row.key == "autoAdvance", "Down can leave a launcher while Accept is held");
                     Object(menu).ProcessUserEvent("Accept", false);
                     require(!launcher.acceptHeld && launchedInterface == "", "Accept release on a setting cancels the launcher press");
-                    list.selectedIndex = 1; step = 227; break;
+                    list.selectedIndex = 2; step = 227; break;
                 case 227:
-                    var launchClip:DisplayObject = list.FindClipForEntry(1) as DisplayObject;
+                    var launchClip:DisplayObject = list.FindClipForEntry(2) as DisplayObject;
                     launchClip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
                     launchClip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
                     launchClip.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true));
@@ -860,11 +880,11 @@ package
                     key(Keyboard.ENTER); key(Keyboard.DOWN);
                     list.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
                     require(!launcher.acceptHeld && launchedInterface == "", "raw keyboard release also cancels a launcher press after moving");
-                    list.selectedIndex = 1; break;
+                    list.selectedIndex = 2; break;
                 case 228:
                     Object(menu).ProcessUserEvent("Accept", true);
                     key(Keyboard.DOWN);
-                    list.selectedIndex = 1;
+                    list.selectedIndex = 2;
                     Object(menu).ProcessUserEvent("Accept", false);
                     require(!launcher.acceptHeld && launchedInterface == "", "returning to the launcher cannot revive a cancelled press");
                     Object(menu).BGSCodeObj.getRows = modPageRows;
@@ -899,6 +919,8 @@ package
                     menu.removeEventListener(Event.ENTER_FRAME, advance);
                     trace("[verify] PASS"); break;
                 }
+                // PNG encoding in this step does not consume the next step's readiness budget.
+                waitingSince = getTimer();
             } catch (error:Error) {
                 menu.removeEventListener(Event.ENTER_FRAME, advance); trace("[verify] FAIL " + error);
             }
@@ -906,6 +928,9 @@ package
         private function readyForStep():Boolean
         {
             if (step == -1) return Object(menu).startupPhase == "ready" && list != null;
+            // Enter Home, open its first mod and type only after the new page owns keyboard focus.
+            if (step == 233 || step == 0) return !navFocused() && menu.stage.focus == list && !list.disableInput &&
+                list.selectedEntry && (step == 233 ? list.entryCount == 3 : list.selectedEntry.row.key == "autoAdvance");
             if (step == 35 || step == 48) return list.entryCount == 41;
             if (step == 100 || step == 105) return Object(findNamed(menu,"keybindingsPage")).gamepad;
             if (step == 103 || step == 108) return !Object(findNamed(menu,"keybindingsPage")).gamepad;
@@ -921,11 +946,11 @@ package
             if (step == 200) return indexOf("panelNumber") >= 0;
             if (step == 209) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 2;
             if (step == 211) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 3;
-            if (step == 223) return launcher.count == 11;
-            if (step == 224) return list.entryCount == 21;
+            if (step == 223) return launcher.count == 12;
+            if (step == 224) return list.entryCount == 22;
             if (step == 226) return launcher.visible && launcher.count == 10;
             if (step == 212) return list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
-                list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS";
+                list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
             return true;
         }
         private function loadingCaptionVisible():Boolean
@@ -955,10 +980,10 @@ package
                 setBool:bridge.setBool, setInt:bridge.setInt, setEnum:bridge.setEnum, invokeAction:bridge.invokeAction};
             panelRows = panelBridge.getRows();
             var advanced:Array = panelRows.filter(function(row:Object, index:int, source:Array):Boolean {
-                return row.mod == "design-preview" && row.group == "Advanced";
+                return row.page == "design-preview" && row.group == "Advanced";
             });
             panelRows = panelRows.filter(function(row:Object, index:int, source:Array):Boolean {
-                return row.mod != "design-preview" || row.group != "Advanced";
+                return row.page != "design-preview" || row.group != "Advanced";
             });
             var debug:Object = advanced.shift();
             debug.value = false;
@@ -967,6 +992,10 @@ package
             var choice:Object = panelRow("panelEnum", "enum", "first");
             choice.options = [{value:"first", label:"First"}, {value:"second", label:"Second"}];
             var binding:Object = panelRow("panelKey", "key", 115); binding.allowUnbound = true; binding.valueName = "F4";
+            disabled.title = "Use scene overrides";
+            number.title = "Transition steps"; number.hint = "Choose how many steps to use between stages.";
+            number.defaultKnown = true; number.defaultValue = "2";
+            choice.title = "Transition order"; binding.title = "Preview shortcut";
             panelRows = panelRows.concat([debug, disabled, number, choice, binding], advanced);
             panelGeneration = 1; panelWrites = 0; panelActions = 0;
             bridge.getRows = function():Array {
@@ -987,7 +1016,8 @@ package
         }
         private function panelRow(key:String, type:String, value:*):Object
         {
-            return {mod:"design-preview", modTitle:"OSF Animation", modDescription:"Panel regression fixture", group:"Advanced",
+            return {mod:"design-addon", modTitle:"Animation Extras", page:"design-preview", pageTitle:"OSF Animation", groupSource:"Animation Extras",
+                modDescription:"Panel regression fixture", group:"Advanced",
                 groupTitle:"Advanced", key:key, type:type, title:key, hint:"Panel edit-session regression", value:value, editable:true,
                 defaultKnown:false};
         }

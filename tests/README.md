@@ -148,8 +148,8 @@ separately; an offline pass leaves its game checks `not-run`.
 This inventory maps features to suites; it is not a measured line/branch coverage
 percentage or a claim that every behavior in a feature has been tested. In
 particular, Gameplay Options currently has preview coverage only.
-The shared-pages mapping includes the native row-exporter tests run in the normal
-preview stage; it does not claim rendered shared-page or in-game acceptance.
+The normal preview stage tests the native row exporter. Both text sizes then
+exercise shared headings, contributor attribution and launcher ownership in the rendered menu.
 Dependency versions and shared pages have no dedicated game cases in this inventory.
 
 The normal/large Features cases exercise value editors, action consumers,

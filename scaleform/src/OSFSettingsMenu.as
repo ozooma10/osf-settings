@@ -557,7 +557,8 @@ package
         {
             var rows:Array = [];
             if (modID && !groupID) for each (var row:Object in allRows) if (row.type == "launcher" && pageOf(row) == modID) {
-                rows.push({type:"action", launcher:row.key, mod:row.mod, key:"@launcher/" + row.key, title:row.title, hint:row.hint,
+                rows.push({type:"action", launcher:row.key, mod:row.mod, modTitle:row.modTitle, page:pageOf(row),
+                    key:"@launcher/" + row.key, title:row.title, hint:row.hint,
                     message:row.message, editable:row.editable, actionState:tr(row.editable ? "buttons.open" : "actions.stateUnavailable"),
                     group:"@interfaces", groupTitle:tr("home.interfaces")});
             }

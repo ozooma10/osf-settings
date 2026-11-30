@@ -92,6 +92,7 @@ package
             for each (var row:XML in config.rows.row) {
                 if (String(row.@type) == "action") {
                     rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
+                        page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
                         group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
                         mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint), type:"action",
                         editable:true, confirmation:String(row.@confirmation), actionState:String(row.@actionState),
@@ -105,6 +106,7 @@ package
                 var choices:Array = [];
                 for each (var option:XML in row.option) choices.push({value:String(option.@value), label:String(option.@label)});
                 rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
+                    page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
                     group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
                     mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint),
                     requiresRestart:String(row.@requiresRestart) == "true", maxLength:int(row.@maxLength),

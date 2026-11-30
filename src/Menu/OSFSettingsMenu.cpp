@@ -440,29 +440,30 @@ namespace OSFSettings
             for (const auto& mod : settings) schemas.push_back(&mod.schema);
             // Fields shared by setting, action, and hotkey rows. The page is where the row is shown;
             // the mod is who owns it, which every read, write and reset still goes through.
-            const auto modRow = [root, &schemas](const ModSettings& mod, const SettingsGroup& group, const std::string& key, const std::string& title) {
-                const auto framing = FrameGroup(schemas, mod.schema, group);
+            const auto modRow = [root](const ModSettings& mod, const SettingsGroup& group, const PageGroup& heading,
+                                       const std::string& key, const std::string& title) {
                 RE::Scaleform::GFx::Value row;
                 root->CreateObject(&row);
                 Text(row, "mod", mod.schema.id);
                 Text(row, "modTitle", mod.schema.title);
                 Text(row, "modDescription", mod.schema.description);
-                Text(row, "page", framing.page->id);
-                Text(row, "pageTitle", framing.page->title);
+                Text(row, "page", heading.page->id);
+                Text(row, "pageTitle", heading.page->title);
                 Text(row, "group", group.id);
-                Text(row, "groupTitle", framing.label);
-                Text(row, "groupSource", framing.source);
+                Text(row, "groupTitle", heading.label);
+                Text(row, "groupSource", heading.source);
                 Text(row, "key", key);
                 Text(row, "title", title);
                 return row;
             };
-            for (const auto index : PageOrder(schemas)) {
-                const auto& mod = settings[index];
-                for (const auto& group : mod.schema.groups) {
+            for (const auto& heading : BuildPageGroups(schemas)) {
+                for (const auto& contribution : heading.contributions) {
+                    const auto& mod = settings[contribution.modIndex];
+                    const auto& group = *contribution.group;
                     for (const auto& control : group.controls) {
                         if (const auto* action = std::get_if<ActionDefinition>(&control)) {
                             const auto state = ActionService::Get().Status(mod.schema.id, action->id);
-                            auto row = modRow(mod, group, action->id, action->label);
+                            auto row = modRow(mod, group, heading, action->id, action->label);
                             Text(row, "type", "action");
                             Text(row, "hint", action->hint);
                             Text(row, "confirmation", action->confirmation);
@@ -476,7 +477,7 @@ namespace OSFSettings
                         const auto& setting = std::get<SettingDefinition>(control);
                         const auto value = mod.values.find(setting.key);
                         if (value == mod.values.end()) continue;
-                        auto row = modRow(mod, group, setting.key, setting.label);
+                        auto row = modRow(mod, group, heading, setting.key, setting.label);
                         Text(row, "hint", setting.hint);
                         const auto presentation = MakeSettingRow(setting, value->second);
                         for (const auto& [name, field] : presentation.fields) {
@@ -510,7 +511,7 @@ namespace OSFSettings
                     for (const auto& hotkey : mod.schema.hotkeys) {
                         if (hotkey.group != group.id) continue;
                         const auto event = NativeHotkeys::EventName(mod.schema.id, hotkey.id);
-                        auto row = modRow(mod, group, hotkey.id, hotkey.label);
+                        auto row = modRow(mod, group, heading, hotkey.id, hotkey.label);
                         Text(row, "action", event);
                         row.SetMember("registered", RE::Scaleform::GFx::Value(NativeHotkeys::FindAction(event) != nullptr));
                         Text(row, "type", "hotkey");

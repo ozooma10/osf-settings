@@ -60,16 +60,18 @@ int wmain(int argc, wchar_t** argv)
         for (auto& schema : loaded) mutableSchemas.push_back(&schema);
         OSFSettings::ResolvePages(mutableSchemas);
         const std::vector<const OSFSettings::ModSchema*> schemas(mutableSchemas.begin(), mutableSchemas.end());
-        for (const auto index : OSFSettings::PageOrder(schemas)) {
-            const auto* schema = schemas[index];
-            output["titles"][schema->id] = schema->title;
-            for (const auto& group : schema->groups) {
-                const auto framing = OSFSettings::FrameGroup(schemas, *schema, group);
+        for (const auto* schema : schemas) {
+            if (!schema->hidden) output["titles"][schema->id] = schema->title;
+        }
+        for (const auto& heading : OSFSettings::BuildPageGroups(schemas)) {
+            for (const auto& contribution : heading.contributions) {
+                const auto* schema = schemas[contribution.modIndex];
+                const auto& group = *contribution.group;
                 for (const auto& control : group.controls) {
                     nlohmann::json row{
                         { "mod", schema->id }, { "modTitle", schema->title }, { "modDescription", schema->description },
-                        { "page", framing.page->id }, { "pageTitle", framing.page->title },
-                        { "group", group.id }, { "groupTitle", framing.label }, { "groupSource", framing.source }
+                        { "page", heading.page->id }, { "pageTitle", heading.page->title },
+                        { "group", group.id }, { "groupTitle", heading.label }, { "groupSource", heading.source }
                     };
                     if (const auto* setting = std::get_if<OSFSettings::SettingDefinition>(&control)) {
                         row["key"] = setting->key;
