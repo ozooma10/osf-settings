@@ -53,9 +53,9 @@ function New-Candidate([string]$Name, [string]$Fault = '') {
 }
 $good = New-Candidate 'valid'
 $candidate = Test-ReleaseArchive $good
-Check ($candidate.files -eq 16) 'Valid archive has all expected payloads including installation and release notes'
+Check ($candidate.files -eq 18) 'Valid archive includes both bundled themes alongside the existing payloads'
 $preserved = Test-ReleaseReinstall $candidate.archive (Join-Path $scratch 'reinstall')
-Check ($preserved.Count -eq 4) 'Archive overlay preserves simulated Documents state and another mod schema'
+Check ($preserved.Count -eq 6) 'Reinstall preserves personal settings, theme preferences and standalone mod files'
 foreach ($fault in @(
     @('traversal','Unexpected or duplicate'), @('duplicate','Unexpected or duplicate'),
     @('test-dll','Instrumented DLL'), @('test-movie','Development movie'),

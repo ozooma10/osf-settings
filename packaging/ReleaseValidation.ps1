@@ -21,6 +21,7 @@ function Get-ReleasePayloadPaths {
         'Interface/OSFSettingsMenu.swf',
         'Interface/OSFSettingsMenu_LRG.swf', 'Scripts/OSFSettings.pex', 'Scripts/Source/OSFSettings.psc',
         'SFSE/Plugins/OSF/Settings/schemas/osfsettings.json',
+        'SFSE/Plugins/OSF/Settings/themes/osf.light.json', 'SFSE/Plugins/OSF/Settings/themes/osf.solar.json',
         'SFSE/Plugins/OSF/Settings/translations/en/osfsettings.json',
         'SFSE/Plugins/OSF/Settings/translations/ja/osfsettings.json', 'SFSE/Plugins/OSFSettings.dll'
     )
@@ -89,6 +90,8 @@ function Test-ReleaseReinstall([string]$Archive, [string]$Directory) {
         'Documents/My Games/Starfield/OSF/Settings/internal.json' = '{"recentLaunchers":[{"mod":"probe","id":"editor"}]}'
         'Documents/My Games/Starfield/ControlMap_Custom.txt' = 'Unrelated Controls sentinel'
         'Data/SFSE/Plugins/OSF/Settings/schemas/othermod.json' = '{"groups":{}}'
+        'Data/SFSE/Plugins/OSF/Settings/themes/other.solar.json' = '{"schemaVersion":1,"name":"Solar","colors":{}}'
+        'Documents/My Games/Starfield/OSF/Settings/preferences/appearance.json' = '{"theme":"other.solar"}'
     }
     foreach ($item in $sentinels.GetEnumerator()) {
         $path = Join-Path $Directory $item.Key

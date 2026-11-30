@@ -1,10 +1,18 @@
 OSF Settings 1.2.0
 
+- Choose Default, Light (cream and teal), or Solar (green, gold, and orange)
+  under Mod Settings > OSF Settings > Appearance > Theme. The menu changes
+  immediately and remembers your choice after restarting Starfield.
+- Theme authors can ship loose JSON palettes as standalone mods. Place each
+  palette at SFSE/Plugins/OSF/Settings/themes/<id>.json and restart the game.
+  The bundled Light and Solar files are working examples. Disabling a selected
+  pack falls back to Default. Re-enabling the pack restores the selection.
 - Added shared settings pages: add-ons can place their controls on another
   mod's page while keeping their own saved values, actions and hotkeys.
   Contributed settings identify the mod that provides them.
 - Added optional page integrations. When the host is absent, integration
   controls, hotkeys and launchers are hidden without losing saved values.
+  Optional hotkeys also follow hosts that register or unregister during play.
 - Added schema-based dependency checks for missing mods and minimum versions.
   Reports refresh when runtime providers change and retain valid dependency
   guidance even when a consumer's settings schema fails validation.
@@ -12,6 +20,8 @@ OSF Settings 1.2.0
   Dependency details show installed/required versions and can open a Nexus
   Mods page when the provider supplies its Nexus ID.
 - Added each mod's interface launchers to its settings page, above its groups.
+- Controls from add-ons that contribute to the same settings group appear
+  together under one heading. Each control still identifies its owning mod.
 - Fixed localization falling back to English when the game's language is
   overridden in an INI file, including Japanese mod-manager profiles.
 - Fixed garbled count labels when translated text precedes a placeholder.
