@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import mmap
 from pathlib import Path, PurePosixPath
 import struct
 import subprocess
@@ -10,24 +9,13 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from preview_abc import adapt_callbacks
+from keyboard_table import extract_keyboard_table
 
 
 def export_rows(exporter, executable, output, schema_paths):
-    # Read the engine's UTF-16 table without loading or running the executable.
-    # Locate its header rather than pinning a game-version-specific RVA.
-    prefix = "Backspace\t0x08\t8\nTab\t0x09\t9\n".encode("utf-16-le")
-    with executable.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as game:
-        start = game.find(prefix)
-        if start < 0 or start % 2 or game.find(prefix, start + 1) >= 0:
-            raise ValueError(f"Cannot uniquely locate Starfield's keyboard-name table: {executable}")
-        end = start
-        while end + 2 <= len(game) and game[end:end + 2] != b"\0\0":
-            end += 2
-        if end + 2 > len(game):
-            raise ValueError("Unterminated Starfield keyboard-name table")
-        output.mkdir(parents=True, exist_ok=True)
-        table = output / "keyboard-table.utf16"
-        table.write_bytes(game[start:end])
+    output.mkdir(parents=True, exist_ok=True)
+    table = output / "keyboard-table.utf16"
+    extract_keyboard_table(executable, table)
     result = subprocess.run([str(exporter), str(table), *map(str, schema_paths)],
                             capture_output=True, encoding="utf-8", check=False)
     if result.returncode:

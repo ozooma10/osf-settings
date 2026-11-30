@@ -1,5 +1,5 @@
 #include "SFSE/Impl/PCH.h"
-#include "RE/B/BSInputDeviceManager.h"
+#include "OfflineKeyboard.h"
 #include "Menu/SettingRow.h"
 #include "Settings/SettingsJson.h"
 
@@ -7,41 +7,11 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 
-namespace
-{
-    std::wstring keyboardTable;
-}
-
-// The offline parser uses KeyNames.cpp's table fallback. Only that read-only
-// relocation is available; no engine functions can run in this executable.
-namespace RE
-{
-    BSInputDeviceManager* BSInputDeviceManager::GetSingleton() { return nullptr; }
-}
-
-namespace REL
-{
-    IDDB::IDDB() = default;
-
-    std::uint64_t IDDB::offset(std::uint64_t id) const
-    {
-        if (id != RE::ID::BSWin32KeyboardDevice::KeyNameTable.id())
-            throw std::runtime_error("Unexpected engine relocation in preview: " + std::to_string(id));
-        return reinterpret_cast<std::uintptr_t>(keyboardTable.c_str()) - REX::FModule::GetExecutingModule().GetBaseAddress();
-    }
-}
-
 int wmain(int argc, wchar_t** argv)
 {
     try {
         if (argc < 3) throw std::runtime_error("Usage: osfsettings-preview-rows keyboard-table.utf16 schema.json [...]");
-        std::ifstream table(std::filesystem::path(argv[1]), std::ios::binary | std::ios::ate);
-        if (!table || table.tellg() <= 0 || table.tellg() % sizeof(wchar_t) != 0)
-            throw std::runtime_error("Cannot read UTF-16 keyboard table");
-        keyboardTable.resize(static_cast<std::size_t>(table.tellg()) / sizeof(wchar_t));
-        table.seekg(0);
-        if (!table.read(reinterpret_cast<char*>(keyboardTable.data()), keyboardTable.size() * sizeof(wchar_t)))
-            throw std::runtime_error("Cannot read UTF-16 keyboard table");
+        LoadOfflineKeyboardTable(argv[1]);
 
         nlohmann::json output{ { "rows", nlohmann::json::array() }, { "titles", nlohmann::json::object() } };
         std::vector<OSFSettings::ModSchema> loaded;

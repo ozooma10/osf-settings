@@ -123,6 +123,7 @@ try {
         Invoke-ReleaseProcess 'pwsh' $arguments
         if ($variant.name -eq 'normal') {
             Invoke-ReleaseProcess 'python' @('-B', (Join-Path $repo 'tests/preview_rows_tests.py'))
+            Invoke-ReleaseProcess 'python' @('-B', (Join-Path $repo 'tests/host_profiler_tests.py'))
         }
         $verification = Get-Content -LiteralPath $previewReceipt -Raw | ConvertFrom-Json
         $captures = @($verification.outputs | Where-Object { $_ -like '*.png' } | Get-Item)

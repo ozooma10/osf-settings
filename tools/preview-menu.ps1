@@ -45,7 +45,7 @@ function Build-Preview {
     $prepareArgs = @('--archive', $InterfaceArchive, '--output', $output, '--menu', $movie, '--exporter', $exporter, '--executable', $GameExecutable)
     if ($LargeText) { $prepareArgs += '--large' }
     if ($Issues) { $prepareArgs += @('--issues', (Join-Path $repo 'tests/menu/issues.json')) }
-    $inputs = @($movie, $PSCommandPath, "$PSScriptRoot/BuildCache.ps1", "$PSScriptRoot/prepare-menu-preview.py", "$PSScriptRoot/preview_abc.py", $exporter) + $schemas
+    $inputs = @($movie, $PSCommandPath, "$PSScriptRoot/BuildCache.ps1", "$PSScriptRoot/prepare-menu-preview.py", "$PSScriptRoot/preview_abc.py", "$PSScriptRoot/keyboard_table.py", $exporter) + $schemas
     if ($Issues) { $inputs += Join-Path $repo 'tests/menu/issues.json' }
     $fingerprint = Get-BuildFingerprint -Files $inputs -MetadataFiles @($InterfaceArchive, $GameExecutable) -Values @($variant, [string]$Issues)
     $stamp = Join-Path $output 'assets.stamp'
@@ -93,7 +93,7 @@ function Source-Stamp {
     $files += Get-ChildItem -LiteralPath $PSScriptRoot -File | Where-Object { $_.Extension -in '.py', '.ps1' }
     $files += Get-Item -LiteralPath $schemas
     $files += Get-ChildItem -LiteralPath "$repo/src/Settings", "$repo/src/Menu", "$repo/src/Input" -Recurse -File
-    $files += Get-Item -LiteralPath "$PSScriptRoot/preview-rows.cpp", "$PSScriptRoot/xmake.lua", "$repo/xmake.lua", $GameExecutable, "$repo/data/SFSE/Plugins/OSF/Settings/translations/en/osfsettings.json"
+    $files += Get-Item -LiteralPath "$PSScriptRoot/preview-rows.cpp", "$PSScriptRoot/OfflineKeyboard.h", "$PSScriptRoot/OfflineKeyboard.cpp", "$PSScriptRoot/xmake.lua", "$repo/xmake.lua", $GameExecutable, "$repo/data/SFSE/Plugins/OSF/Settings/translations/en/osfsettings.json"
     if ($Issues) { $files += Get-Item -LiteralPath (Join-Path $repo 'tests/menu/issues.json') }
     ($files | Sort-Object FullName | ForEach-Object { "$($_.FullName):$($_.LastWriteTimeUtc.Ticks):$($_.Length)" }) -join '|'
 }
