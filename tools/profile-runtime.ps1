@@ -17,6 +17,8 @@ $Acceptance = $true; $AcceptancePhase = 'All'; $LargeText = $false
 . (Join-Path $Harness 'scenarios/SettingsAcceptance.ps1')
 $lock = [IO.File]::Open((Join-Path $Harness 'state/runner.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 $outcome = 'blocked'; $message = 'Setup did not complete.'
+$profileSession = $null
+$measuring = $false
 try {
     if (@(Get-GameProcess).Count) { throw '[blocked] A game is already running.' }
     $null = Start-RunArtifacts ('SettingsPerformance-' + $Label)
@@ -39,7 +41,10 @@ try {
         Write-JsonFile (Join-Path $script:Run.path 'fixture-content.json') @(Get-ChildItem $content -File -Recurse | Get-FileHash | Select-Object Path,Hash)
     }
     Write-JsonFile (Join-Path $script:Run.path 'fixture-seed.json') (Read-JsonFile (Join-Path $script:FixtureRoot 'fixture.json'))
-    $null = Start-TestGame
+    # Start-TestGame publishes Session only after it verifies this launch's native
+    # handshake. Keep it even if a later startup check throws.
+    try { $null = Start-TestGame } finally { $profileSession = $script:Session }
+    $measuring = $true
     Write-JsonFile (Join-Path $script:Run.path 'startup.json') (Get-SettingsState)
     $idle = [Diagnostics.Stopwatch]::StartNew()
     $null = Wait-Observed 'ten seconds of loaded idle progression' { Get-GameState } {
@@ -85,10 +90,30 @@ try {
     Assert-Test ($final.performance.dropped -eq 0) 'Profiler aggregation lost no scope records' $final.performance
     Write-JsonFile (Join-Path $script:Run.path 'final.json') $final
     $outcome='passed'; $message='Background startup, idle, repeated menu lifetime, provider transitions and save/load completed. Physical input and interactions were not exercised.'
-} catch { $message=$_.Exception.Message; throw }
-finally {
-    try { Stop-TestGame } finally {
-        if ($script:Run) { Finish-RunArtifacts $outcome $message }
-        $lock.Dispose()
+} catch {
+    $message = $_.Exception.Message
+    if ($measuring -and $message.StartsWith('[failed]')) { $outcome = 'failed' }
+    throw
+} finally {
+    try {
+        if ($profileSession) {
+            $owner = Read-JsonFile (Join-Path $script:StateRoot 'owner.json')
+            if (-not $owner -or -not $profileSession.launchToken -or $owner.launchToken -cne $profileSession.launchToken -or
+                $owner.pid -ne $profileSession.pid -or $owner.processStartFileTime -ne $profileSession.processStartFileTime) {
+                throw 'Game ownership changed since the profiler handshake.'
+            }
+            Stop-TestGame
+        }
+    } catch {
+        if ($outcome -eq 'passed') {
+            $outcome = 'blocked'
+            $message = "Profiler cleanup failed: $($_.Exception.Message)"
+            throw $message
+        }
+        $message += " Cleanup also failed: $($_.Exception.Message)"
+        Write-Warning $message
+    } finally {
+        try { if ($script:Run) { Finish-RunArtifacts $outcome $message } }
+        finally { $lock.Dispose() }
     }
 }

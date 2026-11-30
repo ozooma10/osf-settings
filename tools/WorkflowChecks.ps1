@@ -7,7 +7,7 @@ function Invoke-SettingsContractChecks([string]$Repository, [string]$Harness, [s
             (Get-SmokeSourceIdentity $Repository).sha256, (Get-SmokeSourceIdentity $Harness).sha256)
     } -Outputs { @($cacheLog) } -Action {
         if (Test-Path -LiteralPath $cacheLog) { Remove-Item -LiteralPath $cacheLog -Force }
-        foreach ($test in 'smoke_bench_tests.ps1', 'release_validation_tests.ps1', 'preview_workflow_tests.ps1') {
+        foreach ($test in 'smoke_bench_tests.ps1', 'release_validation_tests.ps1', 'preview_workflow_tests.ps1', 'profiler_workflow_tests.ps1') {
             $arguments = @('-NoProfile','-File',(Join-Path $Repository "tests/$test"))
             if ($test -eq 'release_validation_tests.ps1') { $arguments += @('-Harness', $Harness) }
             & pwsh @arguments 2>&1 | Tee-Object -FilePath $cacheLog -Append | Out-Host
