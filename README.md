@@ -13,6 +13,7 @@ and [installation guide](packaging/README.txt).
 | --- | --- |
 | [Settings](docs/SETTINGS.md) | Define settings and action buttons, read and write values, and respond to changes |
 | [Hotkeys](docs/KEYBINDINGS.md) | Register rebindable actions or open a menu |
+| [Menu themes](docs/MENU_COLOR_MAP.md) | Install a palette or ship a standalone theme mod |
 | [Issue reporting](docs/DIAGNOSTICS.md) | Report and clear problems shown in Mod Issues |
 
 <details>

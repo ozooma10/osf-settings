@@ -111,7 +111,12 @@ namespace OSFSettings
         std::vector<std::variant<SettingDefinition, ActionDefinition>> controls;
     };
 
-    using DependencyVersions = std::map<std::string, SettingsVersion>;
+    struct DependencyRequirement
+    {
+        SettingsVersion minimum;
+        bool optional{}; // Check the minimum only when the provider is installed.
+    };
+    using DependencyVersions = std::map<std::string, DependencyRequirement>;
 
     struct ModSchema
     {
@@ -135,15 +140,20 @@ namespace OSFSettings
         SettingValues DefaultValues() const;
     };
 
-    // How one group's rows are framed on the page they appear on.
-    struct GroupFraming
+    struct GroupContribution
     {
-        const ModSchema* page{}; // Page owner; the mod itself unless its controls were contributed.
-        std::string label; // Heading label, taken from the host when the group merges into one.
-        std::string source; // Contributing mod's title when it alone provides the group; otherwise empty.
+        std::size_t modIndex;
+        const SettingsGroup* group;
     };
-    // Schemas are the complete set of loaded mods, so the page owner can be looked up by id.
-    GroupFraming FrameGroup(std::span<const ModSchema* const> schemas, const ModSchema& mod, const SettingsGroup& group);
+    struct PageGroup
+    {
+        const ModSchema* page;
+        std::string label;
+        std::string source; // Set only when one contributor supplies the entire group.
+        std::vector<GroupContribution> contributions;
+    };
+    // Each visible heading occurs once. Contributions borrow groups from the input snapshot.
+    std::vector<PageGroup> BuildPageGroups(std::span<const ModSchema* const> schemas);
     // Longest chain of extends links followed before a page is treated as unresolvable.
     inline constexpr int MaxPageDepth = 8;
     // Points each schema's page at the mod whose page shows its controls, following extends to the first schema that does not extend another. 

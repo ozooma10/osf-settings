@@ -175,7 +175,7 @@ package
         // Returns the button's left edge so header controls can be laid out right to left.
         private function pageButton(text:String, right:Number, callback:Function, enabled:Boolean = true):Number
         {
-            var label:TextField = MenuStyle.field(text, 4, 0, 300, MenuStyle.SMALL_SIZE + 14, MenuStyle.SMALL_SIZE + 2, MenuStyle.WHITE, true);
+            var label:TextField = MenuStyle.field(text, 4, 0, 300, MenuStyle.SMALL_SIZE + 14, MenuStyle.SMALL_SIZE + 2, MenuPalette.active.text, true);
             label.width = Math.min(300, label.textWidth + 8); MenuStyle.fit(label, text);
             var button:Sprite = new Sprite(); button.x = right - label.width - 8; button.y = MenuStyle.SECTION_TOP - GRID_TOP + 2;
             button.mouseChildren = false; button.buttonMode = enabled; button.alpha = enabled ? 1 : 0.35;
@@ -183,6 +183,11 @@ package
             button.addChild(label);
             if (enabled) button.addEventListener(MouseEvent.CLICK, function(event:MouseEvent):void { callback(); });
             pager.addChild(button); return button.x;
+        }
+        public function applyPalette():void
+        {
+            for (var i:int = 0; i < cards.numChildren; ++i) LauncherCard(cards.getChildAt(i)).applyPalette();
+            pagerState = ""; render();
         }
         private function render():void
         {
@@ -216,7 +221,7 @@ package
             if (displayed.length > capacity) {
                 right = pageButton(">", right, function():void { turnPage(1); }, first + capacity < displayed.length);
                 var position:TextField = MenuStyle.field((int(first / capacity) + 1) + " / " + Math.ceil(displayed.length / capacity),
-                    0, MenuStyle.SECTION_TOP - GRID_TOP + 2, 120, MenuStyle.SMALL_SIZE + 14, MenuStyle.SMALL_SIZE + 2, MenuStyle.MUTED, true);
+                    0, MenuStyle.SECTION_TOP - GRID_TOP + 2, 120, MenuStyle.SMALL_SIZE + 14, MenuStyle.SMALL_SIZE + 2, MenuPalette.active.muted, true);
                 position.width = position.textWidth + 8; position.x = right - position.width - 4; pager.addChild(position);
                 pageButton("<", position.x - 4, function():void { turnPage(-1); }, first > 0);
             }

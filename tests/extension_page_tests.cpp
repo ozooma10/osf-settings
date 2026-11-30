@@ -3,6 +3,7 @@
 #include "Settings/SettingsSchema.h"
 #include "Settings/SettingsStore.h"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -37,11 +38,11 @@ int TestExtensionPages()
     const auto extension = parse(joins, "basemod-combat");
     check(extension.extends == "basemod" && extension.page == "basemod-combat",
         "extends is parsed and the page starts out as the mod's own");
-    check(extension.dependencies.size() == 1 && extension.dependencies.at("basemod") == SettingsVersion{},
+    check(extension.dependencies.size() == 1 && extension.dependencies.at("basemod").minimum == SettingsVersion{},
         "extending a page implies a dependency on the host");
     auto explicitFloor = joins;
     explicitFloor["dependencies"] = {{ "basemod", "2.0.0" }};
-    check(parse(explicitFloor, "basemod-combat").dependencies.at("basemod") == *SettingsVersion::Parse("2.0.0"),
+    check(parse(explicitFloor, "basemod-combat").dependencies.at("basemod").minimum == *SettingsVersion::Parse("2.0.0"),
         "an explicit minimum version is not replaced by the implied dependency");
 
     for (const auto& bad : { Json("basemod-combat"), Json("internal"), Json("Uppercase"), Json("bad/id"), Json(2), Json("") }) {
@@ -58,14 +59,19 @@ int TestExtensionPages()
         "contributors resolve to the host's page and the host keeps its own");
 
     const std::vector<const ModSchema*> schemas{ &loaded[0], &loaded[1], &loaded[2] };
-    const auto merged = FrameGroup(schemas, loaded[1], loaded[1].groups.front());
-    check(merged.page == &loaded[0] && merged.label == "Combat" && merged.source.empty(),
-        "a group the host also declares keeps the host's heading and names nobody");
-    const auto contributed = FrameGroup(schemas, loaded[2], loaded[2].groups.front());
-    check(contributed.page == &loaded[0] && contributed.label == "Interface" && contributed.source == "UI Extras",
+    loaded[1].groups.front().label = "Contributor's translated title";
+    const auto headings = BuildPageGroups(schemas);
+    check(headings.size() == 3 && headings[0].label == "Combat" && headings[1].label == "Audio" &&
+        headings[2].label == "Interface", "shared rows stay under the host's original heading, before the next group");
+    const auto& merged = headings[0];
+    check(merged.page == &loaded[0] && merged.source.empty() && merged.contributions.size() == 2 &&
+        merged.contributions[0].modIndex == 0 && merged.contributions[0].group == &loaded[0].groups[0] &&
+        merged.contributions[1].modIndex == 1 && merged.contributions[1].group == &loaded[1].groups[0],
+        "a shared group keeps the original owners and host-first row order");
+    check(headings[1].source.empty() && headings[1].contributions.size() == 1,
+        "a page owner's own group has no contributor attribution");
+    check(headings[2].page == &loaded[0] && headings[2].source == "UI Extras" && headings[2].contributions.size() == 1,
         "a group only the contributor declares names the contributor");
-    const auto own = FrameGroup(schemas, loaded[0], loaded[0].groups.front());
-    check(own.page == &loaded[0] && own.source.empty(), "a page owner's own groups are never attributed");
 
     const auto order = PageOrder(schemas);
     check(order == std::vector<std::size_t>{ 0, 1, 2 }, "the page owner's rows come before the rows added to it");
@@ -82,9 +88,15 @@ int TestExtensionPages()
     std::vector<ModSchema*> sharedMutable{ &shared[0], &shared[1], &shared[2] };
     ResolvePages(sharedMutable);
     const std::vector<const ModSchema*> sharedSchemas{ &shared[0], &shared[1], &shared[2] };
-    check(FrameGroup(sharedSchemas, shared[1], shared[1].groups.front()).source.empty() &&
-        FrameGroup(sharedSchemas, shared[2], shared[2].groups.front()).source.empty(),
-        "a group two contributors share names neither of them");
+    shared[2].groups.front().label = "Different translation";
+    const auto sharedHeadings = BuildPageGroups(sharedSchemas);
+    check(sharedHeadings.size() == 3 && sharedHeadings.back().contributions.size() == 2 &&
+        sharedHeadings.back().source.empty() && sharedHeadings.back().label == "Interface",
+        "two contributors share one heading with the first label and no single owner");
+    const std::vector<const ModSchema*> partial{ &shared[1], &shared[2] };
+    const auto standalone = BuildPageGroups(partial);
+    check(standalone.size() == 2 && standalone[0].page == partial[0] && standalone[1].page == partial[1],
+        "contributions outside a snapshot's visible hosts keep separate pages");
 
     // A cycle and a missing host both keep their own page; only the cycle is an extension issue.
     std::vector<ModSchema> cycle{ parse(joins, "basemod-combat"), parse(host, "basemod") };
@@ -144,8 +156,18 @@ int TestExtensionPages()
     DependencyVersions failedDependencies;
     auto failing = optionalFloor;
     failing["groups"] = Json::array();
-    check(!SettingsJson::ParseSchema(failing, "basemod-combat", error, &failedDependencies) && failedDependencies.empty(),
-        "a failed schema does not report its optional host");
+    check(!SettingsJson::ParseSchema(failing, "basemod-combat", error, &failedDependencies) &&
+        failedDependencies.at("basemod").optional, "a failed schema retains the optional host minimum");
+    const std::array failed{ SettingsLoadError{ "basemod-combat.json", error, true, failedDependencies } };
+    std::vector<ModSettings> hosts;
+    check(DependencyIssues(hosts, failed).empty(), "a failed extension stays quiet about its absent optional host");
+    hosts.push_back({ .schema = oldHost });
+    const auto failedIssues = DependencyIssues(hosts, failed);
+    check(failedIssues.size() == 1 && failedIssues.front().installedVersion == "1.0.0" &&
+        failedIssues.front().requiredVersion == "2.0.0" && failedIssues.front().affectedMods == std::vector<std::string>{ "basemod-combat.json" },
+        "a failed extension names its file and the outdated optional host");
+    hosts.front().schema.version = SettingsVersion::Parse("2.0.0");
+    check(DependencyIssues(hosts, failed).empty(), "a current optional host satisfies a failed extension");
 
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() /

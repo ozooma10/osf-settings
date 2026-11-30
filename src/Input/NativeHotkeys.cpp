@@ -29,6 +29,13 @@ namespace OSFSettings::NativeHotkeys
         std::map<std::string, Action, std::less<>> g_actions;
         std::vector<std::string> g_registeredActions;
 
+        bool ExtensionVisible(std::string_view mod)
+        {
+            return SettingsService::Get().Inspect(mod, [](const ModSettings* settings) {
+                return settings && !settings->schema.hidden;
+            });
+        }
+
         void HookedParseMappings(RE::ControlMap* map, const char* vanilla)
         {
             const auto definitions = g_hotkeyDefinitions + vanilla;
@@ -54,11 +61,10 @@ namespace OSFSettings::NativeHotkeys
 
     bool Install()
     {
-        //Need to build hotkey definitions that will get pre-pended to vanilla binding map
+        // Native identities must exist before ControlMap loads, including optional extensions
+        // whose hosts can register and unregister later.
         HotkeyInputState::Declarations declarations;
         for (const auto& mod : SettingsService::Get().Snapshot()) {
-            // A hidden integration's hotkeys could be neither seen nor rebound.
-            if (mod.schema.hidden) continue;
             auto& targets = declarations[mod.schema.id];
             for (const auto& hotkey : mod.schema.hotkeys) {
                 const auto event = EventName(mod.schema.id, hotkey.id);
@@ -75,7 +81,8 @@ namespace OSFSettings::NativeHotkeys
                 const auto keyboard = std::format("{:#x}*0", key);
                 g_hotkeyDefinitions += RE::ControlMap::FormatMappingRow(event.c_str(), keyboard.c_str(), "0xff", "0xff",
                     true, false, true, static_cast<std::uint32_t>(mask), 0u, false);
-                g_actions.emplace(event, Action{ event, mod.schema.id, hotkey.id, hotkey.menu });
+                g_actions.emplace(event, Action{ event, mod.schema.id, hotkey.id, hotkey.menu,
+                    mod.schema.extendsOptional ? &ExtensionVisible : nullptr });
                 g_registeredActions.push_back(event);
                 if (!hotkey.menu) {
                     target = HotkeyInputState::Target::Callback;

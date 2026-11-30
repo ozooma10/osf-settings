@@ -9,15 +9,6 @@ package
 
     public final class MenuStyle
     {
-        public static const INK:uint = 0x08151C;
-        public static const WHITE:uint = 0xF1F2EC;
-        public static const MUTED:uint = 0xAABCC6;
-        public static const ROW:uint = 0x24363F;
-        // Under the pointer but not selected: a step lighter than a row.
-        public static const HOVER:uint = 0x344B56;
-        public static const LINE:uint = 0x52646D;
-        public static const ACCENT:uint = 0xDE9D65;
-        public static const RESERVED:uint = 0x52646D;
         // Desk-distance layout on the 1920x1080 stage: navigation at the left, then the
         // list and the detail column. The _LRG movie keeps roomier sizes for Starfield's
         // large menu text option.
@@ -65,8 +56,9 @@ package
             control.y += (rowHeight - bounds.height) / 2 - bounds.y;
         }
         public static function field(text:String, x:Number, y:Number, width:Number, height:Number,
-                                     size:Number, color:uint = WHITE, label:Boolean = false):TextField
+                                     size:Number, color:int = -1, label:Boolean = false):TextField
         {
+            if (color < 0) color = MenuPalette.active.text;
             // Keep the DefineEditText font binding authored by build-scaleform.
             var symbol:MovieClip = label ? new MenuLabelField() : new MenuBodyField();
             var result:TextField = symbol.getChildAt(0) as TextField;

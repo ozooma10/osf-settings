@@ -134,18 +134,19 @@ class PreviewRowsTests(unittest.TestCase):
         def toggle(key):
             return [{"key": key, "type": "bool", "default": True}]
         result = self.export_all([
-            ("basemod", {"title": "Base Mod", "groups": {"Combat": toggle("recoil")}}),
+            ("basemod", {"title": "Base Mod", "groups": {"Combat": toggle("recoil"), "Audio": toggle("volume")}}),
             ("basemod-combat", {"title": "Combat Extras", "extends": "basemod",
                                 "groups": {"Combat": toggle("spread"), "Extras": toggle("tracer")}}),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = json.loads(result.stdout)["rows"]
-        self.assertEqual([row["mod"] for row in rows], ["basemod", "basemod-combat", "basemod-combat"])
+        self.assertEqual([(row["mod"], row["key"]) for row in rows], [
+            ("basemod", "recoil"), ("basemod-combat", "spread"), ("basemod", "volume"), ("basemod-combat", "tracer")])
         self.assertEqual({row["page"] for row in rows}, {"basemod"})
         self.assertEqual({row["pageTitle"] for row in rows}, {"Base Mod"})
         # A shared group keeps the host's heading and names nobody; a new one names its contributor.
-        self.assertEqual([row["groupTitle"] for row in rows], ["Combat", "Combat", "Extras"])
-        self.assertEqual([row["groupSource"] for row in rows], ["", "", "Combat Extras"])
+        self.assertEqual([row["groupTitle"] for row in rows], ["Combat", "Combat", "Audio", "Extras"])
+        self.assertEqual([row["groupSource"] for row in rows], ["", "", "", "Combat Extras"])
 
     def test_unresolved_extends_keeps_its_own_page(self):
         toggle = [{"key": "toggle", "type": "bool", "default": True}]

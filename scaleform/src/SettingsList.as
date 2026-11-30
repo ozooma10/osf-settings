@@ -11,14 +11,22 @@ package
     public final class SettingsList
     {
         private static const NORMAL:ColorTransform = new ColorTransform();
-        // Selected controls draw in ink on the highlighted row.
-        private static const SELECTED:ColorTransform = new ColorTransform(0, 0, 0, 1,
-            MenuStyle.INK >> 16 & 0xFF, MenuStyle.INK >> 8 & 0xFF, MenuStyle.INK & 0xFF, 0);
+        private var normalControl:ColorTransform;
+        private var selectedControl:ColorTransform;
         private var list:Object;
         private var types:Class;
         private var views:Dictionary = new Dictionary(true);
 
-        public function SettingsList(control:Object, entryTypes:Class) { list = control; types = entryTypes; }
+        public function SettingsList(control:Object, entryTypes:Class) {
+            list = control; types = entryTypes; applyPalette();
+        }
+
+        public function applyPalette():void
+        {
+            normalControl = MenuPalette.active.controlTint(false);
+            selectedControl = MenuPalette.active.controlTint(true);
+            for each (var view:Object in views) view.row = null;
+        }
 
         public function resize(width:Number, rowHeight:Number):void
         {
@@ -172,13 +180,13 @@ package
                         slider.maxValue = NumericSetting.steps(row);
                         slider.disableRounding = false; slider.mouseWheelValueChange = 1;
                         if (!sliderDragging) slider.value = NumericSetting.position(row);
-                        slider.transform.colorTransform = selected ? SELECTED : NORMAL;
+                        slider.transform.colorTransform = selected ? selectedControl : normalControl;
                     }
                     if (showStepper) {
                         stepper.textField.visible = false;
                         stepper.width = MenuStyle.CONTROL_WIDTH;
                         MenuStyle.centerControl(stepper as DisplayObject, MenuStyle.CONTROL_X, MenuStyle.CONTROL_WIDTH, height);
-                        stepper.transform.colorTransform = selected ? SELECTED : NORMAL;
+                        stepper.transform.colorTransform = selected ? selectedControl : normalControl;
                     }
                     var border:MovieClip = Object(clip).Border_mc;
                     border.x = 0; border.y = 0; border.width = issue ? IssueStyle.LIST_WIDTH : MenuStyle.LIST_WIDTH;

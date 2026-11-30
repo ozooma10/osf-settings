@@ -1,6 +1,7 @@
 #include "Settings/SettingsJson.h"
 #include "Menu/FloatSlider.h"
 #include "Settings/SettingsStore.h"
+#include "Settings/ThemeStore.h"
 
 #include <chrono>
 #include <cmath>
@@ -8,9 +9,11 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <latch>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
 #include <nlohmann/json.hpp>
 
@@ -548,7 +551,10 @@ namespace
         Write(schemaFile, document.dump(2));
         Write(valuesFile, R"({"formatVersion":1,"values":{}})");
         store.LoadAll(schemas, values);
-        Check(store.LoadErrors().empty() && store.Set("learning", "notificationMode", OSFSettings::EnumValue{}).ok(),
+        for (const auto& issue : store.LoadErrors()) std::cerr << issue.file << ": " << issue.message << '\n';
+        const auto emptyChoice = store.Set("learning", "notificationMode", OSFSettings::EnumValue{});
+        if (!emptyChoice.ok()) std::cerr << valuesFile << ": " << emptyChoice.error << '\n';
+        Check(store.LoadErrors().empty() && emptyChoice.ok(),
             "an empty enum choice can be saved when it is a declared non-default option");
         restarted.LoadAll(schemas, values);
         Check(restarted.LoadErrors().empty() && restarted.GetValue("learning", "notificationMode") == SettingValue{ OSFSettings::EnumValue{} } &&
@@ -687,6 +693,27 @@ namespace
             Check(Read(valuesFile) == committed, "failed atomic replacement preserves the old file");
             Check(store.Set("learning", "notifications", true).ok(), "saving can be retried after the replacement failure is removed");
         }
+        const auto reader = ::CreateFileW(valuesFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Check(reader != INVALID_HANDLE_VALUE, "a short-lived reader opens the committed save");
+        if (reader != INVALID_HANDLE_VALUE) {
+            std::latch started(1);
+            std::thread release([reader, &started] {
+                started.count_down();
+                ::Sleep(4);
+                ::CloseHandle(reader);
+            });
+            started.wait();
+            const auto savedAfterRead = store.Set("learning", "notifications", false);
+            release.join();
+            Check(savedAfterRead.ok() && Json::parse(Read(valuesFile))["values"]["notifications"] == false,
+                "a short-lived read lock allows the same save to finish atomically");
+        }
+        const auto attributes = ::GetFileAttributesW(valuesFile.c_str());
+        Check(::SetFileAttributesW(valuesFile.c_str(), attributes | FILE_ATTRIBUTE_READONLY), "the save fixture can be made read-only");
+        const auto readOnly = store.Set("learning", "notifications", true);
+        ::SetFileAttributesW(valuesFile.c_str(), attributes);
+        Check(!readOnly.ok() && store.GetValue("learning", "notifications") == SettingValue{ false } && Read(valuesFile) == committed,
+            "a permanently read-only file preserves both the saved bytes and the previous value");
 #endif
 
         const auto blocked = root / "blocked";
@@ -738,6 +765,58 @@ namespace
     }
 }
 
+static void TestLooseThemes()
+{
+    const auto root = fs::current_path() / "build/tests/themes" / std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto themes = root / "themes", user = root / "user", prefs = user / "preferences/appearance.json";
+    OSFSettings::ThemeStore store;
+    store.Load(themes, user);
+    Check(store.Errors().empty() && !store.Active() && !fs::exists(prefs), "missing optional themes folder is silent and read-only");
+    fs::create_directories(themes);
+    const auto solar = themes / "osf.solar.json";
+    fs::copy_file("examples/themes/OSF Solar/SFSE/Plugins/OSF/Settings/themes/osf.solar.json", solar);
+    auto minimal = Json{{"schemaVersion", 1}, {"name", "Amber"}, {"colors", {{"accent", "#aaBB00"}}}};
+    Write(themes / "amber.json", minimal.dump());
+    auto bad = minimal;
+    bad["colors"]["selectionFlll"] = "#112233";
+    Write(themes / "typo.json", bad.dump());
+    bad = minimal; bad["colors"]["badges"] = Json::array({"#999999"});
+    Write(themes / "badges.json", bad.dump());
+    bad = minimal; bad["colors"]["selectionText"] = "#FFFFFF";
+    Write(themes / "contrast.json", bad.dump());
+    bad = minimal; bad["colors"]["line"] = "#XX0000";
+    Write(themes / "invalid.json", bad.dump());
+    Write(themes / "custom.json", minimal.dump());
+    store.Load(themes, user);
+    Check(store.Errors().size() == 5 && store.Errors().at("typo.json").find("selectionFlll") != std::string::npos,
+        "malformed roles, values, badge length, contrast and reserved IDs are isolated per file");
+    Check(store.Installed().size() == 2 && store.Installed()[0].id == "amber" && store.Installed()[0].colors.size() == 1 &&
+        !store.Installed()[0].badges && !store.Active(), "valid sparse themes sorted by name without applying on install");
+    std::string error;
+    Check(store.Select("osf.solar", error) && store.Active() && store.Active()->colors.at("selectionAccent") == 0x824414 &&
+        store.Active()->badges.value()[5] == 0xE79979 && Json::parse(Read(prefs)) == Json{{"theme","osf.solar"}}, "standalone Solar persists only its ID");
+    Check(!store.Select("../invalid", error) && store.Preferred() == "osf.solar", "failed selection preserves previous preference");
+    fs::rename(solar, root / solar.filename());
+    store.Load(themes, user);
+    Check(!store.Active() && store.Preferred() == "osf.solar", "missing pack falls back without losing preferred ID");
+    fs::rename(root / solar.filename(), solar);
+    store.Load(themes, user);
+    Check(store.Active() && store.Active()->id == "osf.solar", "reinstalled pack reapplies on startup");
+    fs::remove(solar);
+    store.Load(themes, user);
+    Check(store.Select("default", error) && Json::parse(Read(prefs)).at("theme") == "default", "explicit Default supersedes missing preference");
+    Write(prefs, "{malformed");
+    store.Load(root / "no-themes", user);
+    Check(store.Installed().empty() && store.Preferred() == "default" && store.HasPreferenceError(),
+        "a malformed preference keeps Reset available with zero theme packs");
+    Check(store.Select("default", error) && !store.HasPreferenceError() && Json::parse(Read(prefs)).at("theme") == "default",
+        "resetting the fallback theme repairs the malformed preference");
+    store.Load(themes, user);
+    fs::remove(prefs);
+    fs::create_directory(prefs);
+    Check(!store.Select("amber", error) && !store.Active(), "atomic save failure preserves the active palette");
+}
+
 int TestDefaultInheritance();
 
 int main(int argc, char** argv)
@@ -751,6 +830,7 @@ int main(int argc, char** argv)
         TestStore(example, examplePath);
         TestPersistence(example);
         checks += TestDefaultInheritance();
+        TestLooseThemes();
         TestIntegers(example);
         TestFloats(example);
         TestEnums(example);

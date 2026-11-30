@@ -40,7 +40,12 @@ namespace OSFSettings::NativeBindingsMenu
         std::optional<VisitHook> g_visitHook;
         std::optional<ContextNameHook> g_contextNameHook;
         std::optional<LoadTranslationsHook> g_loadTranslationsHook;
-        std::map<std::string, std::size_t, std::less<>> g_order;
+        struct OrderedAction
+        {
+            std::size_t order;
+            const NativeHotkeys::Action* action;
+        };
+        std::map<std::string, OrderedAction, std::less<>> g_order;
         std::map<std::wstring, std::wstring, std::less<>> g_labels;
         std::vector<Translator::Translation> g_translations;
         thread_local bool g_modRow = false;
@@ -54,10 +59,11 @@ namespace OSFSettings::NativeBindingsMenu
             for (const auto& mod : mods) {
                 for (const auto& hotkey : mod.schema.hotkeys) {
                     const auto event = NativeHotkeys::EventName(mod.schema.id, hotkey.id);
-                    if (!NativeHotkeys::FindAction(event)) continue;
+                    const auto* action = NativeHotkeys::FindAction(event);
+                    if (!action) continue;
                     std::wstring name, label;
                     if (!REX::UTF8_TO_UTF16(event, name) || !REX::UTF8_TO_UTF16(tr("bindings.actionLabel", {{"mod", mod.schema.title}, {"action", hotkey.label}}), label)) continue;
-                    g_order.emplace(event, g_order.size());
+                    g_order.emplace(event, OrderedAction{ g_order.size(), action });
                     // Original context tokens also occur in native conflict text.
                     for (const auto* context : { L"MainGameplay", kModContextLabel }) {
                         const auto token = std::wstring(L"$") + context + L"_" + name;
@@ -103,8 +109,8 @@ namespace OSFSettings::NativeBindingsMenu
             mods.reserve(g_order.size());
             for (const auto& row : definitions) {
                 const auto found = g_order.find(std::string_view(row.event));
-                if (row.context == Context::kMainGameplay && found != g_order.end()) {
-                    mods.emplace_back(found->second, &row);
+                if (row.context == Context::kMainGameplay && found != g_order.end() && found->second.action->IsVisible()) {
+                    mods.emplace_back(found->second.order, &row);
                 }
             }
             std::ranges::stable_sort(mods, {}, &decltype(mods)::value_type::first);

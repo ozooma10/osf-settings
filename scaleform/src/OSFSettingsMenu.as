@@ -37,6 +37,7 @@ package
         private var issues:Array = [];
         private var rootPage:String = "mods";
         private var mods:Array = [];
+        private var homePages:Array = [];
         private var groups:Array = [];
         private var modID:String = "";
         // The open sidebar section's ID; empty while the whole mod is open.
@@ -58,6 +59,12 @@ package
         private var navigationFrame:int = -1;
         private var bar:Object;
         private var background:MovieClip;
+        private var palette:MenuPalette = new MenuPalette();
+        private var appearance:Object;
+        private var paletteBackground:Sprite = new Sprite();
+        private var chrome:Sprite = new Sprite();
+        private var footerBacking:Sprite = new Sprite();
+        private var statusError:Boolean;
         private var menuStage:Stage;
         // Game classes resolved once at startup and used by later input and layout.
         private var global:Object;
@@ -84,6 +91,7 @@ package
         private var empty:TextField;
         private var buttons:Object = {};
         private var footerText:String;
+        private var hintBarWidth:Number = NaN;
         private var footerWidth:Number = NaN;
         private var footerDirty:Boolean = false;
         // Keyboard and gamepad moves carry their direction past section headers.
@@ -133,6 +141,8 @@ package
             starting = true;
             try {
                 Localization.initialize(BGSCodeObj.getLocalization ? BGSCodeObj.getLocalization() : null);
+                if (BGSCodeObj.getAppearance) readAppearance();
+                MenuPalette.active = palette;
                 menuStage = stage; buildMenu(); initialized = true;
                 // The menu opens in the sidebar, on Home.
                 startupPhase = "populate settings"; refresh(false); focusNav(true);
@@ -143,7 +153,7 @@ package
             }
         }
         private function label(text:String, x:Number, y:Number, width:Number, height:Number,
-                               size:Number, color:uint = 0xF1F2EC, condensed:Boolean = false):TextField
+                               size:Number, color:int = -1, condensed:Boolean = false):TextField
         {
             var result:TextField = MenuStyle.field(text, x, y, width, height, size, color, condensed);
             addChild(result); return result;
@@ -153,21 +163,21 @@ package
             background = create("FullBackground") as MovieClip;
             background.mouseEnabled = false; background.mouseChildren = false; addChild(background);
             startupPhase = "build authored menu text";
-            var chrome:Sprite = new Sprite(); chrome.mouseEnabled = false; addChild(chrome);
-            MenuDecoration.rule(chrome.graphics, MenuStyle.LEFT, MenuStyle.RIGHT, MenuStyle.HEADER_LINE);
-            MenuDecoration.rule(chrome.graphics, MenuStyle.LEFT, MenuStyle.RIGHT, MenuStyle.FOOTER_LINE);
+            paletteBackground.mouseEnabled = false; addChild(paletteBackground);
+            chrome.mouseEnabled = false; addChild(chrome);
+            paintChrome();
             // The sidebar replaces tabs: pages, mods and the open mod's sections.
             nav = new NavigationPane(navClicked); addChild(nav);
             // One header line: the open page's title, with a mod's summary at the right.
-            heading = label("", MenuStyle.LEFT, MenuStyle.TITLE_TOP, MenuStyle.RIGHT - MenuStyle.LEFT - 460, MenuStyle.TITLE_SIZE + 16, MenuStyle.TITLE_SIZE, MenuStyle.WHITE, true);
+            heading = label("", MenuStyle.LEFT, MenuStyle.TITLE_TOP, MenuStyle.RIGHT - MenuStyle.LEFT - 460, MenuStyle.TITLE_SIZE + 16, MenuStyle.TITLE_SIZE, MenuPalette.active.text, true);
             headerSummary = label("", MenuStyle.RIGHT - 440, MenuStyle.TITLE_TOP + MenuStyle.TITLE_SIZE - MenuStyle.SECTION_SIZE - 2, 440,
-                MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true);
+                MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true);
             MenuStyle.align(headerSummary, "right");
-            section = label("", MenuStyle.LEFT, MenuStyle.SECTION_TOP, 750, MenuStyle.SECTION_SIZE + 14, MenuStyle.SECTION_SIZE, MenuStyle.WHITE, true);
+            section = label("", MenuStyle.LEFT, MenuStyle.SECTION_TOP, 750, MenuStyle.SECTION_SIZE + 14, MenuStyle.SECTION_SIZE, MenuPalette.active.text, true);
             // Home headings carry their count right after the title: INTERFACES 10, MODS 3.
-            headerCount = label("", MenuStyle.LEFT, MenuStyle.SECTION_TOP + 3, 200, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true);
-            homeMods = label(tr("home.mods"), MenuStyle.LEFT, 0, 750, MenuStyle.SECTION_SIZE + 14, MenuStyle.SECTION_SIZE, MenuStyle.WHITE, true);
-            homeCount = label("", MenuStyle.LEFT, 0, 200, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true);
+            headerCount = label("", MenuStyle.LEFT, MenuStyle.SECTION_TOP + 3, 200, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true);
+            homeMods = label(tr("home.mods"), MenuStyle.LEFT, 0, 750, MenuStyle.SECTION_SIZE + 14, MenuStyle.SECTION_SIZE, MenuPalette.active.text, true);
+            homeCount = label("", MenuStyle.LEFT, 0, 200, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true);
             homeMods.visible = homeCount.visible = headerCount.visible = false;
             options = create("Shared.Components.SystemPanels.SettingsOptionList");
             settingsList = new SettingsList(options, definition("Shared.Components.SystemPanels.SettingsOptionListEntry"));
@@ -191,15 +201,16 @@ package
             });
             addChild(homeEmpty);
             // Large text reserves a status line above the wider native button hints.
-            status = label(tr("menu.autoSave"), MenuStyle.LEFT, 0, 900, 52, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true);
+            status = label(tr("menu.autoSave"), MenuStyle.LEFT, 0, 900, 52, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true);
             status.multiline = true; status.wordWrap = true;
-            empty = label("", MenuStyle.LEFT + 16, MenuStyle.LIST_TOP + 16, MenuStyle.LIST_WIDTH - 40, 130, MenuStyle.BODY_SIZE, MenuStyle.MUTED);
+            empty = label("", MenuStyle.LEFT + 16, MenuStyle.LIST_TOP + 16, MenuStyle.LIST_WIDTH - 40, 130, MenuStyle.BODY_SIZE, MenuPalette.active.muted);
             empty.multiline = true; empty.wordWrap = true;
             global = definition("Shared.GlobalFunc");
             userEventClass = definition("Shared.Components.ButtonControls.ButtonData.UserEventData");
             buttonDataClass = definition("Shared.Components.ButtonControls.ButtonData.ButtonBaseData");
             bar = create("Shared.Components.ButtonControls.ButtonBar.ButtonBar");
             // Native button scale; the _LRG movie's vanilla buttons are already larger.
+            footerBacking.mouseEnabled = false; addChild(footerBacking);
             bar.x = MenuStyle.RIGHT; bar.y = MenuStyle.FOOTER_Y; addChild(bar as MovieClip); bar.Initialize(1, 30);
             button(tr("buttons.previousPage"), "LShoulder", function():void { changePage(-1); });
             button(tr("buttons.nextPage"), "RShoulder", function():void { changePage(1); });
@@ -244,6 +255,66 @@ package
             CONFIG::testHarness { menuStage.addEventListener(MouseEvent.CLICK, testClick, true); }
             addEventListener(Event.ENTER_FRAME, advance);
         }
+        // Repaint in place: input owners, list selection, drafts and scroll positions survive.
+        public function applyPalette(next:MenuPalette):void
+        {
+            if (closing || !next) return;
+            palette = next;
+            if (!initialized) return;
+            MenuPalette.active = next;
+            paintChrome(); resizeBackground();
+            heading.textColor = section.textColor = homeMods.textColor = next.text;
+            headerSummary.textColor = headerCount.textColor = homeCount.textColor = empty.textColor = next.muted;
+            status.textColor = statusError ? next.feedbackError : next.muted;
+            nav.applyPalette(); settingsList.applyPalette(); settingsDetails.applyPalette();
+            homeEmpty.applyPalette(); homeDetails.applyPalette(); launcher.applyPalette();
+            issueDetails.applyPalette(); issueSummary.update(issues);
+            keybindings.applyPalette(); stringEditor.applyPalette(); actionConfirmation.applyPalette();
+            if (options.ScrollBar) options.ScrollBar.transform.colorTransform = next.scrollTint();
+            footerWidth = NaN;
+            decorate(); updateSelection();
+        }
+        private function paintChrome():void
+        {
+            chrome.graphics.clear();
+            MenuDecoration.rule(chrome.graphics, MenuStyle.LEFT, MenuStyle.RIGHT, MenuStyle.HEADER_LINE);
+            MenuDecoration.rule(chrome.graphics, MenuStyle.LEFT, MenuStyle.RIGHT, MenuStyle.FOOTER_LINE);
+        }
+        private function readAppearance():void
+        {
+            appearance = BGSCodeObj.getAppearance();
+            applyPalette(MenuPalette.fromColors(appearance.colors));
+        }
+        private function appearanceRow():Object
+        {
+            var stock:String = tr("appearance.default");
+            var choices:Array = [{value:"default", label:stock}];
+            var names:Dictionary = new Dictionary();
+            names[stock.toLowerCase()] = 1;
+            for each (var option:Object in appearance.options) {
+                var name:String = String(option.label).toLowerCase();
+                names[name] = int(names[name]) + 1;
+            }
+            for each (option in appearance.options) {
+                var label:String = option.label;
+                if (names[label.toLowerCase()] > 1) label += " (" + option.value + ")";
+                choices.push({value:option.value, label:label});
+            }
+            var missing:Boolean = appearance.preferred != appearance.selected;
+            return {type:"enum", appearance:true, mod:KeybindingsData.SELF_MOD, modTitle:"OSF Settings",
+                group:"Appearance", groupTitle:tr("appearance.group"), key:"@theme", title:tr("appearance.theme"),
+                hint:missing ? tr("appearance.missing", {id:appearance.preferred}) : tr("appearance.hint"),
+                value:appearance.selected, defaultValue:"default", options:choices,
+                editable:choices.length > 1 || missing || Boolean(appearance.preferenceError)};
+        }
+        private function selectTheme(id:String):void
+        {
+            requestedRefresh = true;
+            if (BGSCodeObj.selectTheme(id)) {
+                readAppearance();
+                setStatus(tr("menu.autoSave"));
+            } else setStatus(tr("errors.save"), true);
+        }
         private function configureList(list:Object, entryClass:String):void
         {
             list.x = MenuStyle.LEFT; list.y = MenuStyle.LIST_TOP; addChild(list as MovieClip);
@@ -257,7 +328,10 @@ package
             var entries:DisplayObject = MovieClip(list).getChildByName("EntryHolder_mc");
             entries.x = 0; entries.y = 0;
             entries.scrollRect = new Rectangle(0, 0, MenuStyle.LIST_WIDTH, MenuStyle.LIST_HEIGHT);
-            if (list.ScrollBar) list.ScrollBar.x = MenuStyle.LIST_WIDTH + 14;
+            if (list.ScrollBar) {
+                list.ScrollBar.x = MenuStyle.LIST_WIDTH + 14;
+                if (palette.background >= 0) list.ScrollBar.transform.colorTransform = palette.scrollTint();
+            }
             list.addEventListener("ScrollingEvent::selectionChange", selectionChanged);
             list.addEventListener("ScrollingEvent::itemPress", itemPressed);
             list.addEventListener("ScrollingEvent::playFocusSound", focusSound);
@@ -279,7 +353,7 @@ package
         private function bindingsPage():Boolean { return !modID && rootPage == "bindings"; }
         private function homePage():Boolean { return !modID && rootPage == "mods"; }
         private function launcherPage():Boolean { return homePage() && launcher && launcher.hasEntries && launcher.focused; }
-        private function homeEmptyState():Boolean { return homePage() && !mods.length && launcher && !launcher.hasEntries; }
+        private function homeEmptyState():Boolean { return homePage() && !homePages.length && launcher && !launcher.hasEntries; }
         private function expandedLauncher():Boolean { return homePage() && launcher && launcher.expanded; }
         private function focusLauncher(value:Boolean):void
         {
@@ -328,7 +402,7 @@ package
             if (mods.length) items.push({kind:"heading", id:"mods", title:tr("home.mods"), count:mods.length});
             for each (var mod:Object in mods) {
                 items.push({kind:"mod", id:mod.mod, name:"mod/" + mod.mod, title:mod.title, count:mod.count});
-                if (mod.mod == modID && groups.length > 1)
+                if (mod.mod == modID && showSections())
                     for each (var tab:Object in groups)
                         items.push({kind:"section", id:mod.mod + "/" + tab.id, name:tab.id, mod:mod.mod, tab:tab.id, title:tab.title, count:tab.size});
             }
@@ -356,7 +430,7 @@ package
             if (item.kind == "page") rootPage = item.id;
             if (mod != modID) { modID = mod; groupID = ""; buildTabs(); }
             groupID = tab;
-            if (bindingsPage()) { if (reload) keybindings.open(allRows); }
+            if (bindingsPage()) { if (reload) keybindings.open(); }
             else keybindings.close();
             navSelection = NavigationPane.key(item);
             updateNav();
@@ -468,7 +542,7 @@ package
             // Display only: the existing footer owns Accept, so it can fire only once.
             hint.mouseEnabled = hint.mouseChildren = false;
             Object(hint).SetButtonData(new buttonDataClass("", new userEventClass("Accept")));
-            Object(hint).ButtonColor = MenuStyle.INK;
+            Object(hint).ButtonColor = MenuPalette.active.ink;
             return hint;
         }
         private function updateButton(name:String, text:String, visible:Boolean):Boolean
@@ -484,8 +558,9 @@ package
         // Errors draw in the accent color; everything else is muted.
         private function setStatus(text:String, error:Boolean = false):void
         {
+            statusError = error;
             MenuStyle.setText(status, text);
-            status.textColor = error ? MenuStyle.ACCENT : MenuStyle.MUTED;
+            status.textColor = error ? MenuPalette.active.feedbackError : MenuPalette.active.muted;
         }
         private function refresh(preserve:Boolean = true):void
         {
@@ -493,7 +568,9 @@ package
             revision = String(BGSCodeObj.revision());
             issues = BGSCodeObj.getIssues() as Array || [];
             allRows = BGSCodeObj.getRows() as Array || [];
+            if (appearance) allRows.push(appearanceRow());
             if (gameplayOptions) allRows = allRows.concat(gameplayOptions.rows);
+            keybindings.updateDefinitions(allRows);
             mods = []; var seen:Dictionary = new Dictionary();
             for each (var row:Object in allRows) {
                 if (row.type == "launcher") continue;
@@ -512,15 +589,23 @@ package
                 else mod.settings++;
             }
             for each (row in allRows) if (row.type == "launcher" && seen[pageOf(row)]) seen[pageOf(row)].interfaces++;
-            // OSF Settings' only entry is the key that opens this menu, which Home's header
-            // names and Keybindings lists first.
+            // A hotkey-only self page can occur with an older bridge.
             mods = mods.filter(function(item:Object, index:int, source:Array):Boolean {
-                return item.mod != KeybindingsData.SELF_MOD || item.settings > 0 || item.actions > 0;
+                return item.mod != KeybindingsData.SELF_MOD || item.settings > 0 || item.actions > 0 || item.contributors.length > 0;
+            });
+            // Built-in Appearance remains in the sidebar even when Home has no mod content.
+            homePages = mods.filter(function(item:Object, index:int, source:Array):Boolean {
+                return item.mod != KeybindingsData.SELF_MOD || item.settings > (appearance ? 1 : 0) ||
+                    item.actions > 0 || item.contributors.length > 0;
             });
             for each (mod in mods) { mod.summary = summaryParts(mod).join("  |  "); mod.chips = summaryParts(mod, false); }
             if (!seen[modID]) modID = "";
             buildTabs();
             populate(preserve); updateNav();
+        }
+        private function showSections():Boolean
+        {
+            return groups.length > 1 || (appearance && modID == KeybindingsData.SELF_MOD);
         }
         // Group IDs beginning "Tab - " share a sidebar section, regardless of their
         // translated labels. A section keeps its first group's ID.
@@ -546,7 +631,7 @@ package
             }
             // A section that is gone (or no longer has siblings) falls back to the whole mod.
             var found:Boolean = false;
-            for each (tab in groups) if (tab.id == groupID && groups.length > 1) found = true;
+            for each (tab in groups) if (tab.id == groupID && showSections()) found = true;
             if (!found) {
                 groupID = "";
                 if (modID && navSelection.indexOf("section/") == 0) navSelection = "mod/" + modID;
@@ -557,7 +642,8 @@ package
         {
             var rows:Array = [];
             if (modID && !groupID) for each (var row:Object in allRows) if (row.type == "launcher" && pageOf(row) == modID) {
-                rows.push({type:"action", launcher:row.key, mod:row.mod, key:"@launcher/" + row.key, title:row.title, hint:row.hint,
+                rows.push({type:"action", launcher:row.key, mod:row.mod, modTitle:row.modTitle, page:pageOf(row),
+                    key:"@launcher/" + row.key, title:row.title, hint:row.hint,
                     message:row.message, editable:row.editable, actionState:tr(row.editable ? "buttons.open" : "actions.stateUnavailable"),
                     group:"@interfaces", groupTitle:tr("home.interfaces")});
             }
@@ -581,7 +667,7 @@ package
             nativeHotkeys.populate(allRows);
             keybindings.visible = bindingsPage();
             // With no mod settings, interfaces fill Home as a grid that cannot collapse.
-            if (homePage()) launcher.populate(allRows, preserve, !mods.length);
+            if (homePage()) launcher.populate(allRows, preserve, !homePages.length);
             launcher.visible = homePage() && launcher.hasEntries;
             launcher.mouseEnabled = launcher.mouseChildren = launcher.visible;
             launcher.y = expandedLauncher() ? LauncherPage.GRID_TOP : MenuStyle.LIST_TOP;
@@ -606,7 +692,7 @@ package
             var selected:int = preserve ? options.selectedIndex : 0;
             var scroll:int = preserve ? options.scrollPosition : 0;
             var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || editingPanel) ? current() : null;
-            var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : modID ? interfaceRows().concat(allRows) : mods;
+            var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : modID ? interfaceRows().concat(allRows) : homePages;
             for each (var row:Object in source) {
                 if (row.type == "launcher") continue;
                 if (modID && !inPage(row)) continue;
@@ -713,6 +799,7 @@ package
             MovieClip(options).mouseEnabled = MovieClip(options).mouseChildren = !modal;
             nav.mouseChildren = !editingString() && !confirmingAction();
             MovieClip(bar).visible = !confirmingAction();
+            footerBacking.visible = MovieClip(bar).visible && !bindingBusy();
         }
         private function updateSelection():void
         {
@@ -804,8 +891,17 @@ package
             // Native button widths can settle on a later frame.
             var width:Number = CONFIG::largeText ? MenuStyle.RIGHT - MenuStyle.LEFT :
                 Math.max(320, MenuStyle.RIGHT - MovieClip(bar).width - MenuStyle.LEFT - 48);
-            if (footerWidth == width && footerText == status.text) return;
+            var barWidth:Number = MovieClip(bar).width;
+            if (footerWidth == width && footerText == status.text && hintBarWidth == barWidth) return;
+            hintBarWidth = barWidth;
             footerWidth = width; footerText = status.text;
+            footerBacking.graphics.clear();
+            if (MenuPalette.active.nativeBacking >= 0) {
+                var bounds:Rectangle = MovieClip(bar).getBounds(this);
+                footerBacking.graphics.beginFill(MenuPalette.active.nativeBacking);
+                footerBacking.graphics.drawRect(bounds.x - 8, bounds.y - 4, bounds.width + 16, bounds.height + 8);
+                footerBacking.graphics.endFill();
+            }
             status.width = width;
             status.height = Math.ceil(status.textHeight) + 8;
             status.y = CONFIG::largeText ? MenuStyle.FOOTER_LINE + 8 : MenuStyle.FOOTER_Y - status.height / 2;
@@ -871,6 +967,7 @@ package
             if (row.defaultKnown === false) return;
             activationFrame = frame;
             // Equal values can still have a saved override that reset must remove.
+            if (row.appearance) { selectTheme("default"); return; }
             var result:Object = BGSCodeObj.reset(row.mod, row.key);
             if (result && result.ok) setStatus(tr("menu.autoSave"));
             else setStatus(result ? result.error : tr("errors.save"), true);
@@ -904,6 +1001,7 @@ package
             if (inlineSetting(row) && (!editingValue() || row != current())) return;
             activationFrame = frame;
             if (value == row.value) return;
+            if (row.appearance) { selectTheme(String(value)); return; }
             if (row.gameplayID !== undefined) {
                 if (!gameplayOptions.edit(row, value)) setStatus(tr("errors.save"), true);
                 return;
@@ -1222,12 +1320,12 @@ package
                 launcher.advance();
                 nativeHotkeys.advance();
                 issueDetails.updateInteraction(issuesPage() && !nav.focused && !modalBusy(), actionAcceptHeld);
-                keybindings.advance(allRows,bindingBusy());
+                keybindings.advance(bindingBusy());
                 syncInput();
                 if (footerDirty) updateFooter(current());
                 if (captureRow) pollBinding();
                 else if (!editingString() && !confirmingAction()) {
-                    if (getTimer() >= nextRevisionPoll && !bindingBusy() && !settingsList.dragging && !searching()) {
+                    if (getTimer() >= nextRevisionPoll && !bindingBusy() && !settingsList.dragging) {
                         nextRevisionPoll = getTimer() + 250;
                         if (String(BGSCodeObj.revision()) != revision) requestedRefresh = true;
                     }
@@ -1324,7 +1422,14 @@ package
         {
             var extensions:Class = definition("scaleform.gfx.Extensions"); Object(extensions).enabled = true;
             var visible:Rectangle = Object(extensions).visibleRect as Rectangle;
-            if (!visible || visible.width <= 0 || visible.height <= 0) return;
+            if (!visible || visible.width <= 0 || visible.height <= 0) visible = new Rectangle(0, 0, 1920, 1080);
+            paletteBackground.graphics.clear();
+            background.visible = MenuPalette.active.background < 0;
+            if (!background.visible) {
+                paletteBackground.graphics.beginFill(MenuPalette.active.background);
+                paletteBackground.graphics.drawRect(visible.x, visible.y, visible.width, visible.height);
+                paletteBackground.graphics.endFill();
+            }
             background.x = visible.x; background.y = visible.y; background.width = visible.width; background.height = visible.height;
         }
         private function removed(event:Event):void

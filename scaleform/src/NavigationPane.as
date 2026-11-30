@@ -17,8 +17,7 @@ package
         private static const ROW:Number = CONFIG::largeText ? 50 : 40;
         private static const HEADING:Number = CONFIG::largeText ? 56 : 48;
         private static const GAP:Number = 2;
-        private static const PANEL:uint = 0x0A1920;
-        private static const PANEL_HOVER:uint = 0x182A33;
+        private var title:TextField;
         private var items:Array = [];
         private var views:Array = [];
         private var viewport:Sprite = new Sprite();
@@ -36,18 +35,30 @@ package
         public function NavigationPane(clicked:Function)
         {
             chosen = clicked; name = "navigation";
-            graphics.beginFill(PANEL); graphics.drawRect(0, 0, MenuStyle.NAV_WIDTH, 1080); graphics.endFill();
-            graphics.lineStyle(1, 0x1F323B); graphics.moveTo(MenuStyle.NAV_WIDTH, 0); graphics.lineTo(MenuStyle.NAV_WIDTH, 1080);
-            var title:TextField = MenuStyle.field(tr("menu.title"), PAD, MenuStyle.TITLE_TOP,
-                ITEM_WIDTH, MenuStyle.TITLE_SIZE + 16, MenuStyle.TITLE_SIZE, MenuStyle.MUTED, true);
+            title = MenuStyle.field(tr("menu.title"), PAD, MenuStyle.TITLE_TOP,
+                ITEM_WIDTH, MenuStyle.TITLE_SIZE + 16, MenuStyle.TITLE_SIZE, MenuPalette.active.muted, true);
             MenuStyle.fit(title, tr("menu.title"));
             addChild(title);
-            MenuDecoration.stripe(graphics, PAD, MenuStyle.HEADER_LINE, ITEM_WIDTH);
+            paintFrame();
             viewport.y = TOP; viewport.addChild(content); addChild(viewport);
             viewport.scrollRect = new Rectangle(0, 0, MenuStyle.NAV_WIDTH, BOTTOM - TOP);
             addEventListener(MouseEvent.MOUSE_WHEEL, wheel);
         }
 
+        private function paintFrame():void
+        {
+            graphics.clear();
+            graphics.beginFill(MenuPalette.active.sidebar); graphics.drawRect(0, 0, MenuStyle.NAV_WIDTH, 1080); graphics.endFill();
+            graphics.lineStyle(1, MenuPalette.active.sidebarBorder); graphics.moveTo(MenuStyle.NAV_WIDTH, 0); graphics.lineTo(MenuStyle.NAV_WIDTH, 1080);
+            MenuDecoration.stripe(graphics, PAD, MenuStyle.HEADER_LINE, ITEM_WIDTH);
+            title.textColor = MenuPalette.active.muted;
+        }
+        public function applyPalette():void
+        {
+            paintFrame();
+            for each (var view:Object in views) delete view.active;
+            paint();
+        }
         public static function key(item:Object):String { return item ? item.kind + "/" + item.id : ""; }
         public function get selected():Object { return cursor >= 0 && cursor < items.length ? items[cursor] : null; }
         public function get focused():Boolean { return hasFocus; }
@@ -94,11 +105,11 @@ package
                 row.mouseChildren = false; row.buttonMode = !heading;
                 var left:Number = nested ? 40 : 14;
                 var size:Number = heading ? MenuStyle.SMALL_SIZE : nested ? MenuStyle.SMALL_SIZE + 2 : MenuStyle.BODY_SIZE - 1;
-                var label:TextField = MenuStyle.field("", left, 0, ITEM_WIDTH - left - 70, size + 12, size, MenuStyle.WHITE, heading);
+                var label:TextField = MenuStyle.field("", left, 0, ITEM_WIDTH - left - 70, size + 12, size, MenuPalette.active.text, heading);
                 // Center on the font size as SettingsRow does; the field box includes descender space caps never use.
                 label.y = heading ? span - label.height - 2 : (span - size) / 2 - 3;
                 MenuStyle.fit(label, heading ? String(item.title).toUpperCase() : String(item.title));
-                var count:TextField = MenuStyle.field("", ITEM_WIDTH - 80, 0, 66, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE - 1, MenuStyle.MUTED, true);
+                var count:TextField = MenuStyle.field("", ITEM_WIDTH - 80, 0, 66, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE - 1, MenuPalette.active.muted, true);
                 MenuStyle.align(count, heading ? "left" : "right");
                 count.y = (span - MenuStyle.SMALL_SIZE + 1) / 2 - 3; MenuStyle.setText(count, item.count ? String(item.count) : "");
                 if (heading) { count.x = label.x + label.textWidth + 12; count.y = label.y + 1; }
@@ -123,12 +134,12 @@ package
                 if (view.active === active && view.inverted === inverted && view.pointed === pointed) continue;
                 view.active = active; view.inverted = inverted; view.pointed = pointed;
                 row.graphics.clear();
-                if (item.kind == "heading") { view.label.textColor = view.count.textColor = MenuStyle.MUTED; continue; }
+                if (item.kind == "heading") { view.label.textColor = view.count.textColor = MenuPalette.active.muted; continue; }
                 // Idle rows fill with the panel color; the game's player skips fully transparent hit areas.
-                row.graphics.beginFill(inverted ? MenuStyle.WHITE : active ? (pointed ? MenuStyle.HOVER : MenuStyle.ROW) : pointed ? PANEL_HOVER : PANEL);
+                row.graphics.beginFill(inverted ? MenuPalette.active.selectionFill : active ? (pointed ? MenuPalette.active.rowHover : MenuPalette.active.row) : pointed ? MenuPalette.active.panelHover : MenuPalette.active.sidebar);
                 row.graphics.drawRect(0, 0, ITEM_WIDTH, view.span); row.graphics.endFill();
-                view.label.textColor = inverted ? MenuStyle.INK : item.kind == "section" && !active && !pointed ? MenuStyle.MUTED : MenuStyle.WHITE;
-                view.count.textColor = inverted ? 0x3D4F58 : item.accent ? MenuStyle.ACCENT : MenuStyle.MUTED;
+                view.label.textColor = inverted ? MenuPalette.active.selectionText : item.kind == "section" && !active && !pointed ? MenuPalette.active.muted : MenuPalette.active.text;
+                view.count.textColor = inverted ? MenuPalette.active.selectionMuted : item.accent ? MenuPalette.active.accent : MenuPalette.active.muted;
             }
         }
         // Keep the cursor inside the scrolled viewport.

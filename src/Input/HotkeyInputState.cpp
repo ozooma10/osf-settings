@@ -107,8 +107,14 @@ namespace OSFSettings
             }
         } else return false;
         const std::array identity{ device, instance, key };
+        const bool visible = action.IsVisible();
 
         std::unique_lock lock(m_mutex);
+        if (!visible) {
+            const auto held = m_pressed.find(identity);
+            if (held != m_pressed.end() && held->second == action.event) m_pressed.erase(held);
+            return false;
+        }
         if (!m_blocks.empty()) return false;
         if (!action.menu) {
             if (!(value > 0) || heldSeconds != 0) return false;

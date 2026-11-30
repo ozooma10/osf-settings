@@ -17,10 +17,10 @@ package
         {
             mouseEnabled = false; mouseChildren = false;
             title = MenuStyle.field("", 16, 0, 650, MenuStyle.BODY_SIZE + 14, MenuStyle.BODY_SIZE);
-            value = MenuStyle.field("", 0, 0, 150, MenuStyle.BODY_SIZE + 14, MenuStyle.VALUE_SIZE, MenuStyle.WHITE, true);
+            value = MenuStyle.field("", 0, 0, 150, MenuStyle.BODY_SIZE + 14, MenuStyle.VALUE_SIZE, MenuPalette.active.text, true);
             MenuStyle.align(value, "center"); addChild(title); addChild(value);
-            source = MenuStyle.field("", 16, 0, 510, MenuStyle.SMALL_SIZE + 10, MenuStyle.SMALL_SIZE, MenuStyle.MUTED, true); addChild(source);
-            heading = MenuStyle.field("", 16, 0, 600, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true); addChild(heading);
+            source = MenuStyle.field("", 16, 0, 510, MenuStyle.SMALL_SIZE + 10, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true); addChild(source);
+            heading = MenuStyle.field("", 16, 0, 600, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true); addChild(heading);
         }
         CONFIG::testHarness { public function get testValueText():String { return visible && value.visible ? value.text : ""; } }
         // Columns are anchored to the list's right edge so they follow LIST_WIDTH.
@@ -31,6 +31,7 @@ package
             var changed:Boolean = !modList && !section && row.defaultKnown !== false && row.type != "hotkey" && row.type != "action" && row.value != row.defaultValue;
             var slider:Boolean = !modList && NumericSetting.isSlider(row);
             var displayValue:String = section ? "" : modList ? String(row.summary) : row.type == "action" ? row.actionState : row.type == "enum" ? EnumSetting.text(row, row.value) : NumericSetting.text(row, row.value);
+            heading.textColor = MenuPalette.active.muted;
             graphics.clear();
             heading.visible = section;
             title.visible = value.visible = !section;
@@ -41,7 +42,7 @@ package
                 heading.width = Math.min(rowWidth - heading.x, heading.textWidth + 8);
                 heading.y = rowHeight - heading.height - 2;
                 var rule:Number = heading.y + heading.height / 2 + 1;
-                graphics.lineStyle(1, 0x33454E); graphics.moveTo(heading.x + heading.width + 12, rule); graphics.lineTo(rowWidth, rule);
+                graphics.lineStyle(1, MenuPalette.active.sectionRule); graphics.moveTo(heading.x + heading.width + 12, rule); graphics.lineTo(rowWidth, rule);
                 graphics.lineStyle(); return;
             }
             var lineTop:Number = (rowHeight - MenuStyle.BODY_SIZE) / 2 - 3;
@@ -50,15 +51,15 @@ package
             if (row.keybindings) {
                 // Orange matches the keyboard's mod-owned key marker.
                 source.y = rowHeight - MenuStyle.SMALL_SIZE - 13;
-                source.textColor = selected ? MenuStyle.INK : row.reserved ? MenuStyle.RESERVED : row.mod ? MenuStyle.ACCENT : MenuStyle.MUTED;
+                source.textColor = selected ? MenuPalette.active.selectionText : row.reserved ? MenuPalette.active.reserved : row.mod ? MenuPalette.active.accent : MenuPalette.active.muted;
                 source.width = MenuStyle.CONTROL_X - 70;
                 MenuStyle.fit(source,row.source);
             }
             value.visible = !row.capturing && row.type != "hotkey";
-            var color:uint = selected ? MenuStyle.INK : MenuStyle.WHITE;
-            graphics.beginFill(selected ? MenuStyle.WHITE : hovered ? MenuStyle.HOVER : MenuStyle.ROW);
+            var color:uint = selected ? MenuPalette.active.selectionText : MenuPalette.active.text;
+            graphics.beginFill(selected ? MenuPalette.active.selectionFill : hovered ? MenuPalette.active.rowHover : MenuPalette.active.row);
             graphics.drawRect(0, 0, rowWidth, rowHeight); graphics.endFill();
-            title.textColor = color; value.textColor = modList ? (selected ? 0x3D4F58 : MenuStyle.MUTED) : color;
+            title.textColor = color; value.textColor = modList ? (selected ? MenuPalette.active.selectionMuted : MenuPalette.active.muted) : color;
             title.width = modList ? rowWidth - 576 : MenuStyle.CONTROL_X - 70;
             // Mod rows summarize what each mod adds, right-aligned before the chevron.
             var format:TextFormat = value.defaultTextFormat; format.align = modList ? "right" : "center";
@@ -70,7 +71,7 @@ package
             MenuStyle.fit(title, String(row.title));
             MenuStyle.fit(value, displayValue);
             var center:Number = rowHeight / 2;
-            graphics.lineStyle(2, selected ? 0x52636C : 0xA0B0B8);
+            graphics.lineStyle(2, selected ? MenuPalette.active.selectionArrow : MenuPalette.active.arrow);
             if (!modList && row.type == "bool") {
                 var leftArrow:Number = MenuStyle.CONTROL_X + 22;
                 var rightArrow:Number = MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH - 22;
@@ -79,7 +80,8 @@ package
             }
             if (modList) { graphics.moveTo(rowWidth - 27, center - 5); graphics.lineTo(rowWidth - 23, center); graphics.lineTo(rowWidth - 27, center + 5); }
             graphics.lineStyle();
-            if (changed) MenuStyle.diamond(graphics, Math.min(title.x + title.textWidth + 18, MenuStyle.CONTROL_X - 32), center, MenuStyle.ACCENT);
+            if (changed) MenuStyle.diamond(graphics, Math.min(title.x + title.textWidth + 18, MenuStyle.CONTROL_X - 32),
+                center, selected ? MenuPalette.active.selectionAccent : MenuPalette.active.accent);
         }
     }
 }

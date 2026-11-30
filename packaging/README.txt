@@ -17,6 +17,14 @@ SFSE/Plugins/OSF/Settings/translations/<language>/<modId>.json without changing 
 schema. Restart after changing language or installing translations. The source
 repository's docs/LOCALIZATION.md describes the format and fallback rules.
 
+The menu includes Default (the original OSF Settings colors), Light (cream and teal),
+and Solar (dark green, gold, and orange). Open MOD SETTINGS > OSF Settings >
+Appearance > Theme to switch. Additional theme packs place loose JSON files
+under SFSE/Plugins/OSF/Settings/themes. Restart Starfield after installing a pack.
+Choosing a palette repaints the menu immediately. Reset
+restores Default. The selected ID is saved in preferences/appearance.json under
+the Settings folder in Documents. A missing pack uses Default until it returns.
+
 ALL MODS lists supporting mods. Settings save automatically; individual reset
 restores the mod author's default. Text drafts save with Enter/SAVE and can be
 cancelled. A setting marked as requiring a restart takes effect when its owning

@@ -4,6 +4,8 @@ param(
     [string]$InterfaceArchive = 'C:/Program Files (x86)/Steam/steamapps/common/Starfield/Data/Starfield - Interface.ba2',
     [string]$GameExecutable,
     [switch]$LargeText,
+    [string]$ThemeDirectory,
+    [ValidateSet('Default','Solar','Light')][string]$Palette = 'Default',
     [switch]$Scrolling,
     [switch]$Design,
     [switch]$Issues,
@@ -24,7 +26,9 @@ $player = Join-Path $flex 'frameworks/libs/player/10.3/playerglobal.swc'
 $exporter = Join-Path $repo 'build/preview/osfsettings-preview-rows.exe'
 if (-not $GameExecutable) { $GameExecutable = Join-Path (Split-Path (Split-Path $InterfaceArchive -Parent) -Parent) 'Starfield.exe' }
 $schemas = @((Join-Path $repo 'data/SFSE/Plugins/OSF/Settings/schemas/learning.json'))
-if ($Design) { $schemas = @((Join-Path $repo 'tests/menu/design-preview.json')) }
+if ($Design) {
+    $schemas = @((Join-Path $repo 'tests/menu/design-preview.json'), (Join-Path $repo 'tests/menu/design-addon.json'))
+}
 if ($Scrolling) { $schemas += Join-Path $repo 'tests/menu/scrolling.json' }
 if ($Watch -and $BuildOnly) { throw 'Use either -Watch or -BuildOnly.' }
 if (-not (Test-Path -LiteralPath $InterfaceArchive)) { throw "Interface archive missing: $InterfaceArchive. Supply -InterfaceArchive with your installation's path." }
@@ -43,9 +47,11 @@ function Build-Preview {
     $prepareArgs = @('--archive', $InterfaceArchive, '--output', $output, '--menu', $movie, '--exporter', $exporter, '--executable', $GameExecutable)
     if ($LargeText) { $prepareArgs += '--large' }
     if ($Issues) { $prepareArgs += @('--issues', (Join-Path $repo 'tests/menu/issues.json')) }
-    $inputs = @($movie, $PSCommandPath, "$PSScriptRoot/BuildCache.ps1", "$PSScriptRoot/prepare-menu-preview.py", "$PSScriptRoot/preview_abc.py", $exporter) + $schemas
+    if ($ThemeDirectory) { $prepareArgs += @('--themes', (Resolve-Path -LiteralPath $ThemeDirectory).Path) }
+    $inputs = @($movie, $PSCommandPath, "$PSScriptRoot/BuildCache.ps1", "$PSScriptRoot/prepare-menu-preview.py", "$PSScriptRoot/preview_abc.py", "$PSScriptRoot/keyboard_table.py", $exporter) + $schemas
     if ($Issues) { $inputs += Join-Path $repo 'tests/menu/issues.json' }
-    $fingerprint = Get-BuildFingerprint -Files $inputs -MetadataFiles @($InterfaceArchive, $GameExecutable) -Values @($variant, [string]$Issues)
+    if ($ThemeDirectory) { $inputs += @(Get-ChildItem -LiteralPath $ThemeDirectory -File -Filter '*.json' | Select-Object -ExpandProperty FullName) }
+    $fingerprint = Get-BuildFingerprint -Files $inputs -MetadataFiles @($InterfaceArchive, $GameExecutable) -Values @($variant, [string]$Issues, [string]$ThemeDirectory)
     $stamp = Join-Path $output 'assets.stamp'
     $outputs = @("$output/menu.swf", "$output/preview.xml")
     if (Test-Path -LiteralPath "$output/preview.xml") {
@@ -79,7 +85,7 @@ function Start-Preview {
     $env:RUST_LOG = 'warn,avm_trace=info'
     # Ruffle is the interactive tool requested by the user; show its window.
     Start-Process -FilePath $ruffle -WorkingDirectory $output -ArgumentList @(
-        '--width', $Width, '--height', $Height, '--storage', 'memory',
+        "-Ppalette=$($Palette.ToLowerInvariant())", '--width', $Width, '--height', $Height, '--storage', 'memory',
         '--config', 'ruffle-config', '--cache-directory', 'ruffle-cache',
         '--filesystem-access-mode', 'allow', '--dummy-external-interface',
         '--open-url-mode', 'deny', '--tcp-connections', 'deny', 'PreviewHost.swf'
@@ -91,8 +97,9 @@ function Source-Stamp {
     $files += Get-ChildItem -LiteralPath $PSScriptRoot -File | Where-Object { $_.Extension -in '.py', '.ps1' }
     $files += Get-Item -LiteralPath $schemas
     $files += Get-ChildItem -LiteralPath "$repo/src/Settings", "$repo/src/Menu", "$repo/src/Input" -Recurse -File
-    $files += Get-Item -LiteralPath "$PSScriptRoot/preview-rows.cpp", "$PSScriptRoot/xmake.lua", "$repo/xmake.lua", $GameExecutable, "$repo/data/SFSE/Plugins/OSF/Settings/translations/en/osfsettings.json"
+    $files += Get-Item -LiteralPath "$PSScriptRoot/preview-rows.cpp", "$PSScriptRoot/OfflineKeyboard.h", "$PSScriptRoot/OfflineKeyboard.cpp", "$PSScriptRoot/xmake.lua", "$repo/xmake.lua", $GameExecutable, "$repo/data/SFSE/Plugins/OSF/Settings/translations/en/osfsettings.json"
     if ($Issues) { $files += Get-Item -LiteralPath (Join-Path $repo 'tests/menu/issues.json') }
+    if ($ThemeDirectory) { $files += @(Get-ChildItem -LiteralPath $ThemeDirectory -File -Filter '*.json') }
     ($files | Sort-Object FullName | ForEach-Object { "$($_.FullName):$($_.LastWriteTimeUtc.Ticks):$($_.Length)" }) -join '|'
 }
 

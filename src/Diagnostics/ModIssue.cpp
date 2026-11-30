@@ -95,16 +95,16 @@ namespace OSFSettings
         };
         std::map<std::string, std::vector<Consumer>> consumers;
         for (const auto& mod : settings) {
-            for (const auto& [id, minimum] : mod.schema.dependencies) {
-                consumers[id].push_back({ DisplayName(mod.schema), minimum, mod.schema.extendsOptional && id == mod.schema.extends });
+            for (const auto& [id, requirement] : mod.schema.dependencies) {
+                consumers[id].push_back({ DisplayName(mod.schema), requirement.minimum, requirement.optional });
             }
         }
         for (const auto& error : errors) {
             if (!error.schema) continue;
             const auto name = error.file.filename().u8string();
             const std::string file(reinterpret_cast<const char*>(name.data()), name.size());
-            for (const auto& [id, minimum] : error.dependencies) {
-                consumers[id].push_back({ file, minimum });
+            for (const auto& [id, requirement] : error.dependencies) {
+                consumers[id].push_back({ file, requirement.minimum, requirement.optional });
             }
         }
 

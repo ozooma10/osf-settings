@@ -65,6 +65,9 @@ target("OSF Settings")
         os.execv("pwsh", args)
     end)
     add_installfiles("data/SFSE/Plugins/OSF/Settings/schemas/osfsettings.json", { prefixdir = "SFSE/Plugins/OSF/Settings/schemas" })
+    local themeDir = "SFSE/Plugins/OSF/Settings/themes"
+    add_installfiles("examples/themes/OSF Solar/" .. themeDir .. "/osf.solar.json",
+        "examples/themes/OSF Light/" .. themeDir .. "/osf.light.json", { prefixdir = themeDir })
     add_installfiles("data/SFSE/Plugins/OSF/Settings/translations/en/osfsettings.json", { prefixdir = "SFSE/Plugins/OSF/Settings/translations/en" })
     add_installfiles("data/SFSE/Plugins/OSF/Settings/translations/ja/osfsettings.json", { prefixdir = "SFSE/Plugins/OSF/Settings/translations/ja" })
     add_installfiles("data/Scripts/Source/OSFSettings.psc", { prefixdir = "Scripts/Source" })

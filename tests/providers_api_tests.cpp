@@ -194,16 +194,21 @@ int main()
         // Drive the same refresh the permanent dispatcher performs after runtime schema changes.
         auto& diagnostics = DiagnosticsService::Get();
         check(diagnostics.Report({.modId="other", .id="keep", .title="Unrelated issue"}));
-        const auto dependency = [&]() -> std::optional<ModIssue> {
+        const auto dependency = [&](std::string_view id = "dependency:dependency.provider") -> std::optional<ModIssue> {
             for (const auto& issue : diagnostics.Snapshot())
-                if (issue.id == "dependency:dependency.provider") return issue;
+                if (issue.id == id) return issue;
             return std::nullopt;
         };
         API::Providers::Registration consumerToken{}, providerToken{};
-        check(api->Register("dependency.consumer", R"({"dependencies":{"dependency.provider":"2.0.0"},"groups":{}})",
+        check(api->Register("dependency.consumer", R"({"dependencies":{"dependency.provider":"2.0.0","dependency.provider":"1.0.0"},"groups":{}})",
+            "{}", save, &persistence, &consumerToken) == Status::InvalidValue && !consumerToken);
+        check(api->Register("dependency.consumer", R"({"dependencies":{"dependency.provider":"2.0.0","osfsettings":"65535.65535.65535"},"groups":{}})",
             "{}", save, &persistence, &consumerToken) == Status::Ok);
         ReportCompatibilityIssues();
         check(dependency() && dependency()->installedVersion.empty());
+        const auto selfDependency = dependency("dependency:osfsettings");
+        check(!backend.FindMod("osfsettings") && selfDependency && !selfDependency->installedVersion.empty() &&
+            selfDependency->requiredVersion == "65535.65535.65535");
         auto providerSchema = nlohmann::json::parse(schema);
         providerSchema["version"] = "2.0.0";
         check(api->Register("dependency.provider", providerSchema.dump().c_str(), "{}", save, &persistence, &providerToken) == Status::Ok);
@@ -224,6 +229,10 @@ int main()
         check(api->Unregister(providerToken) == Status::Ok);
         ReportCompatibilityIssues();
         check(dependency() && dependency()->installedVersion.empty());
+        check(api->Register("dependency.consumer", R"({"dependencies":{"osfsettings":"0.0.0"},"groups":{}})",
+            "{}", save, &persistence, &consumerToken) == Status::Ok);
+        ReportCompatibilityIssues();
+        check(!dependency("dependency:osfsettings"));
         check(api->Unregister(consumerToken) == Status::Ok);
         ReportCompatibilityIssues();
         check(!dependency() && diagnostics.Snapshot().size() == 1 && diagnostics.Snapshot()[0].id == "keep");

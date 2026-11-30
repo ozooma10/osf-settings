@@ -159,48 +159,49 @@ namespace OSFSettings
     {
         std::vector<std::size_t> order;
         order.reserve(schemas.size());
+        std::map<std::string_view, std::vector<std::size_t>> contributors;
+        for (std::size_t index = 0; index < schemas.size(); ++index) {
+            const auto& mod = *schemas[index];
+            if (!mod.hidden && mod.page != mod.id) contributors[mod.page].push_back(index);
+        }
         for (std::size_t index = 0; index < schemas.size(); ++index) {
             if (schemas[index]->hidden || schemas[index]->page != schemas[index]->id) continue;
             order.push_back(index);
-            for (std::size_t other = 0; other < schemas.size(); ++other) {
-                if (other != index && !schemas[other]->hidden && schemas[other]->page == schemas[index]->id) order.push_back(other);
+            if (const auto found = contributors.find(schemas[index]->id); found != contributors.end()) {
+                order.insert(order.end(), found->second.begin(), found->second.end());
+                contributors.erase(found);
             }
         }
         // A page that resolved to a schema outside this set would otherwise lose its rows.
-        for (std::size_t index = 0; index < schemas.size(); ++index) {
-            if (!schemas[index]->hidden && !std::ranges::contains(order, index)) order.push_back(index);
+        if (!contributors.empty()) {
+            for (std::size_t index = 0; index < schemas.size(); ++index) {
+                if (!schemas[index]->hidden && contributors.contains(schemas[index]->page)) order.push_back(index);
+            }
         }
         return order;
     }
 
-    GroupFraming FrameGroup(std::span<const ModSchema* const> schemas, const ModSchema& mod, const SettingsGroup& group)
+    std::vector<PageGroup> BuildPageGroups(std::span<const ModSchema* const> schemas)
     {
-        GroupFraming framing{ &mod, group.label, {} };
-        if (mod.page == mod.id) return framing;
-        const auto host = std::ranges::find(schemas, mod.page, [](const ModSchema* schema) -> const std::string& { return schema->id; });
-        if (host == schemas.end()) return framing;
-        framing.page = *host;
-        // Group ids are compared exactly, as they are within a single schema.
-        const auto shared = std::ranges::find((*host)->groups, group.id, &SettingsGroup::id);
-        if (shared != (*host)->groups.end()) {
-            // A merged group belongs to both mods, so its heading stays the host's and names nobody.
-            framing.label = shared->label;
-            return framing;
+        std::vector<PageGroup> groups;
+        std::map<std::string_view, std::size_t> groupIndices;
+        const ModSchema* page = nullptr;
+        for (const auto index : PageOrder(schemas)) {
+            const auto* mod = schemas[index];
+            // PageOrder visits the host first, then all contributions in load order.
+            if (!page || mod->page != page->id) {
+                page = mod;
+                groupIndices.clear();
+            }
+            for (const auto& group : mod->groups) {
+                const auto [entry, first] = groupIndices.try_emplace(group.id, groups.size());
+                if (first) groups.push_back({ page, group.label, mod == page ? "" : mod->title, {} });
+                auto& heading = groups[entry->second];
+                if (!first) heading.source.clear();
+                heading.contributions.push_back({ index, &group });
+            }
         }
-        // Contributors can also land one group id on the same page; that group has no owner to name
-        // either, and its heading comes from whichever schema loaded first.
-        const ModSchema* first = nullptr;
-        bool sole = true;
-        for (const auto* other : schemas) {
-            if (other->page != mod.page) continue;
-            const auto declared = std::ranges::find(other->groups, group.id, &SettingsGroup::id);
-            if (declared == other->groups.end()) continue;
-            if (!first) first = other;
-            else sole = false;
-        }
-        if (sole) framing.source = mod.title;
-        else if (first) framing.label = std::ranges::find(first->groups, group.id, &SettingsGroup::id)->label;
-        return framing;
+        return groups;
     }
 
     std::optional<SettingValue> ModSettings::GetValue(std::string_view key) const

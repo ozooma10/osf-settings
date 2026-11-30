@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <system_error>
 
@@ -72,13 +73,23 @@ namespace OSFSettings::Persistence
         }
         ::CloseHandle(output);
         cleanup.handle = INVALID_HANDLE_VALUE;
-        if (!::MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            code.assign(static_cast<int>(::GetLastError()), std::system_category());
-            error = path.string() + ": cannot replace file: " + code.message();
-        } else {
-            cleanup.remove = false;
-            return true;
+        // A reader can briefly deny delete sharing on either file. Keep the flushed
+        // temporary file for a short retry and preserve the destination on failure.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
+        while (!::MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            const auto failure = ::GetLastError();
+            const auto attributes = ::GetFileAttributesW(path.c_str());
+            const bool permanent = attributes != INVALID_FILE_ATTRIBUTES &&
+                (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY));
+            if (permanent || (failure != ERROR_ACCESS_DENIED && failure != ERROR_SHARING_VIOLATION && failure != ERROR_LOCK_VIOLATION) ||
+                std::chrono::steady_clock::now() >= deadline) {
+                code.assign(static_cast<int>(failure), std::system_category());
+                error = path.string() + ": cannot replace file: " + code.message();
+                return false;
+            }
+            ::Sleep(1);
         }
-        return false;
+        cleanup.remove = false;
+        return true;
     }
 }

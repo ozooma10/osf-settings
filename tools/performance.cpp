@@ -1,12 +1,14 @@
 #include "API/SettingsApi.h"
 #include "../sdk/OSFSettingsRegistry.h"
+#include "Settings/SettingsSchema.h"
 #include "Settings/SettingsService.h"
 #include "Settings/Localization.h"
 #include "Settings/SettingsJson.h"
+#include "OfflineKeyboard.h"
+#include "Persistence/AtomicFile.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
-#include <fstream>
 #include <iostream>
 #include <numeric>
 #include <nlohmann/json.hpp>
@@ -58,22 +60,52 @@ namespace {
     }
 }
 
-int main(int argc, char** argv) {
+int wmain(int argc, wchar_t** argv) {
     try {
-        if (argc != 3) throw std::runtime_error("usage: osfsettings-performance FIXTURE_DIRECTORY OUTPUT_JSON");
+        if (argc != 3 && argc != 4) throw std::runtime_error("usage: osfsettings-performance FIXTURE_DIRECTORY OUTPUT_JSON [KEYBOARD_TABLE]");
         const std::filesystem::path root = argv[1];
+        const std::filesystem::path output = argv[2];
+        if (output.has_parent_path() && !std::filesystem::is_directory(output.parent_path()))
+            throw std::runtime_error("Report directory does not exist: " + output.parent_path().string());
+        const auto table = argc == 4 ? std::filesystem::path(argv[3]) : root / "keyboard-table.utf16";
+        if (argc == 4 || std::filesystem::exists(table)) LoadOfflineKeyboardTable(table);
         Json result{{"protocol", "host single-thread; 5 warmups; 41 samples; destruction included; allocations separate; OS cache uncontrolled"}};
         SettingsService service;
         result["load"] = Measure([&] { SettingsStore store; store.LoadAll(root / "schemas", root / "values"); observed += store.Mods().size(); }, 11);
         service.Load(root / "schemas", root / "values");
         if (!service.Start()) throw std::runtime_error("service failed to start");
-        if (!service.LoadErrors().empty()) throw std::runtime_error("fixture load errors");
+        if (const auto errors = service.LoadErrors(); !errors.empty())
+            throw std::runtime_error(errors.front().file.string() + ": " + errors.front().message);
         auto source = service.Snapshot();
         std::vector<std::pair<std::string,std::string>> keys;
         for (const auto& mod : source) for (const auto& [key, value] : mod.values) keys.emplace_back(mod.schema.id, key);
         result["mods"] = source.size(); result["settings"] = keys.size();
         result["localize"] = Measure([&] { service.Localize(root / "translations", "ja"); }, 11);
         result["snapshot"] = Measure([&] { auto copy = service.Snapshot(); observed += copy.size(); });
+        std::vector<const ModSchema*> schemas;
+        schemas.reserve(source.size());
+        for (const auto& mod : source) schemas.push_back(&mod.schema);
+        std::size_t pages{}, headings{}, contributions{}, controls{};
+        auto& framing = result["page_groups"];
+        framing = Measure([&] {
+            const auto groups = BuildPageGroups(schemas);
+            headings = groups.size();
+            pages = contributions = controls = 0;
+            const ModSchema* page = nullptr;
+            for (const auto& heading : groups) {
+                if (heading.page != page) {
+                    ++pages;
+                    page = heading.page;
+                }
+                contributions += heading.contributions.size();
+                for (const auto& part : heading.contributions) controls += part.group->controls.size();
+            }
+            observed += pages + headings + contributions + controls;
+        });
+        framing["pages"] = pages;
+        framing["headings"] = headings;
+        framing["contributions"] = contributions;
+        framing["controls"] = controls;
         if (!source.empty()) {
             result["find_mod"] = Measure([&] { auto copy = service.FindMod(source.back().schema.id); observed += copy->values.size(); });
             result["overlay"] = Measure([&] { auto copy = source.back().schema; Localization::Get()->Apply(copy); observed += copy.groups.size(); });
@@ -95,7 +127,9 @@ int main(int argc, char** argv) {
         });
         for (auto token : tokens) if (providers.UnregisterProvider(token) != SettingsError::None) throw std::runtime_error("provider cleanup failed");
         result["observed"] = observed;
-        std::ofstream(argv[2]) << result.dump(2) << '\n';
+        std::string error;
+        if (!Persistence::WriteAtomic(output, result.dump(2) + '\n', error))
+            throw std::runtime_error(error);
         std::cout << result.at("mods") << " mods, " << result.at("settings") << " settings; snapshot p50 " << result["snapshot"]["p50_us"] << " us\n";
     } catch (const std::exception& error) { counting = false; std::cerr << error.what() << '\n'; return 1; }
 }

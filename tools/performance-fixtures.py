@@ -1,8 +1,9 @@
 """Create deterministic host-only performance fixtures; never touch player values."""
+import argparse
 import json
 from pathlib import Path
 import shutil
-import sys
+from keyboard_table import extract_keyboard_table
 
 
 def write(path, value):
@@ -11,9 +12,14 @@ def write(path, value):
 
 
 def main():
-    root = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("inventory", type=Path)
+    parser.add_argument("--game-executable", type=Path)
+    args = parser.parse_args()
+    root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=False)
-    inventory = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8-sig"))
+    inventory = json.loads(args.inventory.read_text(encoding="utf-8-sig"))
     # Inventory order is MO2 priority order (highest first); first file wins.
     for item in inventory:
         source = Path(item["FullName"])
@@ -24,7 +30,11 @@ def main():
         if not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, dest)
-    for name, mods, settings in [("typical", 10, 40), ("dense", 40, 250), ("large-page", 1, 2000)]:
+    game = args.game_executable or Path("C:/Program Files (x86)/Steam/steamapps/common/Starfield/Starfield.exe")
+    if (root / "installed").exists() and (args.game_executable or game.is_file()):
+        extract_keyboard_table(game, root / "installed" / "keyboard-table.utf16")
+    for name, mods, settings in [("typical", 10, 40), ("dense", 40, 250), ("large-page", 1, 2000),
+                                 ("shared-page", 40, 250)]:
         for m in range(mods):
             controls, labels = [], {}
             for i in range(settings):
@@ -37,14 +47,20 @@ def main():
                 controls.append(control)
                 labels[key] = label
             mod = f"bench{m:03d}"
-            write(root / name / "schemas" / f"{mod}.json", {"schemaVersion": 1, "title": f"Benchmark mod {m}", "groups": {"General": controls}})
+            schema = {"schemaVersion": 1, "title": f"Benchmark mod {m}", "groups": {"General": controls}}
+            if name == "shared-page":
+                schema["groups"] = {f"{mod} group {g}": controls[g * 25:(g + 1) * 25] for g in range(10)}
+                if m:
+                    schema["extends"] = "bench000"
+            write(root / name / "schemas" / f"{mod}.json", schema)
             for language in ["en", "ja"]:
                 write(root / name / "translations" / language / f"{mod}.json", {"version": 1, "settings": labels})
     for fixture in root.iterdir():
         (fixture / "empty").mkdir()
         (fixture / "values").mkdir()
     write(root / "protocol.json", {"installed": "Enabled Default-profile loose schemas/catalogs; no player values copied. Archives and runtime providers excluded.",
-                                  "synthetic": "10x40, 40x250 and 1x2000 controls; 25% enums, remaining bools; full English and Japanese overlays; empty persisted values."})
+                                  "synthetic": "10x40, 40x250 and 1x2000 controls; 25% enums, remaining bools; full English and Japanese overlays; empty persisted values.",
+                                  "shared-page": "One host and 39 extensions, each with 10 distinct groups of 25 controls on the same page."})
 
 
 if __name__ == "__main__":

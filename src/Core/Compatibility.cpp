@@ -20,17 +20,21 @@ namespace OSFSettings
         if (reportedRevision == revision) return;
         auto& diagnostics = DiagnosticsService::Get();
         auto mods = settings.Snapshot();
-        // The running plugin, not its manifest, is the installed OSF Settings version.
-        const auto installed = SFSE::GetPluginVersion();
-        for (auto& mod : mods) {
-            if (mod.schema.id == "osfsettings") {
-                mod.schema.version = SettingsVersion{ { installed[0], installed[1], installed[2] } };
-            }
+        auto extensions = ExtensionIssues(mods);
+        // The running DLL provides OSF Settings even when its page is missing or invalid.
+        auto self = std::ranges::find(mods, "osfsettings", [](const ModSettings& mod) -> const std::string& { return mod.schema.id; });
+        if (self == mods.end()) {
+            auto& plugin = mods.emplace_back();
+            plugin.schema.id = "osfsettings";
+            plugin.schema.title = "OSF Settings";
+            self = std::prev(mods.end());
         }
+        const auto installed = SFSE::GetPluginVersion();
+        self->schema.version = SettingsVersion{ { installed[0], installed[1], installed[2] } };
 
         // Clear only resolved dependency and extension reports so unchanged ones keep their place.
         auto dependencies = DependencyIssues(mods, settings.LoadErrors());
-        for (auto& issue : ExtensionIssues(mods)) {
+        for (auto& issue : extensions) {
             dependencies.push_back(std::move(issue));
         }
         for (const auto& old : diagnostics.Snapshot()) {

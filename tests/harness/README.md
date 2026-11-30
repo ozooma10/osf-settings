@@ -153,6 +153,18 @@ receipt contract and the remaining manual gates.
 
 ## Performance captures
 
+For standalone CPU timings, build `osfsettings-performance` and run it with
+the fixture directory and output JSON path. Create the output directory first.
+`tools/performance-fixtures.py ROOT INVENTORY [--game-executable PATH]` copies
+the local game's keyboard-name table into the installed fixture. It defaults
+to the standard Steam installation path. For an older fixture with named keys,
+pass the extracted `keyboard-table.utf16` as the profiler's third argument.
+`ROOT/shared-page` contains one host and 39 extensions, each contributing
+ten distinct groups of 25 controls. The report's `page_groups` measurement
+builds headings from an existing native snapshot and counts pages, headings,
+contributions and controls. Snapshot creation has its own timing.
+`python -B tests/host_profiler_tests.py` exercises this workflow offline.
+
 `Harness/Performance.h` scopes compile to no-ops in production. The test DLL
 aggregates inclusive wall time by call site and calling thread, in 128 fixed
 slots. Its snapshot includes counts, total/max nanoseconds, power-of-two latency

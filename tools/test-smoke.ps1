@@ -102,6 +102,7 @@ try {
             Invoke-SmokeCommand 'pwsh' $arguments
             if ($variant.name -eq 'normal') {
                 Invoke-SmokeCommand 'python' @('-B', (Join-Path $repo 'tests/preview_rows_tests.py'))
+                Invoke-SmokeCommand 'python' @('-B', (Join-Path $repo 'tests/host_profiler_tests.py'))
             }
             $verification = Get-Content -LiteralPath $previewReceipt -Raw | ConvertFrom-Json
             $captures = @($verification.outputs | Where-Object { $_ -like '*.png' } | Get-Item)

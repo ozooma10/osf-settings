@@ -83,6 +83,8 @@ package
             build(preserve);
         }
 
+        public function applyPalette():void { if (selected) build(true); }
+
         public function toggleDetails():void
         {
             if (!references.length) return;
@@ -104,8 +106,8 @@ package
             references = row ? referenceRows(row) : [];
             if (row) {
                 eyebrow(row);
-                line(row.title, MenuStyle.DETAIL_TITLE_SIZE + 4, MenuStyle.WHITE, false, 14);
-                if (row.impact) line(row.impact, MenuStyle.DETAIL_BODY_SIZE + 2, MenuStyle.WHITE, false, 24);
+                line(row.title, MenuStyle.DETAIL_TITLE_SIZE + 4, MenuPalette.active.text, false, 14);
+                if (row.impact) line(row.impact, MenuStyle.DETAIL_BODY_SIZE + 2, MenuPalette.active.text, false, 24);
                 else extent += 10;
                 if (row.nextSteps || row.requiredVersion || row.nexusModId) fix(row);
                 if (references.length) details();
@@ -120,11 +122,11 @@ package
             var size:Number = MenuStyle.SMALL_SIZE + 1;
             var severity:TextField = textAt(IssueStyle.label(row), 0, extent, IssueStyle.color(row.severity), size);
             var left:Number = severity.width + 24;
-            var mods:TextField = MenuStyle.field("", left, extent, TEXT_WIDTH - left, 40, size, MenuStyle.MUTED, true);
+            var mods:TextField = MenuStyle.field("", left, extent, TEXT_WIDTH - left, 40, size, MenuPalette.active.muted, true);
             // A narrow remainder would wrap every name, so long labels move the list to its own line.
             if (TEXT_WIDTH - left < 220) { mods.x = 0; mods.y = extent + severity.height; mods.width = TEXT_WIDTH; }
             else {
-                content.graphics.lineStyle(1, MenuStyle.LINE);
+                content.graphics.lineStyle(1, MenuPalette.active.line);
                 content.graphics.moveTo(left - 13, extent + 5); content.graphics.lineTo(left - 13, extent + severity.height - 5);
                 content.graphics.lineStyle();
             }
@@ -138,14 +140,14 @@ package
         {
             var start:Number = extent;
             extent += 16;
-            line(tr("issues.nextSteps"), MenuStyle.SMALL_SIZE, MenuStyle.ACCENT, true, 8, INSET, INSET);
-            if (row.nextSteps) line(row.nextSteps, MenuStyle.DETAIL_BODY_SIZE + 2, MenuStyle.WHITE, false, 12, INSET, INSET);
+            line(tr("issues.nextSteps"), MenuStyle.SMALL_SIZE, MenuPalette.active.accent, true, 8, INSET, INSET);
+            if (row.nextSteps) line(row.nextSteps, MenuStyle.DETAIL_BODY_SIZE + 2, MenuPalette.active.text, false, 12, INSET, INSET);
             if (row.requiredVersion) versionChip(row);
             if (row.nexusModId) modPageButton();
             extent += 10;
-            content.graphics.beginFill(MenuStyle.ACCENT, 0.07);
+            content.graphics.beginFill(MenuPalette.active.accent, 0.07);
             content.graphics.drawRect(0, start, TEXT_WIDTH, extent - start); content.graphics.endFill();
-            content.graphics.beginFill(MenuStyle.ACCENT);
+            content.graphics.beginFill(MenuPalette.active.accent);
             content.graphics.drawRect(0, start, 4, extent - start); content.graphics.endFill();
             extent += 28;
         }
@@ -155,12 +157,12 @@ package
         {
             var installed:Boolean = Boolean(row.installedVersion);
             var chip:TextField = MenuStyle.field("", INSET + 12, extent + 5, BUTTON_WIDTH - 24, 40, MenuStyle.SMALL_SIZE,
-                installed ? MenuStyle.WHITE : IssueStyle.ERROR, true);
+                installed ? MenuPalette.active.text : MenuPalette.active.issueError, true);
             chip.multiline = chip.wordWrap = true;
             MenuStyle.setText(chip, installed ? tr("issues.installedVersion") + "  " + row.installedVersion : tr("issues.notInstalled"));
             chip.width = Math.min(BUTTON_WIDTH - 24, chip.textWidth + 8); chip.height = chip.textHeight + 6;
             content.addChild(chip);
-            content.graphics.lineStyle(1, MenuStyle.LINE);
+            content.graphics.lineStyle(1, MenuPalette.active.line);
             content.graphics.drawRect(INSET, extent, chip.width + 24, chip.height + 10);
             content.graphics.lineStyle();
             extent += chip.height + 24;
@@ -172,12 +174,12 @@ package
             detailsTop = extent;
             var toggle:Sprite = new Sprite(); toggle.name = "issueDetailsToggle";
             toggle.buttonMode = true; toggle.mouseChildren = false; toggle.y = extent;
-            var label:TextField = MenuStyle.field("", 28, 0, TEXT_WIDTH - 28, 40, MenuStyle.SMALL_SIZE, MenuStyle.MUTED, true);
+            var label:TextField = MenuStyle.field("", 28, 0, TEXT_WIDTH - 28, 40, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true);
             MenuStyle.setText(label, tr("issues.details")); label.height = label.textHeight + 6;
             toggle.addChild(label);
             var middle:Number = label.height / 2;
             toggle.graphics.beginFill(0, 0); toggle.graphics.drawRect(0, -8, TEXT_WIDTH, label.height + 16); toggle.graphics.endFill();
-            toggle.graphics.beginFill(MenuStyle.MUTED);
+            toggle.graphics.beginFill(MenuPalette.active.muted);
             if (expanded) { toggle.graphics.moveTo(3, middle - 4); toggle.graphics.lineTo(17, middle - 4); toggle.graphics.lineTo(10, middle + 4); }
             else { toggle.graphics.moveTo(6, middle - 7); toggle.graphics.lineTo(14, middle); toggle.graphics.lineTo(6, middle + 7); }
             toggle.graphics.endFill();
@@ -186,8 +188,8 @@ package
             content.addChild(toggle); extent += label.height + 16;
             if (!expanded) return;
             for each (var entry:Array in references) {
-                line(entry[0], MenuStyle.SMALL_SIZE, MenuStyle.MUTED, true, 4);
-                line(entry[1], MenuStyle.DETAIL_BODY_SIZE, MenuStyle.WHITE, false, 14);
+                line(entry[0], MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true, 4);
+                line(entry[1], MenuStyle.DETAIL_BODY_SIZE, MenuPalette.active.text, false, 14);
             }
             copyButton();
         }
@@ -197,14 +199,14 @@ package
         {
             var button:Sprite = new Sprite(); button.name = "issueCopyDetails";
             button.buttonMode = true; button.mouseChildren = false; button.y = extent + 4;
-            var label:TextField = MenuStyle.field("", 18, 0, TEXT_WIDTH - 36, 40, MenuStyle.SMALL_SIZE, MenuStyle.WHITE, true);
+            var label:TextField = MenuStyle.field("", 18, 0, TEXT_WIDTH - 36, 40, MenuStyle.SMALL_SIZE, MenuPalette.active.text, true);
             MenuStyle.setText(label, tr("buttons.copyDetails"));
             label.width = label.textWidth + 8; label.height = label.textHeight + 6; label.y = 9;
             button.addChild(label);
             var paint:Function = function(hover:Boolean):void {
                 button.graphics.clear();
-                button.graphics.beginFill(MenuStyle.WHITE, hover ? 0.12 : 0);
-                button.graphics.lineStyle(1, hover ? MenuStyle.WHITE : MenuStyle.LINE);
+                button.graphics.beginFill(MenuPalette.active.text, hover ? 0.12 : 0);
+                button.graphics.lineStyle(1, hover ? MenuPalette.active.text : MenuPalette.active.line);
                 button.graphics.drawRect(0, 0, label.width + 36, label.height + 18);
                 button.graphics.lineStyle(); button.graphics.endFill();
             };
@@ -234,7 +236,7 @@ package
         {
             var button:Sprite = new Sprite(); button.name = "issueModPage"; modPage = button;
             button.buttonMode = true; button.mouseChildren = false; button.x = INSET; button.y = extent;
-            modPageText = centered(tr("buttons.openModPage"), MenuStyle.VALUE_SIZE + 4, MenuStyle.INK, true);
+            modPageText = centered(tr("buttons.openModPage"), MenuStyle.VALUE_SIZE + 4, MenuPalette.active.ink, true);
             button.addChild(modPageText);
             confirmHint = makeConfirmHint(); confirmHint.name = "issueConfirmHint";
             button.addChild(confirmHint);
@@ -290,10 +292,10 @@ package
             if (!modPage) return;
             var down:Boolean = mousePressed && hovered || confirmHeld;
             modPage.graphics.clear();
-            modPage.graphics.beginFill(down ? 0xC49145 : hovered ? MenuStyle.WHITE : IssueStyle.WARNING);
+            modPage.graphics.beginFill(down ? MenuPalette.active.warningPressed : hovered ? MenuPalette.active.text : MenuPalette.active.issueWarning);
             modPage.graphics.drawRect(0, 0, BUTTON_WIDTH, BUTTON_HEIGHT); modPage.graphics.endFill();
             if (actionFocused || hovered) {
-                modPage.graphics.lineStyle(2, MenuStyle.INK, down ? 0.8 : 0.45);
+                modPage.graphics.lineStyle(2, MenuPalette.active.ink, down ? 0.8 : 0.45);
                 modPage.graphics.drawRect(3, 3, BUTTON_WIDTH - 6, BUTTON_HEIGHT - 6); modPage.graphics.lineStyle();
             }
         }
@@ -341,7 +343,7 @@ package
 
         private function rule():void
         {
-            content.graphics.lineStyle(1, MenuStyle.LINE);
+            content.graphics.lineStyle(1, MenuPalette.active.line);
             content.graphics.moveTo(0, extent); content.graphics.lineTo(TEXT_WIDTH, extent);
             content.graphics.lineStyle(); extent += 20;
         }
@@ -365,11 +367,11 @@ package
             content.y = -position;
             // A quiet position indicator only appears when text extends below the pane.
             graphics.clear(); graphics.beginFill(0, 0); graphics.drawRect(0, 0, WIDTH, HEIGHT); graphics.endFill();
-            if (selected) MenuDecoration.corners(graphics, 0, 0, WIDTH, HEIGHT, MenuStyle.WHITE);
+            if (selected) MenuDecoration.corners(graphics, 0, 0, WIDTH, HEIGHT, MenuPalette.active.text);
             if (scrollable) {
                 var thumb:Number = Math.max(24, VIEW_HEIGHT * VIEW_HEIGHT / extent);
-                graphics.beginFill(MenuStyle.LINE); graphics.drawRect(WIDTH - 9, PAD, 2, VIEW_HEIGHT); graphics.endFill();
-                graphics.beginFill(MenuStyle.MUTED);
+                graphics.beginFill(MenuPalette.active.line); graphics.drawRect(WIDTH - 9, PAD, 2, VIEW_HEIGHT); graphics.endFill();
+                graphics.beginFill(MenuPalette.active.muted);
                 graphics.drawRect(WIDTH - 10, PAD + position / (extent - VIEW_HEIGHT) * (VIEW_HEIGHT - thumb), 4, thumb); graphics.endFill();
             }
         }

@@ -15,7 +15,7 @@ package
             // The icon and selection stripe carry severity, so text uses the full row.
             var textWidth:Number = IssueStyle.LIST_WIDTH - 82 - 28;
             title = MenuStyle.field("", 82, 18, textWidth, MenuStyle.BODY_SIZE + 14, MenuStyle.BODY_SIZE);
-            mod = MenuStyle.field("", 82, 0, textWidth, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED);
+            mod = MenuStyle.field("", 82, 0, textWidth, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted);
             addChild(title); addChild(mod);
         }
 
@@ -25,15 +25,15 @@ package
             var textHeight:Number = MenuStyle.BODY_SIZE + MenuStyle.SMALL_SIZE + 18;
             title.y = (boxHeight - textHeight) / 2;
             mod.y = title.y + MenuStyle.BODY_SIZE + 12;
-            title.textColor = MenuStyle.WHITE;
-            mod.textColor = MenuStyle.MUTED;
+            title.textColor = MenuPalette.active.text;
+            mod.textColor = MenuPalette.active.muted;
             MenuStyle.fit(title, row.title);
             MenuStyle.fit(mod, IssueStyle.affected(row));
-            graphics.clear(); graphics.beginFill(selected ? MenuStyle.ROW : hovered ? 0x182A33 : 0x0E1B23);
+            graphics.clear(); graphics.beginFill(selected ? MenuPalette.active.row : hovered ? MenuPalette.active.panelHover : MenuPalette.active.panel);
             graphics.drawRect(0, 0, IssueStyle.LIST_WIDTH, boxHeight); graphics.endFill();
             if (selected) {
                 graphics.beginFill(IssueStyle.color(row.severity)); graphics.drawRect(1, 1, 5, boxHeight - 2); graphics.endFill();
-                MenuDecoration.corners(graphics, 1, 1, IssueStyle.LIST_WIDTH - 2, boxHeight - 2, MenuStyle.WHITE);
+                MenuDecoration.corners(graphics, 1, 1, IssueStyle.LIST_WIDTH - 2, boxHeight - 2, MenuPalette.active.text);
             }
             IssueStyle.icon(graphics, 42, boxHeight / 2, row.severity == "ERROR", 22);
         }

@@ -12,6 +12,14 @@
     }
   },
   "ui": {
+    "appearance.group": "外観",
+    "appearance.theme": "テーマ",
+    "appearance.default": "デフォルト",
+    "appearance.hint": "MOD設定メニューの配色を選びます。変更はすぐに反映されます。",
+    "appearance.missing": "保存したテーマ {id} が見つからないため、デフォルトを使用しています。デフォルトを使い続けるには、この設定をリセットしてください。",
+    "appearance.issueTitle": "{file} を読み込めませんでした",
+    "appearance.issueImpact": "デフォルトと、ほかのインストール済みテーマは引き続き使用できます。",
+    "appearance.issueFix": "詳細に表示された項目を修正し、Starfieldを再起動してください。",
     "menu.title": "MOD設定",
     "menu.selectedSetting": "選択中の設定",
     "menu.default": "初期値",

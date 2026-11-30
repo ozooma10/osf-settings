@@ -18,6 +18,7 @@ package
     import flash.text.TextField;
     import flash.text.TextFormat;
     import flash.ui.Keyboard;
+    import flash.utils.Dictionary;
 
     [SWF(width="1920", height="1080", frameRate="60", backgroundColor="#071219")]
     public final class PreviewHost extends MovieClip
@@ -26,6 +27,9 @@ package
         private var loaders:Array = [];
         private var rows:Array = [];
         private var issues:Array = [];
+        private var themeOptions:Array;
+        private var themeColors:Dictionary;
+        private var selectedTheme:String = "default";
         private var fontNames:Array = [];
         private var domain:ApplicationDomain;
         private var menu:Object;
@@ -37,6 +41,8 @@ package
         private var held:Object = {};
         private var nativeBindings:PreviewBindings = new PreviewBindings();
         private var allowNativeCapture:Boolean = false;
+        private var optionalHost:Boolean = true;
+        private var controllerBindings:Boolean = false;
 
         public function PreviewHost()
         {
@@ -77,6 +83,19 @@ package
         private function configured(event:Event):void
         {
             var config:XML = new XML(URLLoader(event.target).data);
+            themeOptions = config.themes.length() ? [] : null;
+            themeColors = new Dictionary();
+            for each (var theme:XML in config.themes.theme) {
+                var id:String = String(theme.@id);
+                var colors:Object = {};
+                for each (var color:XML in theme.color) colors[String(color.@role)] = uint(color.@rgb);
+                if (theme.badge.length()) {
+                    colors.badges = [];
+                    for each (var badge:XML in theme.badge) colors.badges.push(uint(badge.@rgb));
+                }
+                themeOptions.push({value:id, label:String(theme.@name)});
+                themeColors[id] = colors;
+            }
             for each (var issue:XML in config.issues.issue) {
                 // Native sends the reporting mod when a report names no affected mods.
                 var affected:Array = [];
@@ -92,6 +111,7 @@ package
             for each (var row:XML in config.rows.row) {
                 if (String(row.@type) == "action") {
                     rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
+                        page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
                         group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
                         mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint), type:"action",
                         editable:true, confirmation:String(row.@confirmation), actionState:String(row.@actionState),
@@ -105,6 +125,7 @@ package
                 var choices:Array = [];
                 for each (var option:XML in row.option) choices.push({value:String(option.@value), label:String(option.@label)});
                 rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
+                    page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
                     group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
                     mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint),
                     requiresRestart:String(row.@requiresRestart) == "true", maxLength:int(row.@maxLength),
@@ -160,6 +181,9 @@ package
             bindings.data.bShowSecondaryBindings = true;
             bindings.data.bRemappingControl = false;
             bindings.SetReady(true);
+            Object(manager).addEventListener("SettingsPanel_OpenCategory", function(event:Event):void {
+                if (Object(event).params.categoryID == 4) publishGamepad(controllerBindings);
+            });
             var loader:Loader = new Loader(); loaders.push(loader);
             loader.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR, ioFailed);
             loader.contentLoaderInfo.addEventListener(Event.COMPLETE, menuLoaded);
@@ -172,7 +196,7 @@ package
             menu = event.target.content;
             menu.BGSCodeObj = {getRows:getRows, getIssues:getIssues, openIssueModPage:openIssueModPage,
                 copyIssue:function(mod:String, id:String):Boolean { return true; }, setBool:setBool, setInt:setInt, setFloat:setFloat, setEnum:setEnum, setString:setString, close:closeMenu,
-                revision:function():String { return "0:0:0"; }, invokeAction:invokeAction, reset:resetSetting,
+                revision:function():String { return optionalHost ? "0:0:0" : "optional-host-removed"; }, invokeAction:invokeAction, reset:resetSetting,
                 launch:function(mod:String, id:String):Boolean {
                     trace("[preview] launch " + mod + "/" + id);
                     return false; // The preview cannot open engine/provider menus.
@@ -184,6 +208,7 @@ package
                 previewBindingTitle:function(entry:Object):String { return nativeBindings.labels[entry.sInputName] || entry.sInputName; },
                 previewBindingCell:fitNativeBindingCell,
                 previewGamepad:publishGamepad,
+                previewOptionalHost:function(available:Boolean):void { optionalHost = available; },
                 previewRebind:function(action:String, key:uint, label:String):void {
                     nativeBindings.rebind(action, key, label); publishGamepad(false);
                 },
@@ -214,18 +239,35 @@ package
                     }
                 },
                 requestBindings:function():uint { return ++nativeBindings.generation; },
-                pollBindings:nativeBindings.snapshot,
+                pollBindings:function():Object {
+                    var snapshot:Object = nativeBindings.snapshot();
+                    snapshot.records = visibleBindings(snapshot.records);
+                    return snapshot;
+                },
                 textInput:function(enabled:Boolean):void {},
                 beginNativeBinding:function():Boolean { return allowNativeCapture; },
                 endNativeBinding:function(cancel:Boolean):void {}};
+            var paletteName:String = loaderInfo.parameters.palette || "default";
+            var verify:Boolean = loaderInfo.parameters.verify == "true";
+            var bindingsOnly:Boolean = loaderInfo.parameters.verifyBindings == "true";
+            var preferenceError:Boolean = verify && !themeOptions && !bindingsOnly;
+            menu.BGSCodeObj.getAppearance = function():Object {
+                return {selected:selectedTheme, preferred:selectedTheme, preferenceError:preferenceError, options:themeOptions || [],
+                    colors:themeOptions ? themeColors[selectedTheme] || {} : PreviewPalettes.colors(paletteName)};
+            };
+            menu.BGSCodeObj.selectTheme = function(id:String):Boolean {
+                if (id != "default" && !themeColors[id]) return false;
+                selectedTheme = id;
+                preferenceError = false;
+                return true;
+            };
             addChild(menu as MovieClip);
             menu.onCodeObjCreate();
             // Fixtures enter through the same native data publication and schema join.
             // Keep ordinary design pages unchanged until Keybindings is selected.
             setChildIndex(message, numChildren - 1);
             setChildIndex(caption, numChildren - 1);
-            if (loaderInfo.parameters.verify == "true") new PreviewChecks(menu as MovieClip,
-                loaderInfo.parameters.verifyBindings == "true", loaderInfo.parameters.verifyCaptures == "true");
+            if (verify) new PreviewChecks(menu as MovieClip, bindingsOnly, loaderInfo.parameters.verifyCaptures == "true", themeOptions != null);
         }
 
         private function getRows():Array
@@ -238,14 +280,23 @@ package
                 for (var property:String in row) copy[property] = row[property];
                 result.push(copy);
             }
-            return result.concat(nativeBindings.definitions, launcherRows());
+            return result.concat(visibleBindings(nativeBindings.definitions), launcherRows());
+        }
+
+        private function visibleBindings(source:Array):Array
+        {
+            if (optionalHost) return source;
+            return source.filter(function(row:Object, index:int, entries:Array):Boolean {
+                return (row.action || row.sInputName) != "preview/photo";
+            });
         }
 
         private function publishGamepad(enabled:Boolean, remapping:Boolean = false):void
         {
+            controllerBindings = enabled;
             var manager:Object = domain.getDefinition("Shared.AS3.Data.BSUIDataManager");
             var data:Object = manager.GetDataFromClient("ControlBindingsData");
-            data.data.aInputSettingsList = enabled ? nativeBindings.controllerEntries : nativeBindings.entries;
+            data.data.aInputSettingsList = visibleBindings(enabled ? nativeBindings.controllerEntries : nativeBindings.entries);
             data.data.bShowSecondaryBindings = !enabled;
             data.data.bRemappingControl = remapping;
             data.DispatchChange();
