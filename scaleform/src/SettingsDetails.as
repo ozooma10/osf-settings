@@ -21,6 +21,7 @@ package
         private var sourceLabel:TextField;
         private var sourceValue:TextField;
         private var detailOptions:Sprite = new Sprite();
+        private var legend:TextField;
         private var selected:Object;
         private var selectedValue:*;
         private var wasEditing:Boolean;
@@ -30,35 +31,45 @@ package
         {
             detailDecoration.mouseEnabled = detailDecoration.mouseChildren = false; addChild(detailDecoration);
             detailDivider.mouseEnabled = false; addChild(detailDivider);
-            detailDivider.graphics.lineStyle(1, MenuStyle.LINE);
-            detailDivider.graphics.moveTo(MenuStyle.DETAIL_X, 0); detailDivider.graphics.lineTo(MenuStyle.RIGHT, 0);
             var detailWidth:Number = MenuStyle.DETAIL_WIDTH;
-            detailLabel = label(tr("menu.selectedSetting"), MenuStyle.DETAIL_X, 0, detailWidth, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE, MenuStyle.MUTED, true);
+            detailLabel = label(tr("menu.selectedSetting"), MenuStyle.DETAIL_X, 0, detailWidth, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true);
             detailTitle = label("", MenuStyle.DETAIL_X, 0, detailWidth, 80, MenuStyle.DETAIL_TITLE_SIZE);
             detailTitle.multiline = true; detailTitle.wordWrap = true;
-            detailHint = label("", MenuStyle.DETAIL_X, 0, detailWidth, 120, MenuStyle.DETAIL_BODY_SIZE, MenuStyle.MUTED);
+            detailHint = label("", MenuStyle.DETAIL_X, 0, detailWidth, 120, MenuStyle.DETAIL_BODY_SIZE, MenuPalette.active.muted);
             detailHint.multiline = true; detailHint.wordWrap = true; detailHint.mouseEnabled = true;
             var descriptionFormat:TextFormat = detailHint.defaultTextFormat;
             descriptionFormat.leading = CONFIG::largeText ? 8 : 6; detailHint.defaultTextFormat = descriptionFormat;
             detailHint.addEventListener(MouseEvent.MOUSE_WHEEL, scrollDescription);
-            defaultLabel = label(tr("menu.default"), MenuStyle.DETAIL_X, 0, 240, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true);
-            defaultValue = label("", MenuStyle.RIGHT - 300, 0, 300, MenuStyle.VALUE_SIZE + 12, MenuStyle.VALUE_SIZE, MenuStyle.WHITE, true); MenuStyle.align(defaultValue, "right");
-            rangeLabel = label(tr("menu.range"), MenuStyle.DETAIL_X, 0, 240, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true);
-            rangeValue = label("", MenuStyle.RIGHT - 300, 0, 300, MenuStyle.VALUE_SIZE + 12, MenuStyle.VALUE_SIZE, MenuStyle.WHITE, true); MenuStyle.align(rangeValue, "right");
-            sourceLabel = label(tr("menu.providedBy"), MenuStyle.DETAIL_X, 0, 240, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true);
-            sourceValue = label("", MenuStyle.RIGHT - 300, 0, 300, MenuStyle.VALUE_SIZE + 12, MenuStyle.VALUE_SIZE, MenuStyle.WHITE, true); MenuStyle.align(sourceValue, "right");
+            defaultLabel = label(tr("menu.default"), MenuStyle.DETAIL_X, 0, 240, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true);
+            defaultValue = label("", MenuStyle.RIGHT - 300, 0, 300, MenuStyle.VALUE_SIZE + 12, MenuStyle.VALUE_SIZE, MenuPalette.active.text, true); MenuStyle.align(defaultValue, "right");
+            rangeLabel = label(tr("menu.range"), MenuStyle.DETAIL_X, 0, 240, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true);
+            rangeValue = label("", MenuStyle.RIGHT - 300, 0, 300, MenuStyle.VALUE_SIZE + 12, MenuStyle.VALUE_SIZE, MenuPalette.active.text, true); MenuStyle.align(rangeValue, "right");
+            sourceLabel = label(tr("menu.providedBy"), MenuStyle.DETAIL_X, 0, 240, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true);
+            sourceValue = label("", MenuStyle.RIGHT - 300, 0, 300, MenuStyle.VALUE_SIZE + 12, MenuStyle.VALUE_SIZE, MenuPalette.active.text, true); MenuStyle.align(sourceValue, "right");
             detailOptions.x = MenuStyle.DETAIL_X; detailOptions.mouseEnabled = detailOptions.mouseChildren = false; addChild(detailOptions);
             // The changed marker only means something beside settings, so it closes the detail column.
-            var legend:TextField = label(tr("menu.changed"), MenuStyle.DETAIL_X, MenuStyle.LIST_BOTTOM - MenuStyle.SMALL_SIZE - 14, detailWidth,
-                MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE, MenuStyle.MUTED, true);
+            legend = label(tr("menu.changed"), MenuStyle.DETAIL_X, MenuStyle.LIST_BOTTOM - MenuStyle.SMALL_SIZE - 14, detailWidth,
+                MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true);
             changedLegend.mouseEnabled = false; changedLegend.mouseChildren = false;
             addChild(changedLegend); changedLegend.addChild(legend);
             MenuStyle.align(legend, "right");
-            MenuStyle.diamond(changedLegend.graphics, MenuStyle.RIGHT - legend.textWidth - 22, legend.y + legend.height / 2 - 1, MenuStyle.ACCENT);
+            applyPalette();
+        }
+        public function applyPalette():void
+        {
+            detailLabel.textColor = detailHint.textColor = defaultLabel.textColor = rangeLabel.textColor =
+                sourceLabel.textColor = legend.textColor = MenuPalette.active.muted;
+            detailTitle.textColor = defaultValue.textColor = rangeValue.textColor = sourceValue.textColor = MenuPalette.active.text;
+            detailDivider.graphics.clear();
+            detailDivider.graphics.lineStyle(1, MenuPalette.active.line);
+            detailDivider.graphics.moveTo(MenuStyle.DETAIL_X, 0); detailDivider.graphics.lineTo(MenuStyle.RIGHT, 0);
+            changedLegend.graphics.clear();
+            MenuStyle.diamond(changedLegend.graphics, MenuStyle.RIGHT - legend.textWidth - 22, legend.y + legend.height / 2 - 1, MenuPalette.active.accent);
+            previousTop = NaN; // Repaint the current selection while keeping the description scroll.
         }
         CONFIG::testHarness { public function get hintText():String { return visible ? detailHint.text : ""; } }
         private function label(text:String, x:Number, y:Number, width:Number, height:Number,
-                               size:Number, color:uint = 0xF1F2EC, isLabel:Boolean = false):TextField
+                               size:Number, color:int = -1, isLabel:Boolean = false):TextField
         {
             var field:TextField = MenuStyle.field(text, x, y, width, height, size, color, isLabel);
             addChild(field); return field;
@@ -123,7 +134,7 @@ package
             if (!row) return;
             detailOptions.y = top;
             var columnWidth:Number = MenuStyle.DETAIL_WIDTH;
-            detailOptions.addChild(MenuStyle.field(tr("menu.options"), 0, 0, columnWidth, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuStyle.MUTED, true));
+            detailOptions.addChild(MenuStyle.field(tr("menu.options"), 0, 0, columnWidth, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE + 1, MenuPalette.active.muted, true));
             var pitch:Number = MenuStyle.VALUE_SIZE + 14; var first:Number = MenuStyle.SMALL_SIZE + 16;
             // Stop above the changed-from-default legend that closes the column.
             var room:int = Math.max(1, Math.floor((MenuStyle.LIST_BOTTOM - MenuStyle.SMALL_SIZE - 30 - top - first) / pitch));
@@ -131,20 +142,20 @@ package
             for (var i:int = 0; i < shown; ++i) {
                 var line:Number = first + i * pitch;
                 var selected:Boolean = row.options[i].value === row.value;
-                detailOptions.graphics.lineStyle(2, selected ? MenuStyle.WHITE : MenuStyle.LINE);
-                if (selected) detailOptions.graphics.beginFill(MenuStyle.WHITE);
+                detailOptions.graphics.lineStyle(2, selected ? MenuPalette.active.selectionFill : MenuPalette.active.line);
+                if (selected) detailOptions.graphics.beginFill(MenuPalette.active.selectionFill);
                 detailOptions.graphics.drawCircle(7, line + pitch / 2 - 3, 5);
                 if (selected) detailOptions.graphics.endFill();
-                var option:TextField = MenuStyle.field("", 26, line, columnWidth - 170, pitch, MenuStyle.VALUE_SIZE, selected ? MenuStyle.WHITE : MenuStyle.MUTED, true);
+                var option:TextField = MenuStyle.field("", 26, line, columnWidth - 170, pitch, MenuStyle.VALUE_SIZE, selected ? MenuPalette.active.selectionFill : MenuPalette.active.muted, true);
                 detailOptions.addChild(option); MenuStyle.fit(option, String(labels[i]));
                 if (row.options[i].value === row.defaultValue) {
-                    var tag:TextField = MenuStyle.field(tr("menu.default"), columnWidth - 160, line + 2, 160, pitch, MenuStyle.SMALL_SIZE - 1, MenuStyle.MUTED, true);
+                    var tag:TextField = MenuStyle.field(tr("menu.default"), columnWidth - 160, line + 2, 160, pitch, MenuStyle.SMALL_SIZE - 1, MenuPalette.active.muted, true);
                     MenuStyle.align(tag, "right"); detailOptions.addChild(tag);
                 }
             }
             if (shown < labels.length)
                 detailOptions.addChild(MenuStyle.field(tr("menu.moreOptions", {count:labels.length - shown}), 26, first + shown * pitch,
-                    columnWidth - 26, pitch, MenuStyle.SMALL_SIZE, MenuStyle.MUTED, true));
+                    columnWidth - 26, pitch, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true));
         }
         private function scrollDescription(event:MouseEvent):void
         {

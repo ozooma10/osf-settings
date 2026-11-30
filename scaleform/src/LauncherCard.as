@@ -29,7 +29,7 @@ package
             addEventListener(MouseEvent.ROLL_OVER, hover); addEventListener(MouseEvent.ROLL_OUT, hover);
             name = "launcher_" + position; mouseChildren = false; buttonMode = Boolean(row.editable);
             diameter = CONFIG::largeText ? 82 : 70;
-            tint = row.more ? MenuStyle.ACCENT : Badge.color(row.mod + "/" + row.key);
+
             badge = new Badge(row.more ? "" : Badge.initials(String(row.title)), diameter);
             badge.x = 20; badge.y = (height - diameter) / 2; addChild(badge);
             var size:Number = MenuStyle.BODY_SIZE;
@@ -42,7 +42,7 @@ package
             title.height = title.textHeight + 4;
             title.y = (height - title.height - (caption ? tagHeight + 4 : 0)) / 2;
             if (caption) tag = field(caption, left, title.y + title.height + 4, tagHeight, MenuStyle.SMALL_SIZE + 1);
-            select(false);
+            applyPalette();
         }
         // Keep clips and listeners when only the backing snapshot changed.
         public function reuse(data:Object, position:int, width:Number, height:Number):Boolean
@@ -61,6 +61,11 @@ package
             MenuStyle.fit(text, value, height - 4);
             addChild(text); return text;
         }
+        public function applyPalette():void
+        {
+            tint = row.more ? MenuPalette.active.accent : Badge.color(row.mod + "/" + row.key);
+            painted = false; select(isSelected);
+        }
         private function hover(event:MouseEvent):void { isHovered = event.type == MouseEvent.ROLL_OVER; select(isSelected); }
         public function select(selected:Boolean):void
         {
@@ -68,13 +73,13 @@ package
             painted = true; paintedHover = isHovered;
             isSelected = selected;
             graphics.clear();
-            graphics.lineStyle(1, selected ? MenuStyle.WHITE : isHovered ? MenuStyle.LINE : 0x34424B);
-            graphics.beginFill(selected ? MenuStyle.WHITE : isHovered ? 0x182A33 : 0x0E1B23);
+            graphics.lineStyle(1, selected ? MenuPalette.active.selectionFill : isHovered ? MenuPalette.active.line : MenuPalette.active.panelBorder);
+            graphics.beginFill(selected ? MenuPalette.active.selectionFill : isHovered ? MenuPalette.active.panelHover : MenuPalette.active.panel);
             graphics.drawRect(0, 0, cardWidth, cardHeight); graphics.endFill();
-            var accent:uint = selected ? MenuStyle.INK : row.editable ? tint : MenuStyle.LINE;
+            var accent:uint = selected ? MenuPalette.active.selectionText : row.editable ? tint : MenuPalette.active.line;
             graphics.lineStyle(2, accent, 0.65);
             graphics.moveTo(24, 1); graphics.lineTo(1, 1); graphics.lineTo(1, 24);
-            graphics.lineStyle(2, selected ? MenuStyle.INK : row.editable ? MenuStyle.WHITE : MenuStyle.LINE);
+            graphics.lineStyle(2, selected ? MenuPalette.active.selectionText : row.editable ? MenuPalette.active.text : MenuPalette.active.line);
             graphics.moveTo(cardWidth - 30, cardHeight / 2 - 8);
             graphics.lineTo(cardWidth - 22, cardHeight / 2); graphics.lineTo(cardWidth - 30, cardHeight / 2 + 8);
             graphics.lineStyle();
@@ -85,8 +90,8 @@ package
                     graphics.drawRect(badge.x + diameter / 2 - 10 + i % 2 * 12, cardHeight / 2 - 10 + int(i / 2) * 12, 8, 8);
                 graphics.endFill();
             }
-            title.textColor = selected ? MenuStyle.INK : row.editable ? MenuStyle.WHITE : MenuStyle.MUTED;
-            if (tag) tag.textColor = selected ? 0x3D4F58 : row.loading && row.editable ? MenuStyle.ACCENT : MenuStyle.MUTED;
+            title.textColor = selected ? MenuPalette.active.selectionText : row.editable ? MenuPalette.active.text : MenuPalette.active.muted;
+            if (tag) tag.textColor = selected ? MenuPalette.active.selectionMuted : row.loading && row.editable ? MenuPalette.active.accent : MenuPalette.active.muted;
         }
     }
 }

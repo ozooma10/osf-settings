@@ -174,6 +174,7 @@ package
                     userEvent("Accept"); list.selectedIndex = indexOf("restoreView"); step = 10; break;
                 case 10:
                     require(list.selectedEntry.row.key == "restoreView", "last row reachable");
+                    checkPaletteSwitch();
                     capture("last-row");
                     setter = Object(menu).BGSCodeObj.setBool;
                     Object(menu).BGSCodeObj.setBool = function(mod:String, key:String, value:Boolean):Object {
@@ -446,7 +447,23 @@ package
                 case 106:
                     require(Object(findNamed(menu,"keybindingsPage")).gamepad && list.disableInput,
                         "device publication is deferred while native capture owns input");
-                    Object(menu).BGSCodeObj.previewRebind("Jump", 121, "F10"); break;
+                    // Publish a real confirmation payload while the native remap receiver owns input.
+                    var manager:Object = menu.loaderInfo.applicationDomain.getDefinition("Shared.AS3.Data.BSUIDataManager");
+                    var confirmation:Object = manager.GetDataFromClient("RemapConfirmationData");
+                    confirmation.data.sContextName = "MainGameplay";
+                    confirmation.data.sUserEvent = "Jump";
+                    confirmation.data.InUseBinding = {aPCKeyName:["F10"], aButtonName:[]};
+                    confirmation.SetReady(true); confirmation.DispatchChange();
+                    step = 300; break;
+                case 300:
+                    var dialog:Object = null;
+                    for (var i:int = 0; i < menu.numChildren; ++i) {
+                        var child:Object = menu.getChildAt(i);
+                        if ("ControlInfo_mc" in child && "PopulateButtonBar" in child) dialog = child;
+                    }
+                    require(dialog && dialog.visible && dialog.active, "native rebind confirmation is visible");
+                    capture("rebind-confirmation");
+                    Object(menu).BGSCodeObj.previewRebind("Jump", 121, "F10"); step = 107; break;
                 case 107:
                     require(Object(findNamed(menu,"keybindingsPage")).gamepad && list.disableInput,
                         "device publication remains deferred until native save completes");
@@ -752,6 +769,7 @@ package
                     list.selectedIndex = indexOf("resetIndex"); userEvent("Accept"); break;
                 case 74:
                     require(list.disableInput, "inline confirmation blocks the underlying list");
+                    capture("action-confirmation");
                     userEvent("Accept"); break;
                 case 75:
                     require(!list.disableInput && list.selectedEntry.row.actionState == "Run", "confirmation defaults to Cancel without invoking");
@@ -784,6 +802,7 @@ package
                     require(list.selectedEntry.row.actionState == "Completed" && panelActions == 0, "passing an action does not invoke it again");
                     list.selectedIndex = indexOf("panelNumber"); key(Keyboard.RIGHT); break;
                 case 203:
+                    capture("native-controls");
                     require(list.selectedEntry.row.key == "panelNumber" && list.selectedEntry.row.value == "3" && panelWrites == 1,
                         "panel editing survives disabled, text, key and action rows and adjusts the next numeric row");
                     list.selectedIndex = indexOf("panelEnum"); step = 218; break;
@@ -1107,6 +1126,27 @@ package
                 "wrapped Home badges remain inside the detail panel");
         }
         // The detail pane repeats some footer labels, so footer checks search only the button bar.
+        private function checkPaletteSwitch():void
+        {
+            var type:Class = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette") as Class;
+            var original:Object = Object(type).active;
+            var next:Object = PreviewPalettes.make(type, original.sidebar == 0xE3EAE4 ? "solar" : "light");
+            var selection:int = list.selectedIndex, scroll:int = list.scrollPosition;
+            var focused:Boolean = navFocused();
+            var pixel:BitmapData = new BitmapData(1, 1, false);
+            var selected:DisplayObject = list.FindClipForEntry(selection) as DisplayObject;
+            var bounds:Rectangle = selected.getBounds(menu);
+            var sample:Matrix = new Matrix(1, 0, 0, 1, -bounds.x - 5, -bounds.y - 5);
+            Object(menu).applyPalette(next);
+            pixel.draw(menu, sample);
+            require(pixel.getPixel(0, 0) == next.selectionFill, "live palette repaints the selected pooled row");
+            require(list.selectedIndex == selection && list.scrollPosition == scroll && navFocused() == focused,
+                "changing a palette keeps page focus, selection and scroll");
+            Object(menu).applyPalette(original);
+            pixel.draw(menu, sample);
+            require(pixel.getPixel(0, 0) == original.selectionFill, "restoring the palette repaints the same row");
+            pixel.dispose();
+        }
         private function footerShows(text:String):Boolean
         {
             for (var i:int = 0; i < menu.numChildren; ++i) {

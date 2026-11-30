@@ -11,6 +11,8 @@ package
     {
         public var input:TextField;
         public var row:Object;
+        private var label:TextField;
+        private var feedbackError:Boolean;
         private var feedback:TextField;
         private var bridge:Object;
         private var finished:Function;
@@ -23,8 +25,8 @@ package
             // The menu sets y under the selected setting's details.
             var column:Number = MenuStyle.DETAIL_WIDTH, box:Number = MenuStyle.DETAIL_BODY_SIZE + 22;
             x = MenuStyle.DETAIL_X;
-            graphics.lineStyle(1, MenuStyle.LINE); graphics.drawRect(0, 26, column, box);
-            var label:TextField = MenuStyle.field(tr("strings.edit"), 0, 0, column, 26, MenuStyle.SMALL_SIZE, MenuStyle.MUTED, true);
+
+            label = MenuStyle.field(tr("strings.edit"), 0, 0, column, 26, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true);
             addChild(label);
             input = MenuStyle.field("", 8, 30, column - 16, box - 6, MenuStyle.DETAIL_BODY_SIZE);
             // The shared-font field is timeline-authored, so its name is read-only.
@@ -36,9 +38,18 @@ package
             input.addEventListener(Event.CHANGE, changed);
             input.addEventListener(TextEvent.TEXT_INPUT, entering);
             addChild(input);
-            feedback = MenuStyle.field("", 0, 34 + box, column, 60, MenuStyle.SMALL_SIZE, MenuStyle.MUTED, true);
+            feedback = MenuStyle.field("", 0, 34 + box, column, 60, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true);
             feedback.multiline = true; feedback.wordWrap = true; addChild(feedback);
-            visible = false;
+            visible = false; applyPalette();
+        }
+
+        public function applyPalette():void
+        {
+            graphics.clear();
+            graphics.lineStyle(1, MenuPalette.active.line); graphics.drawRect(0, 26, MenuStyle.DETAIL_WIDTH, MenuStyle.DETAIL_BODY_SIZE + 22);
+            input.textColor = MenuPalette.active.text;
+            label.textColor = MenuPalette.active.muted;
+            feedback.textColor = feedbackError ? MenuPalette.active.feedbackError : MenuPalette.active.muted;
         }
 
         public function open(value:Object, frame:int):void
@@ -104,13 +115,14 @@ package
         private function withinLimit(bytes:int):Boolean { return bytes >= 0 && bytes <= int(row.maxLength); }
         public function showError(message:String):void
         {
-            feedback.textColor = MenuStyle.ACCENT; MenuStyle.setText(feedback, message);
+            feedbackError = true; feedback.textColor = MenuPalette.active.feedbackError; MenuStyle.setText(feedback, message);
         }
         private function changed(event:Event = null):void
         {
             if (!row) return;
             var bytes:int = byteLength(input.text);
-            feedback.textColor = withinLimit(bytes) ? MenuStyle.MUTED : MenuStyle.ACCENT;
+            feedbackError = !withinLimit(bytes);
+            feedback.textColor = !feedbackError ? MenuPalette.active.muted : MenuPalette.active.feedbackError;
             MenuStyle.setText(feedback, bytes < 0 ? tr("strings.invalid") :
                 tr("strings.bytes", {bytes:bytes, limit:row.maxLength}));
         }
