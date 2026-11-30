@@ -2,6 +2,8 @@
 [CmdletBinding()]
 param(
     [switch]$LargeText,
+    [string]$SolarThemeDirectory,
+    [ValidateSet('Default','Solar','Light')][string]$Palette = 'Default',
     [switch]$Bindings,
     [switch]$Capture,
     [switch]$Force,
@@ -14,18 +16,22 @@ $repo = Split-Path $PSScriptRoot -Parent
 $output = Join-Path $repo $(if ($LargeText) { 'build/preview/large' } else { 'build/preview/normal' })
 $ruffle = Join-Path $repo 'external/ruffle/ruffle.exe'
 if (-not (Test-Path -LiteralPath $ruffle)) { throw 'Run pwsh tools/setup.ps1 -Preview first.' }
-& "$PSScriptRoot/preview-menu.ps1" -BuildOnly -Design -Issues -LargeText:$LargeText -InterfaceArchive $InterfaceArchive -Force:$Force
+$themeArgs = @{}
+if ($SolarThemeDirectory) { $themeArgs.ThemeDirectory = $SolarThemeDirectory }
+& "$PSScriptRoot/preview-menu.ps1" -BuildOnly -Design -Issues -LargeText:$LargeText -InterfaceArchive $InterfaceArchive -Force:$Force @themeArgs
 $name = if ($LargeText) { 'large' } else { 'normal' }
 $case = if ($Bindings) { 'bindings' } else { 'general' }
-$captureOutput = Join-Path $output $case
+$caseName = if ($Palette -eq 'Default') { $case } else { "$case-$($Palette.ToLowerInvariant())" }
+if ($SolarThemeDirectory) { $caseName = 'appearance' }
+$captureOutput = Join-Path $output $caseName
 [IO.Directory]::CreateDirectory($captureOutput) | Out-Null
-$stamp = Join-Path $output "$case.cache.json"
+$stamp = Join-Path $output "$caseName.cache.json"
 $receipt = Invoke-WorkflowCached -Stamp $stamp -Force:$Force -Fingerprint {
     [xml]$config = Get-Content -LiteralPath (Join-Path $output 'preview.xml') -Raw
     $inputs = @($PSCommandPath, "$PSScriptRoot/WorkflowCache.ps1", $ruffle,
         "$output/PreviewHost.swf", "$output/menu.swf", "$output/preview.xml")
     $inputs += @($config.preview.libraries.library | ForEach-Object { Join-Path $output $_.url })
-    Get-WorkflowFingerprint -Paths $inputs -Values @([string]$LargeText, [string]$Bindings, [string]$Capture)
+    Get-WorkflowFingerprint -Paths $inputs -Values @([string]$LargeText, [string]$Bindings, [string]$Capture, $Palette)
 } -Outputs { @(Get-WorkflowFiles @($captureOutput)) } -Action {
     # Remove only this case's old captures, after checking the exact owned path.
     $owned = [IO.Path]::GetFullPath($captureOutput)
@@ -34,7 +40,7 @@ $receipt = Invoke-WorkflowCached -Stamp $stamp -Force:$Force -Fingerprint {
     $log = Join-Path $captureOutput "test-$name.log"
     $env:RUST_LOG = 'warn,avm_trace=info'
     $player = Start-Process -FilePath $ruffle -WorkingDirectory $output -WindowStyle Hidden -ArgumentList @(
-        '-Pverify=true', "-PverifyBindings=$($Bindings.IsPresent.ToString().ToLowerInvariant())",
+        "-Ppalette=$($Palette.ToLowerInvariant())", '-Pverify=true', "-PverifyBindings=$($Bindings.IsPresent.ToString().ToLowerInvariant())",
         "-PverifyCaptures=$($Capture.IsPresent.ToString().ToLowerInvariant())", '--width', '1280', '--height', '720', '--storage', 'memory',
         '--config', ('"' + (Join-Path $captureOutput 'config') + '"'), '--cache-directory', 'ruffle-cache',
         '--filesystem-access-mode', 'allow', '--dummy-external-interface',

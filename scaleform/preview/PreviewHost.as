@@ -18,6 +18,7 @@ package
     import flash.text.TextField;
     import flash.text.TextFormat;
     import flash.ui.Keyboard;
+    import flash.utils.Dictionary;
 
     [SWF(width="1920", height="1080", frameRate="60", backgroundColor="#071219")]
     public final class PreviewHost extends MovieClip
@@ -26,6 +27,9 @@ package
         private var loaders:Array = [];
         private var rows:Array = [];
         private var issues:Array = [];
+        private var themeOptions:Array;
+        private var themeColors:Dictionary;
+        private var selectedTheme:String = "default";
         private var fontNames:Array = [];
         private var domain:ApplicationDomain;
         private var menu:Object;
@@ -79,6 +83,19 @@ package
         private function configured(event:Event):void
         {
             var config:XML = new XML(URLLoader(event.target).data);
+            themeOptions = config.themes.length() ? [] : null;
+            themeColors = new Dictionary();
+            for each (var theme:XML in config.themes.theme) {
+                var id:String = String(theme.@id);
+                var colors:Object = {};
+                for each (var color:XML in theme.color) colors[String(color.@role)] = uint(color.@rgb);
+                if (theme.badge.length()) {
+                    colors.badges = [];
+                    for each (var badge:XML in theme.badge) colors.badges.push(uint(badge.@rgb));
+                }
+                themeOptions.push({value:id, label:String(theme.@name)});
+                themeColors[id] = colors;
+            }
             for each (var issue:XML in config.issues.issue) {
                 // Native sends the reporting mod when a report names no affected mods.
                 var affected:Array = [];
@@ -230,14 +247,27 @@ package
                 textInput:function(enabled:Boolean):void {},
                 beginNativeBinding:function():Boolean { return allowNativeCapture; },
                 endNativeBinding:function(cancel:Boolean):void {}};
+            var paletteName:String = loaderInfo.parameters.palette || "default";
+            var verify:Boolean = loaderInfo.parameters.verify == "true";
+            var bindingsOnly:Boolean = loaderInfo.parameters.verifyBindings == "true";
+            var preferenceError:Boolean = verify && !themeOptions && !bindingsOnly;
+            menu.BGSCodeObj.getAppearance = function():Object {
+                return {selected:selectedTheme, preferred:selectedTheme, preferenceError:preferenceError, options:themeOptions || [],
+                    colors:themeOptions ? themeColors[selectedTheme] || {} : PreviewPalettes.colors(paletteName)};
+            };
+            menu.BGSCodeObj.selectTheme = function(id:String):Boolean {
+                if (id != "default" && !themeColors[id]) return false;
+                selectedTheme = id;
+                preferenceError = false;
+                return true;
+            };
             addChild(menu as MovieClip);
             menu.onCodeObjCreate();
             // Fixtures enter through the same native data publication and schema join.
             // Keep ordinary design pages unchanged until Keybindings is selected.
             setChildIndex(message, numChildren - 1);
             setChildIndex(caption, numChildren - 1);
-            if (loaderInfo.parameters.verify == "true") new PreviewChecks(menu as MovieClip,
-                loaderInfo.parameters.verifyBindings == "true", loaderInfo.parameters.verifyCaptures == "true");
+            if (verify) new PreviewChecks(menu as MovieClip, bindingsOnly, loaderInfo.parameters.verifyCaptures == "true", themeOptions != null);
         }
 
         private function getRows():Array

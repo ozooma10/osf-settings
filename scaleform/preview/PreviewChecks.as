@@ -49,12 +49,14 @@ package
         private var modPageRows:Function;
         private var launchedInterface:String = "";
 
-        public function PreviewChecks(movie:MovieClip, bindings:Boolean = false, screenshots:Boolean = false)
+        public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean)
         {
             bindingsOnly = bindings;
             captures = screenshots;
             waitingSince = getTimer();
             menu = movie;
+            if (looseThemes) step = -10;
+            else if (!bindingsOnly) step = -5;
             for (var i:int = 0; i < menu.numChildren; ++i) {
                 var child:Object = menu.getChildAt(i);
                 if ("selectedIndex" in child && "InitializeEntries" in child) list = child;
@@ -98,6 +100,69 @@ package
                 if (!captures && ++readyFrames < 2) return;
                 readyFrames = 0;
                 switch (step++) {
+                case -10:
+                    findNamed(menu,"mod/osfsettings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    break;
+                case -9:
+                    var appearanceGroup:DisplayObject = findNamed(menu,"Appearance");
+                    require(appearanceGroup != null, "OSF Settings exposes the Appearance group");
+                    appearanceGroup.dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    list.selectedIndex = indexOf("@theme");
+                    require(list.selectedEntry.row.value == "default" && list.selectedEntry.row.options[0].value == "default",
+                        "loose theme installation leaves Default selected and first");
+                    userEvent("Accept");
+                    break;
+                case -8:
+                    require(!navFocused(), "Theme stepper owns focus");
+                    key(Keyboard.RIGHT);
+                    break;
+                case -7:
+                    var livePalette:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette").active;
+                    if (list.selectedEntry.row.options[1].value == "osf.light") {
+                        require(list.selectedEntry.row.value == "osf.light" && !navFocused() &&
+                            livePalette.background == 0xF5F4EB && livePalette.selectionFill == 0x214F60 &&
+                            livePalette.nativeBacking == 0x263B44, "choosing bundled Light repaints the menu and native hint backing");
+                        capture("appearance-light");
+                        key(Keyboard.RIGHT); step = 301; break;
+                    }
+                    // A standalone Solar install goes directly from Default to Solar.
+                case 301:
+                    livePalette = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette").active;
+                    require(list.selectedEntry.row.value == "osf.solar" && !navFocused() &&
+                        livePalette.selectionFill == 0xFFD258 && livePalette.selectionAccent == 0x824414 &&
+                        livePalette.badges[5] == 0xE79979 && livePalette.nativeBacking == -1,
+                        "choosing Solar repaints from the loaded file and keeps focus");
+                    capture("appearance-solar");
+                    userEvent("YButton"); step = -6;
+                    break;
+                case -6:
+                    livePalette = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette").active;
+                    require(list.selectedEntry.row.value == "default" && livePalette.background == -1 &&
+                        livePalette.badges[5] == 0xA3A8DC, "reset restores the game gradient and original badges");
+                    capture("appearance-default");
+                    menu.removeEventListener(Event.ENTER_FRAME, advance);
+                    trace("[verify] PASS");
+                    break;
+                case -5:
+                    findNamed(menu,"mod/osfsettings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    findNamed(menu,"Appearance").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    break;
+                case -4:
+                    require(list.selectedEntry.row.key == "@theme" && list.selectedEntry.row.options.length == 1 &&
+                        list.selectedEntry.row.editable && Object(menu).BGSCodeObj.getAppearance().preferenceError,
+                        "the sidebar exposes Reset for corrupt preferences with zero installed themes");
+                    userEvent("Right"); break;
+                case -3:
+                    userEvent("YButton"); break;
+                case -2:
+                    require(!Object(menu).BGSCodeObj.getAppearance().preferenceError && !list.selectedEntry.row.editable,
+                        "Reset repairs preferences and returns the stock-only selector to read-only");
+                    var paletteType:Class = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette") as Class;
+                    var expectedPalette:Object = PreviewPalettes.make(paletteType, menu.parent.loaderInfo.parameters.palette || "default");
+                    var resetPalette:Object = Object(paletteType).active;
+                    require(resetPalette.background == expectedPalette.background && resetPalette.selectionFill == expectedPalette.selectionFill &&
+                        resetPalette.nativeBacking == expectedPalette.nativeBacking, "repairing preferences preserves the requested preview palette");
+                    findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case -1:
                     require(Object(menu).startupPhase == "ready" && list != null, "menu ready at root");
                     require(list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview", "Home opens with the settings list selected");
@@ -725,7 +790,8 @@ package
                     Object(menu).BGSCodeObj.revision = function():String { return "empty"; }; break;
                 case 64: break;
                 case 65:
-                    require(findNamed(menu,"homeEmpty").visible && !list.visible && !launcher.visible, "OSF Settings alone shows the empty state");
+                    require(findNamed(menu,"homeEmpty").visible && !list.visible && !launcher.visible && findNamed(menu,"mod/osfsettings"),
+                        "OSF Settings alone shows the empty state and keeps its Appearance page in the sidebar");
                     capture("home-empty");
                     findNamed(menu,"homeKeybindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 66:
@@ -738,7 +804,7 @@ package
                 case 67: break;
                 case 68:
                     userEvent("Right");
-                    require(launcher.visible && launcher.expanded && launcher.locked && launcher.focused && !list.visible && !findNamed(menu,"homeEmpty").visible,
+                    require(launcher.visible && launcher.expanded && launcher.locked && launcher.focused && !list.visible && !findNamed(menu,"homeEmpty").visible && findNamed(menu,"mod/osfsettings"),
                         "interfaces without mod settings fill Home");
                     require(TextField(DisplayObjectContainer(findNamed(menu,"mods")).getChildAt(0)).text == "HOME", "interfaces-only Home keeps its tab");
                     capture("home-interfaces-only");
@@ -970,7 +1036,8 @@ package
         }
         private function readyForStep():Boolean
         {
-            if (step == -1) return Object(menu).startupPhase == "ready" && list != null;
+            if (step == -10 || step == -5 || step == -1) return Object(menu).startupPhase == "ready" && list != null;
+            if (step == -2) return list.selectedEntry && !list.selectedEntry.row.editable;
             // Enter Home, open its first mod and type only after the new page owns keyboard focus.
             if (step == 233 || step == 0) return !navFocused() && menu.stage.focus == list && !list.disableInput &&
                 list.selectedEntry && (step == 233 ? list.entryCount == 3 : list.selectedEntry.row.key == "autoAdvance");

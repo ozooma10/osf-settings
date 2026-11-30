@@ -91,7 +91,7 @@ class InterfaceArchive:
         return data
 
 
-def prepare(archive_path, output, schema_paths, large, menu_path, exporter, executable, issues_path=None):
+def prepare(archive_path, output, schema_paths, large, menu_path, exporter, executable, issues_path=None, themes_path=None):
     exported = export_rows(exporter, executable, output, schema_paths)
     archive = InterfaceArchive(archive_path)
     assets = output / "assets"
@@ -190,6 +190,17 @@ def prepare(archive_path, output, schema_paths, large, menu_path, exporter, exec
                 ET.SubElement(issue, field).text = report.get(field, "")
             for name in report.get("affectedMods", []):
                 ET.SubElement(issue, "affected").text = name
+    if themes_path:
+        catalog = subprocess.check_output([exporter, "--themes", themes_path, output / "preview-player"], encoding="utf-8")
+        themes = ET.SubElement(config, "themes")
+        for pack in json.loads(catalog):
+            theme = ET.SubElement(themes, "theme", id=pack["id"], name=pack["name"])
+            for role, rgb in pack["colors"].items():
+                if role == "badges":
+                    for slot in rgb:
+                        ET.SubElement(theme, "badge", rgb=str(slot))
+                else:
+                    ET.SubElement(theme, "color", role=role, rgb=str(rgb))
     ET.indent(config)
     ET.ElementTree(config).write(output / "preview.xml", encoding="utf-8", xml_declaration=True)
 
@@ -202,8 +213,9 @@ if __name__ == "__main__":
     parser.add_argument("--large", action="store_true")
     parser.add_argument("--menu", type=Path, required=True)
     parser.add_argument("--issues", type=Path)
+    parser.add_argument("--themes", type=Path)
     parser.add_argument("--exporter", type=Path, required=True)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("schemas", type=Path, nargs="+")
     args = parser.parse_args()
-    prepare(args.archive, args.output, args.schemas, args.large, args.menu, args.exporter, args.executable, args.issues)
+    prepare(args.archive, args.output, args.schemas, args.large, args.menu, args.exporter, args.executable, args.issues, args.themes)

@@ -37,6 +37,7 @@ package
         private var issues:Array = [];
         private var rootPage:String = "mods";
         private var mods:Array = [];
+        private var homePages:Array = [];
         private var groups:Array = [];
         private var modID:String = "";
         // The open sidebar section's ID; empty while the whole mod is open.
@@ -59,6 +60,7 @@ package
         private var bar:Object;
         private var background:MovieClip;
         private var palette:MenuPalette = new MenuPalette();
+        private var appearance:Object;
         private var paletteBackground:Sprite = new Sprite();
         private var chrome:Sprite = new Sprite();
         private var footerBacking:Sprite = new Sprite();
@@ -139,6 +141,7 @@ package
             starting = true;
             try {
                 Localization.initialize(BGSCodeObj.getLocalization ? BGSCodeObj.getLocalization() : null);
+                if (BGSCodeObj.getAppearance) readAppearance();
                 MenuPalette.active = palette;
                 menuStage = stage; buildMenu(); initialized = true;
                 // The menu opens in the sidebar, on Home.
@@ -277,6 +280,41 @@ package
             MenuDecoration.rule(chrome.graphics, MenuStyle.LEFT, MenuStyle.RIGHT, MenuStyle.HEADER_LINE);
             MenuDecoration.rule(chrome.graphics, MenuStyle.LEFT, MenuStyle.RIGHT, MenuStyle.FOOTER_LINE);
         }
+        private function readAppearance():void
+        {
+            appearance = BGSCodeObj.getAppearance();
+            applyPalette(MenuPalette.fromColors(appearance.colors));
+        }
+        private function appearanceRow():Object
+        {
+            var stock:String = tr("appearance.default");
+            var choices:Array = [{value:"default", label:stock}];
+            var names:Dictionary = new Dictionary();
+            names[stock.toLowerCase()] = 1;
+            for each (var option:Object in appearance.options) {
+                var name:String = String(option.label).toLowerCase();
+                names[name] = int(names[name]) + 1;
+            }
+            for each (option in appearance.options) {
+                var label:String = option.label;
+                if (names[label.toLowerCase()] > 1) label += " (" + option.value + ")";
+                choices.push({value:option.value, label:label});
+            }
+            var missing:Boolean = appearance.preferred != appearance.selected;
+            return {type:"enum", appearance:true, mod:KeybindingsData.SELF_MOD, modTitle:"OSF Settings",
+                group:"Appearance", groupTitle:tr("appearance.group"), key:"@theme", title:tr("appearance.theme"),
+                hint:missing ? tr("appearance.missing", {id:appearance.preferred}) : tr("appearance.hint"),
+                value:appearance.selected, defaultValue:"default", options:choices,
+                editable:choices.length > 1 || missing || Boolean(appearance.preferenceError)};
+        }
+        private function selectTheme(id:String):void
+        {
+            requestedRefresh = true;
+            if (BGSCodeObj.selectTheme(id)) {
+                readAppearance();
+                setStatus(tr("menu.autoSave"));
+            } else setStatus(tr("errors.save"), true);
+        }
         private function configureList(list:Object, entryClass:String):void
         {
             list.x = MenuStyle.LEFT; list.y = MenuStyle.LIST_TOP; addChild(list as MovieClip);
@@ -315,7 +353,7 @@ package
         private function bindingsPage():Boolean { return !modID && rootPage == "bindings"; }
         private function homePage():Boolean { return !modID && rootPage == "mods"; }
         private function launcherPage():Boolean { return homePage() && launcher && launcher.hasEntries && launcher.focused; }
-        private function homeEmptyState():Boolean { return homePage() && !mods.length && launcher && !launcher.hasEntries; }
+        private function homeEmptyState():Boolean { return homePage() && !homePages.length && launcher && !launcher.hasEntries; }
         private function expandedLauncher():Boolean { return homePage() && launcher && launcher.expanded; }
         private function focusLauncher(value:Boolean):void
         {
@@ -364,7 +402,7 @@ package
             if (mods.length) items.push({kind:"heading", id:"mods", title:tr("home.mods"), count:mods.length});
             for each (var mod:Object in mods) {
                 items.push({kind:"mod", id:mod.mod, name:"mod/" + mod.mod, title:mod.title, count:mod.count});
-                if (mod.mod == modID && groups.length > 1)
+                if (mod.mod == modID && showSections())
                     for each (var tab:Object in groups)
                         items.push({kind:"section", id:mod.mod + "/" + tab.id, name:tab.id, mod:mod.mod, tab:tab.id, title:tab.title, count:tab.size});
             }
@@ -530,6 +568,7 @@ package
             revision = String(BGSCodeObj.revision());
             issues = BGSCodeObj.getIssues() as Array || [];
             allRows = BGSCodeObj.getRows() as Array || [];
+            if (appearance) allRows.push(appearanceRow());
             if (gameplayOptions) allRows = allRows.concat(gameplayOptions.rows);
             keybindings.updateDefinitions(allRows);
             mods = []; var seen:Dictionary = new Dictionary();
@@ -550,15 +589,23 @@ package
                 else mod.settings++;
             }
             for each (row in allRows) if (row.type == "launcher" && seen[pageOf(row)]) seen[pageOf(row)].interfaces++;
-            // OSF Settings' only entry is the key that opens this menu, which Home's header
-            // names and Keybindings lists first.
+            // A hotkey-only self page can occur with an older bridge.
             mods = mods.filter(function(item:Object, index:int, source:Array):Boolean {
-                return item.mod != KeybindingsData.SELF_MOD || item.settings > 0 || item.actions > 0;
+                return item.mod != KeybindingsData.SELF_MOD || item.settings > 0 || item.actions > 0 || item.contributors.length > 0;
+            });
+            // Built-in Appearance remains in the sidebar even when Home has no mod content.
+            homePages = mods.filter(function(item:Object, index:int, source:Array):Boolean {
+                return item.mod != KeybindingsData.SELF_MOD || item.settings > (appearance ? 1 : 0) ||
+                    item.actions > 0 || item.contributors.length > 0;
             });
             for each (mod in mods) { mod.summary = summaryParts(mod).join("  |  "); mod.chips = summaryParts(mod, false); }
             if (!seen[modID]) modID = "";
             buildTabs();
             populate(preserve); updateNav();
+        }
+        private function showSections():Boolean
+        {
+            return groups.length > 1 || (appearance && modID == KeybindingsData.SELF_MOD);
         }
         // Group IDs beginning "Tab - " share a sidebar section, regardless of their
         // translated labels. A section keeps its first group's ID.
@@ -584,7 +631,7 @@ package
             }
             // A section that is gone (or no longer has siblings) falls back to the whole mod.
             var found:Boolean = false;
-            for each (tab in groups) if (tab.id == groupID && groups.length > 1) found = true;
+            for each (tab in groups) if (tab.id == groupID && showSections()) found = true;
             if (!found) {
                 groupID = "";
                 if (modID && navSelection.indexOf("section/") == 0) navSelection = "mod/" + modID;
@@ -620,7 +667,7 @@ package
             nativeHotkeys.populate(allRows);
             keybindings.visible = bindingsPage();
             // With no mod settings, interfaces fill Home as a grid that cannot collapse.
-            if (homePage()) launcher.populate(allRows, preserve, !mods.length);
+            if (homePage()) launcher.populate(allRows, preserve, !homePages.length);
             launcher.visible = homePage() && launcher.hasEntries;
             launcher.mouseEnabled = launcher.mouseChildren = launcher.visible;
             launcher.y = expandedLauncher() ? LauncherPage.GRID_TOP : MenuStyle.LIST_TOP;
@@ -645,7 +692,7 @@ package
             var selected:int = preserve ? options.selectedIndex : 0;
             var scroll:int = preserve ? options.scrollPosition : 0;
             var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || editingPanel) ? current() : null;
-            var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : modID ? interfaceRows().concat(allRows) : mods;
+            var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : modID ? interfaceRows().concat(allRows) : homePages;
             for each (var row:Object in source) {
                 if (row.type == "launcher") continue;
                 if (modID && !inPage(row)) continue;
@@ -920,6 +967,7 @@ package
             if (row.defaultKnown === false) return;
             activationFrame = frame;
             // Equal values can still have a saved override that reset must remove.
+            if (row.appearance) { selectTheme("default"); return; }
             var result:Object = BGSCodeObj.reset(row.mod, row.key);
             if (result && result.ok) setStatus(tr("menu.autoSave"));
             else setStatus(result ? result.error : tr("errors.save"), true);
@@ -953,6 +1001,7 @@ package
             if (inlineSetting(row) && (!editingValue() || row != current())) return;
             activationFrame = frame;
             if (value == row.value) return;
+            if (row.appearance) { selectTheme(String(value)); return; }
             if (row.gameplayID !== undefined) {
                 if (!gameplayOptions.edit(row, value)) setStatus(tr("errors.save"), true);
                 return;
