@@ -106,9 +106,28 @@ package
         {
             return [{id:"all",title:tr("bindings.allSources")},{id:"game",title:tr("bindings.game")}];
         }
-        public function open(metadata:Array):void
+        public function updateDefinitions(metadata:Array):void
         {
-            definitions = metadata; visible = true; rows = []; editor.open(); request();
+            var current:Array = metadata.filter(function(row:Object, index:int, source:Array):Boolean {
+                return row.type == "hotkey" && row.registered;
+            });
+            var different:Boolean = current.length != definitions.length;
+            for (var i:int = 0; !different && i < current.length; ++i) {
+                var next:Object = current[i], previous:Object = definitions[i];
+                different = next.action != previous.action || next.mod != previous.mod || next.key != previous.key ||
+                    next.title != previous.title || next.modTitle != previous.modTitle;
+            }
+            definitions = current;
+            if (!different) return;
+            // A removed extension may still be in the last Controls publication.
+            // Clear its joined rows and wait for both fresh Controls and numeric maps.
+            rows = [];
+            editor.refreshDefinitions();
+            if (visible) request();
+        }
+        public function open():void
+        {
+            visible = true; rows = []; editor.open(); request();
         }
         public function close():void
         {
@@ -121,12 +140,11 @@ package
             revision = editor.revision; state = "loading";
             generation = bridge.requestBindings(); requestedAt = getTimer(); nextPoll = 0;
         }
-        public function advance(metadata:Array, busy:Boolean):void
+        public function advance(busy:Boolean):void
         {
             if (!visible) return;
             frozen = busy; mouseChildren = !busy;
             if (busy) return;
-            definitions = metadata;
             if (revision != editor.revision) request();
             if (state != "loading" || getTimer() < nextPoll) return;
             nextPoll = getTimer() + 100;

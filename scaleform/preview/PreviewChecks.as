@@ -263,7 +263,31 @@ package
                     capture("key-fallback");
                     userEvent("Cancel"); break;
                 case 34:
-                    findNamed(menu,"bindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
+                    findNamed(menu,"bindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 230; break;
+                case 230:
+                    require(indexOf("preview/photo") >= 0, "registered optional hotkey appears in Keybindings");
+                    var optionalSearch:TextField = searchField();
+                    menu.stage.focus = optionalSearch;
+                    optionalSearch.text = "photo capture";
+                    optionalSearch.dispatchEvent(new Event(Event.CHANGE));
+                    require(list.entryCount == 1 && list.selectedEntry.row.action == "preview/photo", "search isolates the optional hotkey");
+                    Object(menu).BGSCodeObj.previewOptionalHost(false); break;
+                case 231:
+                    require(list.entryCount == 0 && indexOf("preview/photo") < 0 && menu.stage.focus == searchField() &&
+                        searchField().text == "photo capture", "removing the optional host clears search results without interrupting typing");
+                    var joinedBindings:Array = Object(findNamed(menu,"keybindingsPage")).rows;
+                    require(joinedBindings.length == 40 && !joinedBindings.some(function(row:Object, index:int, source:Array):Boolean {
+                        return row.action == "preview/photo";
+                    }), "an open Keybindings page drops the dormant hotkey from all sources");
+                    Object(menu).BGSCodeObj.previewOptionalHost(true); break;
+                case 232:
+                    require(list.entryCount == 1 && list.GetDataForEntry(indexOf("preview/photo")).row.mod == "camera" &&
+                        menu.stage.focus == searchField() && searchField().text == "photo capture",
+                        "registering the optional host restores its search result and owner without losing the query or focus");
+                    searchField().text = ""; searchField().dispatchEvent(new Event(Event.CHANGE));
+                    searchField().dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    findNamed(menu,"bindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    step = 35; break;
                 case 35:
                     require(list.entryCount == 41,"MainGameplay rows include both sources, unbound actions and hidden reservations");
                     require(list.selectedEntry.row.action == "Jump","binding results start at the first native action");
@@ -931,9 +955,14 @@ package
             // Enter Home, open its first mod and type only after the new page owns keyboard focus.
             if (step == 233 || step == 0) return !navFocused() && menu.stage.focus == list && !list.disableInput &&
                 list.selectedEntry && (step == 233 ? list.entryCount == 3 : list.selectedEntry.row.key == "autoAdvance");
-            if (step == 35 || step == 48) return list.entryCount == 41;
+            if (step == 230 || step == 35 || step == 48) return list.entryCount == 41;
+            if (step == 231 || step == 232) return Object(findNamed(menu,"keybindingsPage")).state == "ready" &&
+                list.entryCount == (step == 231 ? 0 : 1);
             if (step == 100 || step == 105) return Object(findNamed(menu,"keybindingsPage")).gamepad;
-            if (step == 103 || step == 108) return !Object(findNamed(menu,"keybindingsPage")).gamepad;
+            if (step == 103) return !Object(findNamed(menu,"keybindingsPage")).gamepad;
+            // The device switch can publish before the refreshed binding snapshot arrives.
+            if (step == 108) return !Object(findNamed(menu,"keybindingsPage")).gamepad &&
+                list.selectedEntry && list.selectedEntry.row.value == "F10";
             if (step == 61) {
                 var first:Object = findNamed(menu,"launcher_0");
                 return first && first.row.title == "Ship Planner";

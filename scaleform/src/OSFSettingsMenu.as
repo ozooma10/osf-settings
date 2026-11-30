@@ -356,7 +356,7 @@ package
             if (item.kind == "page") rootPage = item.id;
             if (mod != modID) { modID = mod; groupID = ""; buildTabs(); }
             groupID = tab;
-            if (bindingsPage()) { if (reload) keybindings.open(allRows); }
+            if (bindingsPage()) { if (reload) keybindings.open(); }
             else keybindings.close();
             navSelection = NavigationPane.key(item);
             updateNav();
@@ -494,6 +494,7 @@ package
             issues = BGSCodeObj.getIssues() as Array || [];
             allRows = BGSCodeObj.getRows() as Array || [];
             if (gameplayOptions) allRows = allRows.concat(gameplayOptions.rows);
+            keybindings.updateDefinitions(allRows);
             mods = []; var seen:Dictionary = new Dictionary();
             for each (var row:Object in allRows) {
                 if (row.type == "launcher") continue;
@@ -1223,12 +1224,12 @@ package
                 launcher.advance();
                 nativeHotkeys.advance();
                 issueDetails.updateInteraction(issuesPage() && !nav.focused && !modalBusy(), actionAcceptHeld);
-                keybindings.advance(allRows,bindingBusy());
+                keybindings.advance(bindingBusy());
                 syncInput();
                 if (footerDirty) updateFooter(current());
                 if (captureRow) pollBinding();
                 else if (!editingString() && !confirmingAction()) {
-                    if (getTimer() >= nextRevisionPoll && !bindingBusy() && !settingsList.dragging && !searching()) {
+                    if (getTimer() >= nextRevisionPoll && !bindingBusy() && !settingsList.dragging) {
                         nextRevisionPoll = getTimer() + 250;
                         if (String(BGSCodeObj.revision()) != revision) requestedRefresh = true;
                     }

@@ -12,6 +12,10 @@ namespace OSFSettings::NativeHotkeys
         std::string mod;
         std::string id;
         std::optional<std::string> menu;
+        // File-backed actions normally stay active for the session. Optional page
+        // extensions check their current visibility when used or presented.
+        bool (*isModVisible)(std::string_view){};
+        bool IsVisible() const { return !isModVisible || isModVisible(mod); }
     };
 
     // Native ControlMap event name for a schema hotkey.

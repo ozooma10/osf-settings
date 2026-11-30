@@ -84,6 +84,13 @@ package
             dataManager.dispatchCustomEvent("SettingsPanel_OpenCategory", {categoryID:4});
         }
 
+        public function refreshDefinitions():void
+        {
+            if (!openRequested) return;
+            ready = false; pending = null; entries = []; actions = {};
+            dataManager.dispatchCustomEvent("SettingsPanel_OpenCategory", {categoryID:4});
+        }
+
         public function populate(rows:Array):void
         {
             definitions = rows;
