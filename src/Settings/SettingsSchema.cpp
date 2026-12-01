@@ -139,9 +139,14 @@ namespace OSFSettings
             return found != schemas.end() ? *found : nullptr;
         };
         for (auto* schema : schemas) schema->hidden = schema->extendsOptional && !find(schema->extends);
+        // A visible mod shows its own page unless it joins an installed, visible host.
+        const auto ownsPage = [&find](const ModSchema& schema) {
+            const auto* host = schema.extends.empty() ? nullptr : find(schema.extends);
+            return !schema.hidden && (!host || host->hidden);
+        };
         for (auto* schema : schemas) {
             const auto* host = schema->hidden || schema->extends.empty() ? nullptr : find(schema->extends);
-            schema->page = host && !host->hidden && host->extends.empty() ? host->id : schema->id;
+            schema->page = host && ownsPage(*host) ? host->id : schema->id;
         }
     }
 

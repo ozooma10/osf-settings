@@ -56,9 +56,9 @@ package
                 labelEntry.SetEntryText(entry);
                 return bridge.previewBindingTitle(entry);
             }
-            // Vanilla labels depend only on the action and device, and the language is fixed for the session.
+            // Keyed by the entry's identity and flags; the language is fixed for the session.
             // Rendering one costs a native SetEntryText, and each Controls publication asks for every action.
-            var id:String = entry.uContextID + ":" + entry.sInputName + (entry.bGamepadEntry ? ":gp" : ":pc");
+            var id:String = [entry.uContextID, entry.sInputName, entry.bGamepadEntry, entry.bRequired, entry.bReadOnly].join(":");
             if (!titles.hasOwnProperty(id)) {
                 labelEntry.SetEntryText(entry);
                 titles[id] = String(labelEntry.Text_mc.textField.text);

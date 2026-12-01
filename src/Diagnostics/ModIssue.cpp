@@ -151,7 +151,7 @@ namespace OSFSettings
             const auto host = std::ranges::find(settings, schema.extends,
                 [](const ModSettings& other) -> const std::string& { return other.schema.id; });
             // A missing host is already reported as a dependency, and a hidden host has no page to join.
-            // Any other host left this mod on its own page because the host itself extends another mod.
+            // Any other host left this mod on its own page because the host itself extends another installed mod.
             if (host == settings.end() || host->schema.hidden) continue;
             const auto name = DisplayName(schema);
             issues.push_back({

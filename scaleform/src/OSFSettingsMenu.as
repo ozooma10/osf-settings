@@ -328,7 +328,8 @@ package
             entries.scrollRect = new Rectangle(0, 0, MenuStyle.LIST_WIDTH, MenuStyle.LIST_HEIGHT);
             if (list.ScrollBar) {
                 list.ScrollBar.x = MenuStyle.LIST_WIDTH + 14;
-                list.ScrollBar.transform.colorTransform = MenuPalette.active.scrollTint();
+                // Default keeps the scrollbar's authored colours.
+                if (MenuPalette.active.background >= 0) list.ScrollBar.transform.colorTransform = MenuPalette.active.scrollTint();
             }
             list.addEventListener("ScrollingEvent::selectionChange", selectionChanged);
             list.addEventListener("ScrollingEvent::itemPress", itemPressed);

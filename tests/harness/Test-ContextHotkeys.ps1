@@ -32,15 +32,18 @@ function Read-Press([int]$HoldMs) {
         }).Count -gt 0
     } 6
     $edges = @($after[$edgeField] | Where-Object observedAtMs -gt $before.sampledAtMs)
+    # Mouse and controller count every hotkey callback; W can also reach unrelated keyboard hotkeys, so keyboard counts the fixture's.
     $callbacks = @($after.acceptance.records | Where-Object {
-        $_.sequence -gt $before.acceptance.sequence -and $_.source -eq 'native' -and $_.event -eq 'hotkey' -and $_.key -in 'primary','secondary'
+        $_.sequence -gt $before.acceptance.sequence -and $_.source -eq 'native' -and $_.event -eq 'hotkey' -and
+            ($Device -ne 'Keyboard' -or $_.key -in 'primary','secondary')
     } | ForEach-Object key)
     Assert-Test (@($edges | Where-Object value -gt 0).Count -gt 0) "$Device press reached Starfield" $edges
     return @{edges=$edges; callbacks=$callbacks; menuOpen=$after.menuOpen}
 }
 
 # The same conflict table runs on every device and ends with Settings open from a held press.
-function Test-ContextModes {
+# -Names reruns selected modes later; the baseline's vanilla binding is kept for them.
+function Test-ContextModes([string[]]$Names) {
     $modes = @(
         @{name='baseline'; primary=$false; secondary=$false},
         @{name='one-listener conflict'; primary=$true; secondary=$true},
@@ -49,6 +52,7 @@ function Test-ContextModes {
         @{name='primary opens menu'; primary=$true; secondary=$false}
     )
     foreach ($mode in $modes) {
+        if ($Names -and $mode.name -notin $Names) { continue }
         $opening = $mode.name -eq 'primary opens menu'
         Invoke-SettingsProbe 'contextHotkeys' @{key=$key; gamepad=$gamepad; simulateRightStick=$gamepad; primary=$mode.primary; secondary=$mode.secondary;
             listenToSecondary=[bool]$mode['listenToSecondary']; openMenu=$opening}
@@ -59,14 +63,14 @@ function Test-ContextModes {
             Assert-Test (@($press.edges | Where-Object disabled -eq $true).Count -eq 0) 'Controller edges remain enabled in the Starfield queue' $press
         }
         if ($mode.name -eq 'baseline') {
-            $vanillaDown = $down[0].userEvent
-            $vanillaUp = $up[0].userEvent
-            Assert-Test ($vanillaDown -and $vanillaUp -and $vanillaDown -notlike 'osfcontexttest/*' -and
-                $vanillaUp -notlike 'osfcontexttest/*' -and $press.callbacks.Count -eq 0) "$Device has an observed vanilla binding" $press
-            if ($Device -eq 'Keyboard') { Assert-Test ($vanillaDown -ceq 'Forward' -and $vanillaUp -ceq 'Forward') 'W is bound to Forward' $press }
+            $script:vanillaDown = $down[0].userEvent
+            $script:vanillaUp = $up[0].userEvent
+            Assert-Test ($script:vanillaDown -and $script:vanillaUp -and $script:vanillaDown -notlike 'osfcontexttest/*' -and
+                $script:vanillaUp -notlike 'osfcontexttest/*' -and $press.callbacks.Count -eq 0) "$Device has an observed vanilla binding" $press
+            if ($Device -eq 'Keyboard') { Assert-Test ($script:vanillaDown -ceq 'Forward' -and $script:vanillaUp -ceq 'Forward') 'W is bound to Forward' $press }
         } elseif ($mode.primary -and $mode.secondary) {
-            Assert-Test ($press.callbacks.Count -eq 0 -and @($down | Where-Object userEvent -cne $vanillaDown).Count -eq 0 -and
-                @($up | Where-Object userEvent -cne $vanillaUp).Count -eq 0) "$Device $($mode.name) preserves the vanilla press and release" $press
+            Assert-Test ($press.callbacks.Count -eq 0 -and @($down | Where-Object userEvent -cne $script:vanillaDown).Count -eq 0 -and
+                @($up | Where-Object userEvent -cne $script:vanillaUp).Count -eq 0) "$Device $($mode.name) preserves the vanilla press and release" $press
         } else {
             $id = if ($opening) { 'primary' } else { 'secondary' }
             Assert-Test ($press.callbacks.Count -eq 1 -and $press.callbacks[0] -ceq $id -and
@@ -171,6 +175,8 @@ try {
     $null = Wait-Observed 'Vanilla Data Menu closed' { Get-GameState } {
         param($s) -not $s.snapshotStale -and $s.pauseRequestCount -eq 0 -and $s.menus.Count -eq 0
     } 8
+    # After Settings has opened and closed, W must not stay claimed: rerun two modes in gameplay.
+    Test-ContextModes 'secondary alone','two-listener conflict'
     $outcome='passed'
     $message='Live conflict passthrough, native Data Menu activation, callback dispatch and release across Settings open passed.'
 } catch {

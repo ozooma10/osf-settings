@@ -26,7 +26,8 @@ namespace OSFSettings
             std::array<std::string, 2> keys; // Keyboard/mouse setting keys; the controller keys add ".gamepad".
             std::array<std::uint32_t, 4> codes{};
         };
-        // Re-reads bound codes only after a settings or schema change, so a press never waits on the settings lock.
+        // Re-reads bound codes only after a settings or schema change. A press during a save uses the cached codes
+        // instead of waiting for the write; the first press after any change takes the settings lock once.
         void RefreshCodes();
         mutable std::mutex m_mutex;
         std::atomic_uint64_t m_revision{};

@@ -113,8 +113,13 @@ int TestExtensionPages()
     const std::vector<ModSettings> chainMods{ { .schema = chain[0] }, { .schema = chain[1] }, { .schema = chain[2] } };
     issues = ExtensionIssues(chainMods);
     check(issues.size() == 1 && issues[0].id == "extension:outer", "extending an extension is reported for that mod only");
-    // A hidden host has no page to join and is not an extension issue.
+    // A host whose own required host is missing shows its own page, so its extensions join it.
     chain[1].extends = "absent";
+    ResolvePages(chainMutable);
+    check(chain[1].page == "middle" && chain[0].page == "middle", "an extension joins a host whose own host is missing");
+    const std::vector<ModSettings> brokenMods{ { .schema = chain[0] }, { .schema = chain[1] }, { .schema = chain[2] } };
+    check(ExtensionIssues(brokenMods).empty(), "a host's missing dependency is not an extension issue for its extensions");
+    // A hidden host has no page to join and is not an extension issue.
     chain[1].extendsOptional = true;
     ResolvePages(chainMutable);
     check(chain[1].hidden && !chain[0].hidden && chain[0].page == "outer", "an extension of a hidden host keeps its own page");

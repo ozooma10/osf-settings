@@ -171,8 +171,8 @@ It contains no vanilla overrides and is enabled only in the private acceptance
 profile. Do not ship the acceptance ESM or scripts in a release archive.
 
 Run the sibling harness's `Test-SettingsRelease.ps1` for the complete automated
-suite, or `tools/test-release.ps1 -RunGame` to run it as the release runner's
-`runtime` stage. See [game acceptance](../README.md#game-acceptance) for the
+suite, or `tools/test-release.ps1 -RunGame -Interactive` to run it as the release runner's
+`runtime` stage. See the [release validation guide](../../docs/RELEASE_VALIDATION.md) for the
 receipt contract and the remaining manual gates.
 
 ## Performance
@@ -190,7 +190,7 @@ contributions and controls. Snapshot creation has its own timing.
 `python -B tests/host_profiler_tests.py` exercises this workflow offline.
 
 The narrow `performanceMenu` test operation queues show/hide on the already-guarded
-native lane; `Test-ContextHotkeys.ps1` uses it to open and close the menu without input.
+native lane; `Test-ContextHotkeys.ps1` uses it to close the menu that a held W opened.
 
 `countText` remains an empty compatibility observation: the old separate count
 widget was removed; current counts live in sidebar/Home labels.

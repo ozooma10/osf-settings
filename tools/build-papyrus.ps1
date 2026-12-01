@@ -41,7 +41,7 @@ if ($TestHarness) {
     $testSource = Join-Path $repo 'tests\harness\papyrus'
     $testOutput = Join-Path $output 'harness'
     New-Item -ItemType Directory -Force -Path $testOutput | Out-Null
-    # Like the shipped script: hash authored sources, and treat the toolchain and vanilla imports by metadata.
+    # Like the shipped script: hash authored sources and track the compiler and flags by metadata; vanilla imports are assumed unchanged.
     $stamp = Join-Path $output 'harness.stamp'
     $fixture = Join-Path $repo 'tests/harness/build-fixture.ps1'
     $scripts = @(Get-ChildItem -LiteralPath $source, $testSource -Filter '*.psc' -File | Select-Object -ExpandProperty FullName)

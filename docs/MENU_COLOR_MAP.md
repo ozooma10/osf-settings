@@ -23,7 +23,7 @@ The required fields are `schemaVersion` (the integer 1), `name` (single-line tex
 }
 ```
 
-Each role below accepts a six-digit `#RRGGBB` value. The optional `badges` array replaces all six badge colors in order. Each selection starts from Default, including its gradient and badge slots. The selected accent and error feedback inherit `accent` unless overridden. The loader checks text against the background and normal row, and selected text against the selected row. Each pair must have at least 4.5 to 1 contrast; the stock background uses its dark stage color for this check. Invalid palettes appear under **Mod Issues** with their filename and reason. A missing themes directory is normal.
+Each role below accepts a six-digit `#RRGGBB` value. The optional `badges` array replaces all six badge colors in order. Each selection starts from Default, including its gradient and badge slots. The selected accent inherits `accent` unless `selectionAccent` is set, and error feedback always uses `accent`. The loader checks text against the background and normal row, and selected text against the selected row. Each pair must have at least 4.5 to 1 contrast; the stock background uses its dark stage color for this check. Invalid palettes appear under **Mod Issues** with their filename and reason. A missing themes directory is normal.
 
 The selected ID is saved in `<Documents>/My Games/Starfield/OSF/Settings/preferences/appearance.json`. With a pack disabled, Default is displayed and the preferred ID is retained. Re-enable the pack and relaunch to restore it, or use Reset to choose Default permanently. Installed themes are read-only.
 
@@ -45,7 +45,7 @@ The bundled palettes are also complete examples for theme authors. Copy a file, 
 | `sidebar` | `#0A1920` | Navigation background and idle navigation rows. |
 | `panel` | `#0E1B23` | Home cards and unselected issue rows. |
 | `panelHover` | `#182A33` | Hovered cards, issue rows, and sidebar entries. |
-| `panelBorder` | `#34424B` | Home card outlines and internal dividers. Also the navigation boundary, section-heading rules and the empty Home orbit. |
+| `panelBorder` | `#34424B` | Home card outlines and internal dividers. Also the navigation boundary, section-heading rules, and the empty Home orbit and shortcut separators. |
 | `line` | `#52646D` | Shared rules, outlines, empty key borders, and editor boxes. Also Home keycap outlines. |
 | `accent` | `#DE9D65` | Changed-value diamonds, mod-owned key markers, notifications, fix callouts, and the More launchers badge. |
 | `selectionAccent` | Accent | Changed-value diamond on a selected setting and mod-owned mark on a selected key. Inherits the accent unless overridden. |

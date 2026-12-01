@@ -2,10 +2,12 @@ package
 {
     import flash.geom.ColorTransform;
 
-    // Renderer colors. A fresh instance reproduces the original authored menu.
+    // Renderer colors. A fresh instance is the built-in Default theme.
     // These fields are internal drawing roles, not a theme-file schema.
     public final class MenuPalette
     {
+        // Native slider and stepper art is authored in this colour, so it needs no tint.
+        private static const ARTWORK_TEXT:uint = 0xF1F2EC;
         public static var active:MenuPalette = new MenuPalette();
 
         public function MenuPalette() {}
@@ -14,9 +16,9 @@ package
         {
             var result:MenuPalette = new MenuPalette();
             for (var role:String in colors) {
-                // This class is sealed: a role native knows but this movie lacks would throw and stop the menu opening.
-                if (role == "selectionAccent") result.selectionAccentOverride = colors[role];
-                else if (result.hasOwnProperty(role)) result[role] = colors[role];
+                if (role == "selectionAccent") { result.selectionAccentOverride = colors[role]; continue; }
+                // This class is sealed: a role native knows but this movie lacks throws, which must not stop the menu opening.
+                try { result[role] = colors[role]; } catch (error:ReferenceError) {}
             }
             return result;
         }
@@ -25,8 +27,6 @@ package
         public var background:int = -1;
         public var nativeBacking:int = -1;
         public var ink:uint = 0x08151C;
-        // Native slider and stepper art is authored in this colour, so it needs no tint.
-        private static const ARTWORK_TEXT:uint = 0xF1F2EC;
         public var text:uint = ARTWORK_TEXT;
         public var muted:uint = 0xAABCC6;
         public var selectionFill:uint = 0xF1F2EC;

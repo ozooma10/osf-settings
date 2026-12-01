@@ -162,9 +162,10 @@ namespace OSFSettings
     };
     // Each visible heading occurs once. Contributions borrow groups from the input snapshot.
     std::vector<PageGroup> BuildPageGroups(std::span<const ModSchema* const> schemas);
-    // Points each schema's page at its extends host when that host is installed, visible and shows its own page.
-    // Otherwise the schema keeps its own page. A missing host is a dependency issue; a host that itself extends
-    // another mod is an extension issue. An optional extension whose host is missing is hidden instead, and nothing is reported.
+    // Points each schema's page at its extends host when that host is installed, visible and shows its own page
+    // (its own extends is empty, or names a mod that is missing or hidden). Otherwise the schema keeps its own page.
+    // A missing host is a dependency issue; a host that joins another mod's page is an extension issue.
+    // An optional extension whose host is missing is hidden instead, and nothing is reported.
     void ResolvePages(std::span<ModSchema* const> schemas);
     // Indexes into schemas in load order, with each page owner followed by its contributors, so a page's own groups always come before the ones another mod added to it. 
     // Hidden schemas are left out.
