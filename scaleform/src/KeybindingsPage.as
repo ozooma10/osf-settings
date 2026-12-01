@@ -127,18 +127,11 @@ package
             var current:Array = metadata.filter(function(row:Object, index:int, source:Array):Boolean {
                 return row.contextualAction || row.type == "hotkey" && row.registered;
             });
-            var different:Boolean = current.length != definitions.length;
-            for (var i:int = 0; !different && i < current.length; ++i) {
-                var next:Object = current[i], previous:Object = definitions[i];
-                different = next.action != previous.action || next.mod != previous.mod || next.key != previous.key ||
-                    next.title != previous.title || next.modTitle != previous.modTitle ||
-                    next.contextualAction && (next.value != previous.value || next.contextEnabled != previous.contextEnabled ||
-                        next.contextLabel != previous.contextLabel || next.hint != previous.hint || next.contextualAction != previous.contextualAction ||
-                        next.alternateSlot != previous.alternateSlot);
-            }
+            var different:Boolean = signature(current, true) != signature(definitions, true);
             definitions = current;
             if (!different) return;
-            if (visible && state == "ready" && publishedRecords && sameNativeDefinitions(current, previousDefinitions)) {
+            // Only contextual rows changed: rejoin the last Controls publication instead of requesting a new one.
+            if (visible && state == "ready" && publishedRecords && signature(current, false) == signature(previousDefinitions, false)) {
                 publish(publishedRecords);
                 return;
             }
@@ -148,15 +141,17 @@ package
             editor.refreshDefinitions();
             if (visible) request();
         }
-        private static function sameNativeDefinitions(next:Array, previous:Array):Boolean
+        // The fields that change a definition's joined row; contextual rows also carry their binding and state.
+        private static function signature(rows:Array, contextual:Boolean):String
         {
-            var nativeOnly:Function = function(row:Object, index:int, rows:Array):Boolean { return !row.contextualAction; };
-            var a:Array = next.filter(nativeOnly), b:Array = previous.filter(nativeOnly);
-            if (a.length != b.length) return false;
-            for (var i:int = 0; i < a.length; ++i)
-                if (a[i].action != b[i].action || a[i].mod != b[i].mod || a[i].key != b[i].key ||
-                    a[i].title != b[i].title || a[i].modTitle != b[i].modTitle) return false;
-            return true;
+            var parts:Array = [];
+            for each (var row:Object in rows) {
+                if (row.contextualAction && !contextual) continue;
+                var fields:Array = [row.action, row.mod, row.key, row.title, row.modTitle];
+                if (row.contextualAction) fields.push(row.contextualAction, row.value, row.contextEnabled, row.contextLabel, row.hint, row.alternateSlot);
+                parts.push(fields.join("\u0001"));
+            }
+            return parts.join("\n");
         }
         public function open(bindingSource:String = null):void
         {

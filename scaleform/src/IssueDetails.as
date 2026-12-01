@@ -30,7 +30,6 @@ package
         private var makeConfirmHint:Function;
         private var detailsChanged:Function;
         private var copyDetails:Function;
-        private var pressedModPage:Object;
         private var modPage:Sprite;
         private var modPageText:TextField;
         private var confirmHint:MovieClip;
@@ -99,7 +98,6 @@ package
         {
             var row:Object = selected;
             cancelInteraction();
-            pressedModPage = null;
             modPage = null; modPageText = null; confirmHint = null; hintBounds = null;
             while (content.numChildren) content.removeChildAt(0);
             content.graphics.clear(); extent = 0;
@@ -244,14 +242,12 @@ package
             button.addEventListener(MouseEvent.ROLL_OUT, modPageHover);
             // Like sidebar rows, activate on press: GFx can drop the final click.
             button.addEventListener(MouseEvent.MOUSE_DOWN, modPagePressed);
-            button.addEventListener(MouseEvent.CLICK, modPageClicked);
             content.addChild(button); extent += BUTTON_HEIGHT + 4;
             paintButton(); layoutButton();
         }
 
         private function modPagePressed(event:MouseEvent):void
         {
-            pressedModPage = event.currentTarget;
             hovered = mousePressed = true;
             releaseStage = stage;
             if (releaseStage) releaseStage.addEventListener(MouseEvent.MOUSE_UP, modPageReleased, true);
@@ -316,12 +312,6 @@ package
             modPageText.y = (BUTTON_HEIGHT - modPageText.height) / 2 + 2 + offset;
             confirmHint.x = modPageText.x + modPageText.width + 18 - bounds.x;
             confirmHint.y = (BUTTON_HEIGHT - bounds.height) / 2 - bounds.y + offset;
-        }
-
-        private function modPageClicked(event:MouseEvent):void
-        {
-            if (pressedModPage == event.currentTarget) { pressedModPage = null; return; }
-            openModPage();
         }
 
         private function textAt(text:String, x:Number, y:Number, color:uint, size:Number = 0):TextField

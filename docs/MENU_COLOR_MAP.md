@@ -47,7 +47,7 @@ The bundled palettes are also complete examples for theme authors. Copy a file, 
 | `panelHover` | `#182A33` | Hovered cards, issue rows, and sidebar entries. |
 | `panelBorder` | `#34424B` | Home card outlines and internal dividers. Also the navigation boundary, section-heading rules and the empty Home orbit. |
 | `line` | `#52646D` | Shared rules, outlines, empty key borders, and editor boxes. Also Home keycap outlines. |
-| `accent` | `#DE9D65` | Changed-value diamonds, mod-owned key markers, notifications, and fix callouts. |
+| `accent` | `#DE9D65` | Changed-value diamonds, mod-owned key markers, notifications, fix callouts, and the More launchers badge. |
 | `selectionAccent` | Accent | Changed-value diamond on a selected setting and mod-owned mark on a selected key. Inherits the accent unless overridden. |
 | `reserved` | `#52646D` | Reserved-key labels and marks. |
 | `issueError` | `#F07865` | Mod Issues error count, icon, and missing-version chips. |
@@ -56,7 +56,6 @@ The bundled palettes are also complete examples for theme authors. Copy a file, 
 | `ornamentGold` | `#D6B77D` | Header markings, corners, orbits, and the gold stripe segment. |
 | `ornamentBlue` | `#719EB5` | Blue stripe segment and orbit body. |
 | `ornamentRed` | `#C65C45` | Red stripe segment and orbit body. |
-| `moreBadge` | `#9DC4D6` | Overflow badge on the Home detail card. |
 | `modalShade` | `#000000` | Backdrop behind the OSF confirmation box. Existing opacity is preserved. |
 | `nativeBacking` | None | Backplate for the native footer hints. It keeps the game's glyph artwork legible on a pale surface. |
 

@@ -26,7 +26,28 @@ int TestDependencyVersions()
         return SettingsJson::ParseSchema(source, id, error);
     };
 
-    const Json document = {{ "title", "First mod" }, { "version", "1.0.0" }, { "nexusModId", 42 },
+    check(version("1.10.0") > version("1.9.0"), "minor versions compare numerically");
+    check(version("1.9.10") > version("1.9.2"), "patch versions compare numerically");
+    check(version("2.0.0") > version("1.65535.65535"), "major versions take precedence");
+    for (const auto* text : { "0.0.0", "1.0.0", "65535.65535.65535" }) {
+        const auto parsedVersion = SettingsVersion::Parse(text);
+        check(parsedVersion && parsedVersion->String() == text, "valid release versions round-trip");
+    }
+    const Json minimal = {{ "groups", Json::object() }};
+    for (const auto& invalid : { Json(nullptr), Json(true), Json(1.2), Json(1), Json::array(), Json::object(),
+        Json(""), Json("1"), Json("1.2"), Json("1.2.3.4"), Json("1..3"), Json("1.2."), Json(".2.3"),
+        Json("01.2.3"), Json("1.02.3"), Json("1.2.03"), Json("-1.2.3"), Json("+1.2.3"),
+        Json("1.2.3-beta"), Json("1.2.3+build"), Json("v1.2.3"), Json(" 1.2.3"), Json("1.2.3 "),
+        Json("65536.0.0"), Json("1.99999999999999999999.0"), Json(std::string("1.2.3\0", 6)) }) {
+        auto malformed = minimal;
+        malformed["version"] = invalid;
+        check(!parse(malformed) && has(error, "version"), "malformed release versions report a schema error");
+    }
+    auto legacy = minimal;
+    legacy["expectedSettingsVersion"] = "9.9.9";
+    check(parse(legacy).has_value(), "the retired expectedSettingsVersion field is ignored");
+
+    const Json document ={{ "title", "First mod" }, { "version", "1.0.0" }, { "nexusModId", 42 },
         { "dependencies", {{ "osfui", "2.1.0" }} }, { "groups", Json::object() }};
     const auto parsed = parse(document);
     check(parsed && parsed->version == version("1.0.0") && parsed->nexusModId == 42 &&

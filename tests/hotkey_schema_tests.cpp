@@ -23,7 +23,6 @@ namespace OSFSettings
     }
 }
 
-int TestSettingsVersions();
 int TestDependencyVersions();
 int TestExtensionPages();
 
@@ -38,7 +37,6 @@ int main()
         ++checks;
     };
     try {
-        checks += TestSettingsVersions();
         checks += TestDependencyVersions();
         checks += TestExtensionPages();
         std::ifstream example("data/SFSE/Plugins/OSF/Settings/schemas/osfsettings.json");

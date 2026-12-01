@@ -107,6 +107,8 @@ namespace OSFSettings
     bool IsValidIdentifier(std::string_view id);
     // Lowercases ASCII letters only, for case-insensitive identifier comparison.
     std::string FoldAscii(std::string_view text);
+    // The controller setting that pairs with a contextual hotkey's keyboard/mouse setting.
+    inline std::string GamepadKey(std::string_view key) { return std::string(key) + ".gamepad"; }
     bool IsValidString(std::string_view text, std::uint32_t maxLength);
     bool IsValidValue(const SettingDefinition& setting, const SettingValue& value);
 

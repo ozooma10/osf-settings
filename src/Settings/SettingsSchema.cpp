@@ -159,13 +159,6 @@ namespace OSFSettings
             order.push_back(index);
             if (const auto found = contributors.find(schemas[index]->id); found != contributors.end()) {
                 order.insert(order.end(), found->second.begin(), found->second.end());
-                contributors.erase(found);
-            }
-        }
-        // A page that resolved to a schema outside this set would otherwise lose its rows.
-        if (!contributors.empty()) {
-            for (std::size_t index = 0; index < schemas.size(); ++index) {
-                if (!schemas[index]->hidden && contributors.contains(schemas[index]->page)) order.push_back(index);
             }
         }
         return order;

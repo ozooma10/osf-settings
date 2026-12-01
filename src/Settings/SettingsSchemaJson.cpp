@@ -364,12 +364,12 @@ namespace OSFSettings::SettingsJson
                     auto* binding = setting ? std::get_if<KeyDefinition>(&setting->definition) : nullptr;
                     Require(binding && binding->contextualAction.empty() && !binding->gamepad,
                         "contextual hotkey requires an unused keyboard setting: " + key);
-                    Require(settingKeys.insert(FoldAscii(key + ".gamepad")).second, "duplicate controller setting: " + key);
+                    Require(settingKeys.insert(FoldAscii(GamepadKey(key))).second, "duplicate controller setting: " + key);
                     binding->contextualAction = action;
                     binding->alternate = alternate;
                     binding->contextLabel = contextLabel;
                     SettingDefinition pad = *setting;
-                    pad.key += ".gamepad";
+                    pad.key = GamepadKey(pad.key);
                     auto& padBinding = std::get<KeyDefinition>(pad.definition);
                     padBinding.gamepad = true;
                     padBinding.allowMouse = false;
@@ -387,7 +387,7 @@ namespace OSFSettings::SettingsJson
                         const auto authored = alternates.find(id);
                         const auto alternateKey = authored == alternates.end() ? key + ".alternate" : authored->second;
                         if (authored == alternates.end()) {
-                            Require(!settingKeys.contains(FoldAscii(alternateKey)) && !settingKeys.contains(FoldAscii(alternateKey + ".gamepad")),
+                            Require(!settingKeys.contains(FoldAscii(alternateKey)) && !settingKeys.contains(FoldAscii(GamepadKey(alternateKey))),
                                 "contextualHotkeys." + id + " generates setting " + alternateKey +
                                 ", which another setting already uses; rename that setting or declare the slot with alternateOf");
                         }
@@ -397,7 +397,7 @@ namespace OSFSettings::SettingsJson
                             break;
                         }
                         settingKeys.insert(FoldAscii(alternateKey));
-                        settingKeys.insert(FoldAscii(alternateKey + ".gamepad"));
+                        settingKeys.insert(FoldAscii(GamepadKey(alternateKey)));
                         SettingDefinition second = *setting;
                         second.key = alternateKey;
                         auto& secondBinding = std::get<KeyDefinition>(second.definition);
@@ -405,7 +405,7 @@ namespace OSFSettings::SettingsJson
                         secondBinding.allowUnbound = true;
                         secondBinding.defaultValue = KeyBinding{KeyBinding::Unbound};
                         SettingDefinition secondPad = pad;
-                        secondPad.key = alternateKey + ".gamepad";
+                        secondPad.key = GamepadKey(alternateKey);
                         auto& secondPadBinding = std::get<KeyDefinition>(secondPad.definition);
                         secondPadBinding.alternate = true;
                         secondPadBinding.defaultValue = KeyBinding{KeyBinding::Unbound};

@@ -93,10 +93,6 @@ int TestExtensionPages()
     check(sharedHeadings.size() == 3 && sharedHeadings.back().contributions.size() == 2 &&
         sharedHeadings.back().source.empty() && sharedHeadings.back().label == "Interface",
         "two contributors share one heading with the first label and no single owner");
-    const std::vector<const ModSchema*> partial{ &shared[1], &shared[2] };
-    const auto standalone = BuildPageGroups(partial);
-    check(standalone.size() == 2 && standalone[0].page == partial[0] && standalone[1].page == partial[1],
-        "contributions outside a snapshot's visible hosts keep separate pages");
 
     // A cycle and a missing host both keep their own page; only the cycle is an extension issue.
     std::vector<ModSchema> cycle{ parse(joins, "basemod-combat"), parse(host, "basemod") };

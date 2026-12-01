@@ -47,6 +47,8 @@ package
         private var titles:Object = {};
 
         public function get bindings():Array { return entries; }
+        // Contextual rows show an alternate column when they have a second slot; Controls rows follow the device.
+        private function hasAlternate(row:Object):Boolean { return row.slots ? row.slots.length > 1 : showAlternate; }
         public function title(entry:Object):String
         {
             if (!labelEntry) labelEntry = create("Shared.Components.SystemPanels.SettingsControlListEntry");
@@ -149,7 +151,7 @@ package
                 clip.SetEntryText(row.binding); view.row = row; view.binding = row.binding;
             }
             clip.itemIndex = Object(host).itemIndex;
-            var alternate:Boolean = row.slots ? row.slots.length > 1 : showAlternate;
+            var alternate:Boolean = hasAlternate(row);
             var paired:Boolean = alternate || row.keybindings && pairedColumns;
             if (!busy) {
                 if (selected) {
@@ -206,7 +208,7 @@ package
             var clip:Object = currentClip;
             if (!clip || busy || saving) return;
             var row:Object = list.selectedEntry.row;
-            if (!(row.slots ? row.slots.length > 1 : showAlternate)) return;
+            if (!hasAlternate(row)) return;
             if (row.slots) clip.SetActiveBinding(event.keyCode == Keyboard.RIGHT ? 1 : 0);
             else if (clip.activePriority == 2) clip.SetActiveBinding(0);
             else clip.onKeyDownHandler(event);
@@ -250,7 +252,7 @@ package
                     // Select the clicked slot even if no rollover preceded the click.
                     list.selectedIndex = clip.itemIndex;
                     var row:Object = list.selectedEntry.row;
-                    if (target.name == "AltBinding_mc" && !(row.slots ? row.slots.length > 1 : showAlternate)) { event.stopImmediatePropagation(); return; }
+                    if (target.name == "AltBinding_mc" && !hasAlternate(row)) { event.stopImmediatePropagation(); return; }
                     if (busy || saving) { event.stopImmediatePropagation(); return; }
                     clip.SetActiveBinding(target.name == "AltBinding_mc" ? 1 : 0);
                     if (row.slots) {

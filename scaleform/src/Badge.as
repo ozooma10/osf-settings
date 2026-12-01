@@ -12,7 +12,7 @@ package
         public function Badge(text:String, size:Number)
         {
             diameter = size; mouseEnabled = false; mouseChildren = false;
-            label = MenuStyle.field(text, 9, 0, size - 18, size, size * 0.32, MenuPalette.active.moreBadge, true);
+            label = MenuStyle.field(text, 9, 0, size - 18, size, size * 0.32, -1, true);
             MenuStyle.align(label, "center");
             label.y = (size - label.textHeight) / 2 - 2; addChild(label);
         }

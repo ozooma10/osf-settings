@@ -25,7 +25,9 @@ package
         public var background:int = -1;
         public var nativeBacking:int = -1;
         public var ink:uint = 0x08151C;
-        public var text:uint = 0xF1F2EC;
+        // Native slider and stepper art is authored in this colour, so it needs no tint.
+        private static const ARTWORK_TEXT:uint = 0xF1F2EC;
+        public var text:uint = ARTWORK_TEXT;
         public var muted:uint = 0xAABCC6;
         public var selectionFill:uint = 0xF1F2EC;
         public var selectionText:uint = 0x08151C;
@@ -47,7 +49,6 @@ package
         public var ornamentGold:uint = 0xD6B77D;
         public var ornamentBlue:uint = 0x719EB5;
         public var ornamentRed:uint = 0xC65C45;
-        public var moreBadge:uint = 0x9DC4D6;
         public var modalShade:uint = 0x000000;
         public var badges:Array = [0xB39BCF, 0x8DB8CD, 0xA1BD7D, 0xCE99B2, 0xD4AB72, 0xA3A8DC];
 
@@ -62,7 +63,7 @@ package
 
         public function controlTint(selected:Boolean):ColorTransform
         {
-            if (!selected && text == 0xF1F2EC) return new ColorTransform();
+            if (!selected && text == ARTWORK_TEXT) return new ColorTransform();
             var color:uint = selected ? selectionText : text;
             return new ColorTransform(0, 0, 0, 1, color >> 16, (color >> 8) & 255, color & 255);
         }

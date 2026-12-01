@@ -18,7 +18,7 @@ namespace OSFSettings
             "background", "ink", "text", "muted", "selectionFill", "selectionText", "selectionMuted", "selectionAccent",
             "row", "rowHover", "sidebar", "panel", "panelHover", "panelBorder", "line",
             "accent", "reserved", "issueError", "issueWarning",
-            "warningPressed", "ornamentGold", "ornamentBlue", "ornamentRed", "moreBadge", "modalShade", "nativeBacking"
+            "warningPressed", "ornamentGold", "ornamentBlue", "ornamentRed", "modalShade", "nativeBacking"
         };
 
         std::string FileName(const std::filesystem::path& path)

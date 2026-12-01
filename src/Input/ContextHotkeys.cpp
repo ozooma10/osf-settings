@@ -77,7 +77,7 @@ namespace OSFSettings
             settings.Inspect(entry.mod, [&](const ModSettings* record) {
                 if (!record || record->schema.hidden) return;
                 for (std::size_t i = 0; i < entry.codes.size(); ++i) {
-                    const auto value = record->GetValue(i < 2 ? entry.keys[i] : entry.keys[i - 2] + ".gamepad");
+                    const auto value = record->GetValue(i < 2 ? entry.keys[i] : GamepadKey(entry.keys[i - 2]));
                     if (const auto* binding = value ? std::get_if<KeyBinding>(&*value) : nullptr) entry.codes[i] = binding->keyCode;
                 }
             });

@@ -93,7 +93,7 @@ package
         private function describe(row:Object):Object
         {
             if (!row) return null;
-            if (row.more) return {title:row.title, badge:row.badge, tint:MenuPalette.active.moreBadge, subtitle:"", description:row.hint,
+            if (row.more) return {title:row.title, badge:row.badge, tint:MenuPalette.active.accent, subtitle:"", description:row.hint,
                 warning:"", chips:[], hotkeys:[]};
             if (row.type == "launcher") return {title:row.title, badge:Badge.initials(String(row.title)),
                 tint:row.editable ? Badge.color(row.mod + "/" + row.key) : MenuPalette.active.line,

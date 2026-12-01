@@ -59,7 +59,6 @@ package
         private var navigationFrame:int = -1;
         private var bar:Object;
         private var background:MovieClip;
-        private var palette:MenuPalette = new MenuPalette();
         private var appearance:Object;
         private var paletteBackground:Sprite = new Sprite();
         private var chrome:Sprite = new Sprite();
@@ -142,7 +141,6 @@ package
             try {
                 Localization.initialize(BGSCodeObj.getLocalization ? BGSCodeObj.getLocalization() : null);
                 if (BGSCodeObj.getAppearance) readAppearance();
-                MenuPalette.active = palette;
                 menuStage = stage; buildMenu(); initialized = true;
                 // The menu opens in the sidebar, on Home.
                 startupPhase = "populate settings"; refresh(false); focusNav(true);
@@ -259,9 +257,9 @@ package
         public function applyPalette(next:MenuPalette):void
         {
             if (closing || !next) return;
-            palette = next;
-            if (!initialized) return;
+            // Before the menu is built this only selects the palette it is built with.
             MenuPalette.active = next;
+            if (!initialized) return;
             paintChrome(); resizeBackground();
             heading.textColor = section.textColor = homeMods.textColor = next.text;
             headerSummary.textColor = headerCount.textColor = homeCount.textColor = empty.textColor = next.muted;
@@ -330,7 +328,7 @@ package
             entries.scrollRect = new Rectangle(0, 0, MenuStyle.LIST_WIDTH, MenuStyle.LIST_HEIGHT);
             if (list.ScrollBar) {
                 list.ScrollBar.x = MenuStyle.LIST_WIDTH + 14;
-                if (palette.background >= 0) list.ScrollBar.transform.colorTransform = palette.scrollTint();
+                list.ScrollBar.transform.colorTransform = MenuPalette.active.scrollTint();
             }
             list.addEventListener("ScrollingEvent::selectionChange", selectionChanged);
             list.addEventListener("ScrollingEvent::itemPress", itemPressed);
@@ -604,15 +602,15 @@ package
                 else mod.settings++;
             }
             for each (row in allRows) if (row.type == "launcher" && seen[pageOf(row)]) seen[pageOf(row)].interfaces++;
-            // A hotkey-only self page can occur with an older bridge.
-            mods = mods.filter(function(item:Object, index:int, source:Array):Boolean {
-                return item.mod != KeybindingsData.SELF_MOD || item.settings > 0 || item.actions > 0 || item.contributors.length > 0;
-            });
-            // Built-in Appearance remains in the sidebar even when Home has no mod content.
-            homePages = mods.filter(function(item:Object, index:int, source:Array):Boolean {
-                return item.mod != KeybindingsData.SELF_MOD || item.settings > (appearance ? 1 : 0) ||
-                    item.actions > 0 || item.contributors.length > 0;
-            });
+            // A hotkey-only self page can occur with an older bridge. Built-in Appearance keeps
+            // the self page in the sidebar, but Home lists it only with other content.
+            var hasContent:Function = function(builtIn:int):Function {
+                return function(item:Object, index:int, source:Array):Boolean {
+                    return item.mod != KeybindingsData.SELF_MOD || item.settings > builtIn || item.actions > 0 || item.contributors.length > 0;
+                };
+            };
+            mods = mods.filter(hasContent(0));
+            homePages = mods.filter(hasContent(appearance ? 1 : 0));
             for each (mod in mods) { mod.summary = summaryParts(mod).join("  |  "); mod.chips = summaryParts(mod, false); }
             if (!seen[modID]) modID = "";
             buildTabs();
@@ -927,11 +925,11 @@ package
             if (refreshing || skipSection()) return;
             launcher.releaseAccept();
             syncValueEditing();
-            decorate();
             // Mod page and copy feedback last until the next report; then the restart reminder returns.
             if (issuesPage()) setStatus(tr("menu.issuesHint"));
+            // focusLauncher decorates and updates the selection itself.
             if (!nav.focused && homePage() && !expandedLauncher()) focusLauncher(false);
-            else updateSelection();
+            else { decorate(); updateSelection(); }
         }
         private function focusSound(event:Event):void { global.PlayMenuSound("UIMenuGeneralFocus"); }
         private function itemPressed(event:Event):void { accept(); }
