@@ -38,6 +38,7 @@ namespace OSFSettings::Plugin
         if (!NativeBindingsMenu::Install()) REX::ERROR("Mod bindings presentation is unavailable");
         if (!NativeBindingEditor::Install()) REX::ERROR("Native binding editor is unavailable");
         if (!HotkeyInput::Install()) REX::ERROR("Native hotkey input hook is unavailable");
+        else if (!HotkeyInput::InstallContextTranslation()) REX::WARN("Contextual hotkey translation is unavailable");
         return true;
     }
 }

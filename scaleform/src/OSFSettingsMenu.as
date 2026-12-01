@@ -570,6 +570,8 @@ package
             allRows = BGSCodeObj.getRows() as Array || [];
             if (appearance) allRows.push(appearanceRow());
             if (gameplayOptions) allRows = allRows.concat(gameplayOptions.rows);
+            for each (var bindingRow:Object in allRows) if (bindingRow.contextualAction && bindingRow.gamepad)
+                bindingRow.title = tr("bindings.controllerAssignment", {label:bindingRow.title});
             keybindings.updateDefinitions(allRows);
             mods = []; var seen:Dictionary = new Dictionary();
             for each (var row:Object in allRows) {
@@ -1349,7 +1351,7 @@ package
             }
             var row:Object = current();
             if (row && row.type == "hotkey") { nativeHotkeys.clearBinding(); return; }
-            if (!captureRow && modID && row && row.type == "key" && row.allowUnbound) edit(row, 255);
+            if (!captureRow && (modID || bindingsPage()) && row && row.type == "key" && row.allowUnbound) edit(row, 255);
         }
         private function beginBinding(row:Object):void
         {
@@ -1365,7 +1367,7 @@ package
             captureBinding.x = MenuStyle.LIST_WIDTH - 296; captureBinding.y = (MenuStyle.ROW_HEIGHT - captureBinding.height) / 2;
             Object(captureBinding).SetBinding({aButtonName:[], aPCKeyName:[]});
             Object(captureBinding).SetState("listening"); captureBinding.visible = true;
-            setStatus(tr("bindings.capture"));
+            setStatus(tr(row.gamepad ? "bindings.captureGamepad" : "bindings.capture"));
             updateSelection();
         }
         private function pollBinding():void
@@ -1374,7 +1376,7 @@ package
             CONFIG::testHarness { testCaptureState = state ? state.state : "unavailable"; }
             if (!state || state.state == "cancelled" || state.state == "idle") { finishBinding(true); return; }
             if (state.state == "candidate" || state.state == "confirmed") {
-                Object(captureBinding).SetBinding({aButtonName:[], aPCKeyName:[state.name]});
+                Object(captureBinding).SetBinding({aButtonName:[], aPCKeyName:[captureRow.gamepad ? ControllerButtons.keyName(uint(state.code)) : state.name]});
                 if (!captureReady && state.released) {
                     captureReady = true; updateSelection(); confirmBinding();
                 } else if (state.state == "confirmed") confirmBinding();

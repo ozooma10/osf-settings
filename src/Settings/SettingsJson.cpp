@@ -48,7 +48,7 @@ namespace OSFSettings::SettingsJson
             return EnumValue{ value.get<std::string>() };
         }
         if (std::holds_alternative<KeyDefinition>(setting.definition)) {
-            if (const auto code = DecodeInteger(value); code && *code >= 0 && *code <= KeyBinding::Unbound) {
+            if (const auto code = DecodeInteger(value); code && *code >= 0 && *code <= (std::get<KeyDefinition>(setting.definition).gamepad ? 0x8000u : KeyBinding::Unbound)) {
                 return KeyBinding{ static_cast<std::uint32_t>(*code) };
             }
         }

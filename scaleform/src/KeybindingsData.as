@@ -89,6 +89,27 @@ package
                 binding.aPCKeyName = [binding.aPCKeyName.length ? binding.aPCKeyName[0] + " / " + text : text];
                 row.value = bindingText(row.binding.MainBinding); row.alternate = bindingText(row.binding.AltBinding);
             }
+            var active:Object = {};
+            for each (definition in definitions) {
+                if (!definition.contextualAction || Boolean(definition.gamepad) != gamepad) continue;
+                row = {};
+                for (property in definition) row[property] = definition[property];
+                row.identity = "context/" + row.mod + "/" + row.key;
+                row.source = row.modTitle;
+                row.keybindings = true;
+                row.available = true;
+                var mouseButton:int = !gamepad && row.allowMouse ? [1, 2, 4, 5, 6].indexOf(uint(row.value)) : -1;
+                row.records = bound(row.value) ? [{device:gamepad ? 2 : (mouseButton >= 0 ? 1 : 0),
+                    key:mouseButton >= 0 ? mouseButton : uint(row.value), modifier:0, slot:0}] : [];
+                row.alternate = "";
+                if (row.contextEnabled && row.records.length) {
+                    var peers:Array = active[row.value] || [];
+                    peers.push(row); active[row.value] = peers;
+                }
+                result.push(row);
+            }
+            for each (peers in active) if (peers.length > 1)
+                for each (row in peers) row.source += " · " + tr("bindings.contextConflict");
             // The key that opens this menu leads the list; the rest keeps Controls order.
             for (var index:int = 0; index < result.length; ++index) {
                 if (result[index].mod == SELF_MOD && result[index].key == OPEN_MENU) {

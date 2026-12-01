@@ -54,6 +54,30 @@ To open a native menu instead, add `"menu": "MyModMenu"` to the declaration. You
 
 The menu must support a plain `kShow` message without additional initialization data. Use a callback with the destination owner's opening API otherwise; do not assume a registered built-in menu such as Inventory supports a generic open.
 
+## Contextual actions
+
+Use a contextual action when a key should keep its ordinary gameplay behavior until your mod needs it. For example, Space can advance a scene while the player has permission to advance. Once the scene ends, Space can jump again.
+
+```json
+{
+  "schemaVersion": 1,
+  "contextualHotkeys": { "advance": "keys.advance" },
+  "groups": {
+    "Playback": [
+      { "key": "keys.advance", "type": "key", "label": "Advance", "default": 32, "allowUnbound": true }
+    ]
+  }
+}
+```
+
+The action ID is `advance`. The player's existing keyboard assignment stays in `keys.advance`. Settings creates the initially unbound controller setting `keys.advance.gamepad`. Both are available on the OSF Settings Keybindings page. Use a unique keyboard setting for each contextual action.
+
+To give an action a controller default, use an object such as `"freecam": {"key":"keys.freecam","gamepadDefault":128}`. The number is the native controller button mask (128 is right-stick click). Omitting it starts the controller assignment unbound. On a key setting with `"allowMouse":true`, the keyboard/mouse slot also accepts the five mouse buttons. Their stored codes are 1 (left), 2 (right), 4 (middle), 5 (X1), and 6 (X2).
+
+Register a callback with `RegisterHotkey`, or use `RegisterHotkeyStatic` from Papyrus. Then call `OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)` when the player can act, and pass `false` when permission ends. Native clients can resolve the optional `OSFSettings_SetContextHotkeyEnabledV1` export using the signature in `sdk/OSFSettings_ContextHotkeys.h`. Activation starts off and clears on world replacement. Re-establish the applicable context after loading.
+
+A fresh press with a single active action and a registered listener fires once. Settings claims its repeats and release through deactivation. Multiple active contextual actions on the same button leave the press to gameplay. Input capture and paused gameplay take precedence over new presses.
+
 ## Block hotkeys while capturing input
 
 For a custom view that captures input, acquire a block before granting focus:

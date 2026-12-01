@@ -70,6 +70,11 @@ namespace OSFSettings::NativeHotkeys
                 const auto event = EventName(mod.schema.id, hotkey.id);
                 auto& target = targets[hotkey.id];
                 target = hotkey.menu ? HotkeyInputState::Target::Menu : HotkeyInputState::Target::Invalid;
+                if (!hotkey.bindingKey.empty()) {
+                    target = HotkeyInputState::Target::Callback;
+                    g_actions.emplace(event, Action{ event, mod.schema.id, hotkey.id, {}, mod.schema.extendsOptional ? &ExtensionVisible : nullptr, true });
+                    continue; // The translator supplies this name only during its context.
+                }
                 const auto key = hotkey.defaultKey ? GetKeyboardVirtualKey(*hotkey.defaultKey) : kUnbound;
                 if (key == kUnknownKey) {
                     REX::ERROR("Hotkeys: unknown default key '{}' for {}", *hotkey.defaultKey, event);

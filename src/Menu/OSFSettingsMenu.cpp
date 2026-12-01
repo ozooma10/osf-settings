@@ -1,4 +1,5 @@
 #include "OSFSettingsMenu.h"
+#include "Input/ContextHotkeys.h"
 #include "Harness/TestHarness.h"
 #include "Harness/Performance.h"
 #include "SettingRow.h"
@@ -258,7 +259,7 @@ namespace OSFSettings
             break;
         }
         case Function::Revision:
-            root->CreateString(params.ret, std::format("{}:{}:{}:{}", SettingsService::Get().Revision(), ActionService::Get().Revision(),
+            root->CreateString(params.ret, std::format("{}:{}:{}:{}:{}", ContextHotkeys::Get().Revision(), SettingsService::Get().Revision(), ActionService::Get().Revision(),
                 LauncherService::Get().Revision(), DiagnosticsService::Get().Revision()).c_str());
             break;
         case Function::InvokeAction: {
@@ -325,7 +326,7 @@ namespace OSFSettings
             if (ok) {
                 m_captureMod = mod;
                 m_captureKey = key;
-                m_capture.BeginCapture(binding->allowMouse);
+                m_capture.BeginCapture(binding->allowMouse, binding->gamepad);
             }
             root->CreateObject(params.ret);
             params.ret->SetMember("ok", RE::Scaleform::GFx::Value(ok));
@@ -344,6 +345,7 @@ namespace OSFSettings
             root->CreateObject(params.ret);
             Text(*params.ret, "state", state);
             Text(*params.ret, "name", KeyName(snapshot.selectedKeyCode));
+            params.ret->SetMember("code", RE::Scaleform::GFx::Value(static_cast<double>(snapshot.selectedKeyCode)));
             params.ret->SetMember("released", RE::Scaleform::GFx::Value(snapshot.selectedKeyReleased));
             break;
         }
@@ -533,6 +535,9 @@ namespace OSFSettings
                             }, field);
                         }
                         if (const auto* binding = std::get_if<KeyDefinition>(&setting.definition)) {
+                            if (!binding->contextualAction.empty()) {
+                                row.SetMember("contextEnabled", RE::Scaleform::GFx::Value(ContextHotkeys::Get().IsEnabled(mod.schema.id, binding->contextualAction)));
+                            }
                             Text(row, "valueName", KeyName(std::get<KeyBinding>(value->second).keyCode));
                             Text(row, "defaultName", KeyName(binding->defaultValue.keyCode));
                         }
@@ -551,7 +556,7 @@ namespace OSFSettings
                         params.ret->PushBack(row);
                     }
                     for (const auto& hotkey : mod.schema.hotkeys) {
-                        if (hotkey.group != group.id) continue;
+                        if (!hotkey.bindingKey.empty() || hotkey.group != group.id) continue;
                         const auto event = NativeHotkeys::EventName(mod.schema.id, hotkey.id);
                         auto row = modRow(mod, group, heading, hotkey.id, hotkey.label);
                         Text(row, "action", event);
@@ -651,6 +656,8 @@ namespace OSFSettings
         const auto bindingInput = m_bindingEditor.ProcessInput(event);
         if (bindingInput == NativeBindingEditor::InputResult::Cancelled) menuObj.Invoke("onNativeBindingCancelled");
         if (bindingInput != NativeBindingEditor::InputResult::Unhandled) return false;
+        if (event && event->deviceType == RE::InputEvent::DeviceType::kGamepad && event->eventType == RE::InputEvent::EventType::kButton &&
+            m_capture.ShouldConsumeGamepad(static_cast<const RE::ButtonEvent*>(event)->idCode)) return true;
         if (event && event->deviceType == RE::InputEvent::DeviceType::kMouse && event->eventType == RE::InputEvent::EventType::kButton &&
             m_capture.ShouldConsumeMouse(MouseVirtualKey(static_cast<std::uint32_t>(static_cast<const RE::ButtonEvent*>(event)->idCode)))) return true;
         if (event && event->deviceType == RE::InputEvent::DeviceType::kKeyboard && event->eventType == RE::InputEvent::EventType::kButton &&
@@ -662,6 +669,8 @@ namespace OSFSettings
     void OSFSettingsMenu::OnButtonEvent(const RE::ButtonEvent* event)
     {
         TestHarness::ObserveInput(event, false);
+        if (event && event->deviceType == RE::InputEvent::DeviceType::kGamepad &&
+            m_capture.HandleGamepad(event->idCode, event->value > 0, event->heldDownSecs > 0)) return;
         if (event && event->deviceType == RE::InputEvent::DeviceType::kMouse &&
             m_capture.ShouldConsumeMouse(MouseVirtualKey(static_cast<std::uint32_t>(event->idCode))) &&
             m_capture.HandleKeyEvent(MouseVirtualKey(static_cast<std::uint32_t>(event->idCode)), event->value > 0, event->heldDownSecs > 0)) return;

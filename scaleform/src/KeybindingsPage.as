@@ -123,13 +123,14 @@ package
         public function updateDefinitions(metadata:Array):void
         {
             var current:Array = metadata.filter(function(row:Object, index:int, source:Array):Boolean {
-                return row.type == "hotkey" && row.registered;
+                return row.contextualAction || row.type == "hotkey" && row.registered;
             });
             var different:Boolean = current.length != definitions.length;
             for (var i:int = 0; !different && i < current.length; ++i) {
                 var next:Object = current[i], previous:Object = definitions[i];
                 different = next.action != previous.action || next.mod != previous.mod || next.key != previous.key ||
-                    next.title != previous.title || next.modTitle != previous.modTitle;
+                    next.title != previous.title || next.modTitle != previous.modTitle ||
+                    next.contextualAction && (next.value != previous.value || next.contextEnabled != previous.contextEnabled);
             }
             definitions = current;
             if (!different) return;
@@ -223,6 +224,10 @@ package
         }
         private function showNotice():void
         {
+            if (selection && selection.contextualAction) {
+                MenuStyle.setText(notice, selection.hint || "");
+                return;
+            }
             if (selection && selection.reserved) {
                 MenuStyle.setText(notice,selection.title + "\n" + tr("bindings.reservedHint"));
                 return;

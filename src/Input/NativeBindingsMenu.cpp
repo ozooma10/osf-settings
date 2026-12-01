@@ -60,7 +60,7 @@ namespace OSFSettings::NativeBindingsMenu
                 for (const auto& hotkey : mod.schema.hotkeys) {
                     const auto event = NativeHotkeys::EventName(mod.schema.id, hotkey.id);
                     const auto* action = NativeHotkeys::FindAction(event);
-                    if (!action) continue;
+                    if (!action || action->contextual) continue;
                     std::wstring name, label;
                     if (!REX::UTF8_TO_UTF16(event, name) || !REX::UTF8_TO_UTF16(tr("bindings.actionLabel", {{"mod", mod.schema.title}, {"action", hotkey.label}}), label)) continue;
                     g_order.emplace(event, OrderedAction{ g_order.size(), action });

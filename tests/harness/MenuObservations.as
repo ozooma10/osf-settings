@@ -126,7 +126,7 @@ private function reportTestState():void
     }
     var extensions:Class = definition("scaleform.gfx.Extensions");
     var requiredActions:Array = [];
-    for each (var bindingRow:Object in keybindings.rows) if (bindingRow.binding.bRequired && bindingRow.editable)
+    for each (var bindingRow:Object in keybindings.rows) if (bindingRow.binding && bindingRow.binding.bRequired && bindingRow.editable)
         requiredActions.push({action:bindingRow.action,title:bindingRow.title});
     var visible:Rectangle = Object(extensions).visibleRect as Rectangle;
     BGSCodeObj.testSnapshot(frame, {initialized:initialized, closing:closing,

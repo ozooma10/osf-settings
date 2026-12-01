@@ -1,4 +1,5 @@
 #include "HotkeyInputState.h"
+#include "KeyNames.h"
 #include "Settings/SettingValue.h"
 
 #include <utility>
@@ -80,6 +81,15 @@ namespace OSFSettings
         return m_blocks.erase(block) != 0;
     }
 
+    bool HotkeyInputState::HasListener(std::string_view event)
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_callbacks.contains(event)) return true;
+        for (const auto& [_, observer] : m_observers)
+            if (observer->action == event && observer->active.load()) return true;
+        return false;
+    }
+
     bool HotkeyInputState::Blocked()
     {
         std::lock_guard lock(m_mutex);
@@ -97,14 +107,10 @@ namespace OSFSettings
     {
         if (device == 0) {
             if (!key || key >= KeyBinding::Unbound) return false;
+        } else if (device == 1) {
+            if (!action.contextual || !MouseVirtualKey(key)) return false;
         } else if (device == 2) {
-            // Native controller masks, plus the engine's two trigger IDs.
-            switch (key) {
-            case 1: case 2: case 4: case 8: case 9: case 10:
-            case 0x10: case 0x20: case 0x40: case 0x80: case 0x100: case 0x200:
-            case 0x1000: case 0x2000: case 0x4000: case 0x8000: break;
-            default: return false;
-            }
+            if (!IsGamepadButton(key)) return false;
         } else return false;
         const std::array identity{ device, instance, key };
         const bool visible = action.IsVisible();

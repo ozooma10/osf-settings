@@ -73,6 +73,25 @@
         }
       }
     },
+    "contextualHotkeys": {
+      "type": "object",
+      "description": "Each action names a key setting and may specify a controller button default. The owner enables the action during gameplay.",
+      "propertyNames": { "$ref": "#/definitions/identifier" },
+      "additionalProperties": {
+        "oneOf": [
+          { "$ref": "#/definitions/nonEmptyText" },
+          {
+            "type": "object",
+            "required": ["key"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "$ref": "#/definitions/nonEmptyText" },
+              "gamepadDefault": { "enum": [1, 2, 4, 8, 9, 10, 16, 32, 64, 128, 255, 256, 512, 4096, 8192, 16384, 32768] }
+            }
+          }
+        ]
+      }
+    },
     "hotkeys": {
       "type": "object",
       "description": "Rebindable actions keyed by ID. IDs must be unique ignoring ASCII case.",

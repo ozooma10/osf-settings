@@ -2,6 +2,7 @@
 #include "HotkeyInputState.h"
 #include "NativeHotkeys.h"
 #include "KeyActions.h"
+#include "ContextHotkeys.h"
 #include "KeyNames.h"
 #include "RE/U/UI.h"
 #include "NativeBindingEditor.h"
@@ -20,20 +21,20 @@
 
 namespace OSFSettings::HotkeyInput
 {
+    bool BlockingMenuOpen(const RE::UI& ui)
+    {
+        // Interned menu names outlive the engine's string pool at shutdown.
+        static const auto* menus = new std::array<RE::BSFixedString, 5>{ RE::BSFixedString("MainMenu"),
+            RE::BSFixedString("LoadingMenu"), RE::BSFixedString("Console"), RE::BSFixedString("PauseMenu"),
+            RE::BSFixedString("OSFSettingsMenu") };
+        return std::ranges::any_of(*menus, [&](const RE::BSFixedString& menu) { return ui.IsMenuOpen(menu); });
+    }
+
     namespace
     {
         constexpr std::ptrdiff_t kInitializeCall = 0x303;
         using InitializeHook = REL::THook<void(RE::MenuControls*)>;
         std::optional<InitializeHook> g_initializeHook;
-
-        // Settings-backed key observers stay quiet while one of these menus owns input.
-        bool BlockingMenuOpen(const RE::UI& ui)
-        {
-            // Leaked: the engine's string pool may already be gone when statics are destroyed.
-            static const auto* menus = new std::array<RE::BSFixedString, 5>{ RE::BSFixedString("MainMenu"), RE::BSFixedString("LoadingMenu"),
-                RE::BSFixedString("Console"), RE::BSFixedString("PauseMenu"), RE::BSFixedString("OSFSettingsMenu") };
-            return std::ranges::any_of(*menus, [&](const RE::BSFixedString& menu) { return ui.IsMenuOpen(menu); });
-        }
 
         class HotkeyHandler final : public BSInputEventUserStandalone
         {
@@ -41,6 +42,7 @@ namespace OSFSettings::HotkeyInput
             bool ShouldHandleEvent(const RE::InputEvent* event) override
             {
                 if (event && event->eventType == RE::InputEvent::EventType::kDeviceConnect) {
+                    ContextHotkeys::Get().ResetHeld();
                     HotkeyInputState::Get().ResetHeldButtons();
                     return false;
                 }
@@ -48,22 +50,21 @@ namespace OSFSettings::HotkeyInput
                     (event->deviceType != RE::InputEvent::DeviceType::kKeyboard && event->deviceType != RE::InputEvent::DeviceType::kMouse && event->deviceType != RE::InputEvent::DeviceType::kGamepad)) {
                     return false;
                 }
-                const auto* button = static_cast<const RE::ButtonEvent*>(event);
-                return !button->disabled;
+                return !static_cast<const RE::ButtonEvent*>(event)->disabled;
             }
 
             void OnButtonEvent(const RE::ButtonEvent* button) override
             {
+                if (button->status == RE::InputEvent::Status::kStop) return;
                 TestHarness::ObserveInput(button, true);
                 const auto* ui = RE::UI::GetSingleton();
-                if (button->deviceType != RE::InputEvent::DeviceType::kGamepad &&
+                const auto* action = NativeHotkeys::FindAction(button->QUserEvent().c_str());
+                if ((!action || !action->contextual) && button->deviceType != RE::InputEvent::DeviceType::kGamepad &&
                     button->value > 0 && button->heldDownSecs == 0 && ui && ui->pauseRequestCount == 0 && !BlockingMenuOpen(*ui)) {
                     KeyActions::Get().Process(button->deviceType == RE::InputEvent::DeviceType::kMouse ?
                         MouseVirtualKey(static_cast<std::uint32_t>(button->idCode)) : static_cast<std::uint32_t>(button->idCode));
                 }
-                if (button->deviceType != RE::InputEvent::DeviceType::kKeyboard && button->deviceType != RE::InputEvent::DeviceType::kGamepad) return;
-                const auto* action = NativeHotkeys::FindAction(button->QUserEvent().c_str());
-                if (!action) return;
+                if (!action || (button->deviceType == RE::InputEvent::DeviceType::kMouse && !action->contextual)) return;
                 const auto key = static_cast<std::uint32_t>(button->idCode);
                 if (!HotkeyInputState::Get().ProcessButton(key, *action, button->value, button->heldDownSecs, static_cast<std::uint32_t>(button->deviceType), button->deviceID)) return;
                 if (action->menu) {

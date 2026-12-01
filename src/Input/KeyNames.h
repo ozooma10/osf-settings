@@ -21,6 +21,11 @@ namespace OSFSettings
     // Uses the baked keyboard table before device initialization; unknown names return kUnknownKey.
     std::uint32_t GetKeyboardVirtualKey(std::string_view keyName);
 
+    inline constexpr bool IsGamepadButton(std::uint32_t code)
+    {
+        return code == 9 || code == 10 || (code && code <= 0x8000 && (code & (code - 1)) == 0 && code != 0x400 && code != 0x800);
+    }
+
     std::string KeyName(std::uint32_t keyCode);
     std::optional<std::uint32_t> KeyCodeFromName(std::string_view name);
 }

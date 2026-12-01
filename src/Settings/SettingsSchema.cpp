@@ -86,7 +86,7 @@ namespace OSFSettings
         }
         if (const auto* definition = std::get_if<KeyDefinition>(&setting.definition)) {
             const auto* key = std::get_if<KeyBinding>(&value);
-            return key && (key->keyCode == KeyBinding::Unbound ? definition->allowUnbound :
+            return key && (key->keyCode == KeyBinding::Unbound ? definition->allowUnbound : definition->gamepad ? IsGamepadButton(key->keyCode) :
                 IsBindableKey(key->keyCode) || (definition->allowMouse && IsMouseKey(key->keyCode)));
         }
         return std::holds_alternative<BoolDefinition>(setting.definition) && std::holds_alternative<bool>(value);

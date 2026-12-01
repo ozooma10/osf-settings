@@ -346,6 +346,41 @@ namespace OSFSettings::SettingsJson
                     mod.hotkeys.push_back(std::move(hotkey));
                 }
             }
+            if (const auto contextual = document.find("contextualHotkeys"); contextual != document.end()) {
+                Require(contextual->is_object(), "contextualHotkeys must map action IDs to key settings");
+                for (const auto& [id, source] : contextual->items()) {
+                    Require(IsValidIdentifier(id) && (source.is_string() || source.is_object()), "invalid contextual hotkey declaration: " + id);
+                    Require(std::ranges::none_of(mod.hotkeys, [&](const auto& h) { return FoldAscii(h.id) == FoldAscii(id); }),
+                        "duplicate hotkey id: " + id);
+                    const auto key = source.is_string() ? source.get<std::string>() : RequiredText(source, "key");
+                    const auto padDefault = ReadInteger(source, "gamepadDefault").value_or(KeyBinding::Unbound);
+                    Require(padDefault == KeyBinding::Unbound ||
+                        (padDefault > 0 && padDefault <= 0x8000 && IsGamepadButton(static_cast<std::uint32_t>(padDefault))),
+                        "invalid contextual gamepad default: " + id);
+                    auto* setting = mod.FindSetting(key);
+                    auto* binding = setting ? std::get_if<KeyDefinition>(&setting->definition) : nullptr;
+                    Require(binding && binding->contextualAction.empty() && !binding->gamepad,
+                        "contextual hotkey requires an unused keyboard setting: " + key);
+                    Require(settingKeys.insert(FoldAscii(key + ".gamepad")).second, "duplicate controller setting: " + key);
+                    binding->contextualAction = id;
+                    SettingDefinition pad = *setting;
+                    pad.key += ".gamepad";
+                    auto& padBinding = std::get<KeyDefinition>(pad.definition);
+                    padBinding.gamepad = true;
+                    padBinding.allowMouse = false;
+                    padBinding.allowUnbound = true;
+                    padBinding.defaultValue = KeyBinding{ static_cast<std::uint32_t>(padDefault) };
+                    for (auto& group : mod.groups) {
+                        auto row = std::ranges::find_if(group.controls, [&](auto& control) {
+                            return std::get_if<SettingDefinition>(&control) == setting;
+                        });
+                        if (row == group.controls.end()) continue;
+                        mod.hotkeys.push_back({ id, setting->label, {}, {}, group.id, key });
+                        group.controls.insert(row + 1, std::move(pad));
+                        break;
+                    }
+                }
+            }
             if (const auto menus = document.find("menus"); menus != document.end()) {
                 Require(menus->is_object(), "menus must be an object keyed by id");
                 if (!menus->empty()) Require(mod.id.size() <= 128 && IsValidString(mod.title, 256),

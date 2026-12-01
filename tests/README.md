@@ -4,7 +4,7 @@ Run from the repository root with the existing XMake configuration. XMake builds
 selected tests before running them, so a separate build command is unnecessary.
 
 ```powershell
-# All 24 native suites, including SDK, service, security and key coverage.
+# All 25 native suites, including SDK, service, security and key coverage.
 xmake test -j4
 
 # One area, or several related suites in one invocation.
@@ -139,7 +139,7 @@ use `pwsh -NoProfile -File tools/test-smoke.ps1 -RunGame -Interactive`. The
 [release validation guide](../docs/RELEASE_VALIDATION.md) describes coverage, isolation, report
 formats and remaining acceptance gaps. Omit `-RunGame` for an offline run.
 
-`smoke-coverage.json` inventories 21 feature areas across all 24 native suites,
+`smoke-coverage.json` inventories 22 feature areas across all 25 native suites,
 four preview variants and 13 game cases. The coverage stage rejects empty or
 duplicate feature entries, unknown references and unmapped tests in any layer.
 JSON and Markdown reports show each feature's native, preview and game result

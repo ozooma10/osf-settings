@@ -50,6 +50,8 @@ namespace OSFSettings
         KeyBinding defaultValue;
         bool allowUnbound{ true };
         bool allowMouse{};
+        std::string contextualAction;
+        bool gamepad{};
     };
 
     struct StringDefinition
@@ -67,6 +69,7 @@ namespace OSFSettings
         std::optional<std::string> defaultKey; // Native key name; omitted means unbound.
         std::optional<std::string> menu; // Registered native menu name to show on release.
         std::string group; // Resolved display group; omitted declarations use the first group.
+        std::string bindingKey; // Nonempty for contextual hotkeys.
     };
 
     struct ActionDefinition
