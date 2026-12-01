@@ -49,5 +49,4 @@ pwsh -NoProfile -File packaging/build-archive.ps1
 
 Builds a production ZIP, checksum and manifest in isolated staging under `build/packages`.
 Packaging requires a clean, committed checkout. Use the
-[release validation guide](docs/RELEASE_VALIDATION.md) and
-[1.2.0 checklist](RELEASE_CHECKLIST.md) to validate a candidate before publishing.
+[release validation guide](docs/RELEASE_VALIDATION.md) to validate a candidate before publishing.

@@ -49,7 +49,7 @@ package
             graphics.lineStyle(1, MenuPalette.active.line); graphics.drawRect(0, 26, MenuStyle.DETAIL_WIDTH, MenuStyle.DETAIL_BODY_SIZE + 22);
             input.textColor = MenuPalette.active.text;
             label.textColor = MenuPalette.active.muted;
-            feedback.textColor = feedbackError ? MenuPalette.active.feedbackError : MenuPalette.active.muted;
+            feedback.textColor = feedbackError ? MenuPalette.active.accent : MenuPalette.active.muted;
         }
 
         public function open(value:Object, frame:int):void
@@ -115,14 +115,14 @@ package
         private function withinLimit(bytes:int):Boolean { return bytes >= 0 && bytes <= int(row.maxLength); }
         public function showError(message:String):void
         {
-            feedbackError = true; feedback.textColor = MenuPalette.active.feedbackError; MenuStyle.setText(feedback, message);
+            feedbackError = true; feedback.textColor = MenuPalette.active.accent; MenuStyle.setText(feedback, message);
         }
         private function changed(event:Event = null):void
         {
             if (!row) return;
             var bytes:int = byteLength(input.text);
             feedbackError = !withinLimit(bytes);
-            feedback.textColor = !feedbackError ? MenuPalette.active.muted : MenuPalette.active.feedbackError;
+            feedback.textColor = !feedbackError ? MenuPalette.active.muted : MenuPalette.active.accent;
             MenuStyle.setText(feedback, bytes < 0 ? tr("strings.invalid") :
                 tr("strings.bytes", {bytes:bytes, limit:row.maxLength}));
         }

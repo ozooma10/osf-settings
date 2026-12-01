@@ -82,5 +82,4 @@ README records this unverified boundary.
 Native tests and previews do not prove game behavior. Instrumented runtime tests
 do not prove the production ZIP works in a real installation. Before publishing,
 preserve the exact archive, checksum, manifest, matching private DLL/PDB and all
-evidence outside disposable `build/`, and record any accepted gaps. See the
-[release checklist](../RELEASE_CHECKLIST.md).
+evidence outside disposable `build/`, and record any accepted gaps.

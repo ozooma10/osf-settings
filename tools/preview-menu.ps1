@@ -5,7 +5,6 @@ param(
     [string]$GameExecutable,
     [switch]$LargeText,
     [string]$ThemeDirectory,
-    [ValidateSet('Default','Solar','Light')][string]$Palette = 'Default',
     [switch]$Scrolling,
     [switch]$Design,
     [switch]$Issues,
@@ -85,7 +84,7 @@ function Start-Preview {
     $env:RUST_LOG = 'warn,avm_trace=info'
     # Ruffle is the interactive tool requested by the user; show its window.
     Start-Process -FilePath $ruffle -WorkingDirectory $output -ArgumentList @(
-        "-Ppalette=$($Palette.ToLowerInvariant())", '--width', $Width, '--height', $Height, '--storage', 'memory',
+        '--width', $Width, '--height', $Height, '--storage', 'memory',
         '--config', 'ruffle-config', '--cache-directory', 'ruffle-cache',
         '--filesystem-access-mode', 'allow', '--dummy-external-interface',
         '--open-url-mode', 'deny', '--tcp-connections', 'deny', 'PreviewHost.swf'

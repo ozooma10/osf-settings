@@ -248,13 +248,12 @@ package
                 textInput:function(enabled:Boolean):void {},
                 beginNativeBinding:function():Boolean { return allowNativeCapture; },
                 endNativeBinding:function(cancel:Boolean):void {}};
-            var paletteName:String = loaderInfo.parameters.palette || "default";
             var verify:Boolean = loaderInfo.parameters.verify == "true";
             var bindingsOnly:Boolean = loaderInfo.parameters.verifyBindings == "true";
             var preferenceError:Boolean = verify && !themeOptions && !bindingsOnly;
             menu.BGSCodeObj.getAppearance = function():Object {
                 return {selected:selectedTheme, preferred:selectedTheme, preferenceError:preferenceError, options:themeOptions || [],
-                    colors:themeOptions ? themeColors[selectedTheme] || {} : PreviewPalettes.colors(paletteName)};
+                    colors:themeColors[selectedTheme] || {}};
             };
             menu.BGSCodeObj.selectTheme = function(id:String):Boolean {
                 if (id != "default" && !themeColors[id]) return false;

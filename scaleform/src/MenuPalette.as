@@ -55,8 +55,6 @@ package
         public var moreBadge:uint = 0x9DC4D6;
         public var modalShade:uint = 0x000000;
         public var badges:Array = [0xB39BCF, 0x8DB8CD, 0xA1BD7D, 0xCE99B2, 0xD4AB72, 0xA3A8DC];
-        public var feedbackOverride:int = -1;
-        public function get feedbackError():uint { return feedbackOverride < 0 ? accent : uint(feedbackOverride); }
 
         // Map the scrollbar's dark/light artwork to the theme endpoints without flattening its thumb.
         public function scrollTint():ColorTransform

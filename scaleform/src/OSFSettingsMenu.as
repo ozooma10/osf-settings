@@ -265,7 +265,7 @@ package
             paintChrome(); resizeBackground();
             heading.textColor = section.textColor = homeMods.textColor = next.text;
             headerSummary.textColor = headerCount.textColor = homeCount.textColor = empty.textColor = next.muted;
-            status.textColor = statusError ? next.feedbackError : next.muted;
+            status.textColor = statusError ? next.accent : next.muted;
             nav.applyPalette(); settingsList.applyPalette(); settingsDetails.applyPalette();
             homeEmpty.applyPalette(); homeDetails.applyPalette(); launcher.applyPalette();
             issueDetails.applyPalette(); issueSummary.update(issues);
@@ -560,7 +560,7 @@ package
         {
             statusError = error;
             MenuStyle.setText(status, text);
-            status.textColor = error ? MenuPalette.active.feedbackError : MenuPalette.active.muted;
+            status.textColor = error ? MenuPalette.active.accent : MenuPalette.active.muted;
         }
         private function refresh(preserve:Boolean = true):void
         {

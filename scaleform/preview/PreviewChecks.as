@@ -158,10 +158,10 @@ package
                     require(!Object(menu).BGSCodeObj.getAppearance().preferenceError && !list.selectedEntry.row.editable,
                         "Reset repairs preferences and returns the stock-only selector to read-only");
                     var paletteType:Class = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette") as Class;
-                    var expectedPalette:Object = PreviewPalettes.make(paletteType, menu.parent.loaderInfo.parameters.palette || "default");
+                    var expectedPalette:Object = new paletteType();
                     var resetPalette:Object = Object(paletteType).active;
                     require(resetPalette.background == expectedPalette.background && resetPalette.selectionFill == expectedPalette.selectionFill &&
-                        resetPalette.nativeBacking == expectedPalette.nativeBacking, "repairing preferences preserves the requested preview palette");
+                        resetPalette.nativeBacking == expectedPalette.nativeBacking, "repairing preferences keeps the stock palette");
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case -1:
                     require(Object(menu).startupPhase == "ready" && list != null, "menu ready at root");
@@ -1241,7 +1241,7 @@ package
         {
             var type:Class = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette") as Class;
             var original:Object = Object(type).active;
-            var next:Object = PreviewPalettes.make(type, original.sidebar == 0xE3EAE4 ? "solar" : "light");
+            var next:Object = Object(type).fromColors({selectionFill:original.selectionFill == 0xFFD258 ? 0x2F6F9F : 0xFFD258});
             var selection:int = list.selectedIndex, scroll:int = list.scrollPosition;
             var focused:Boolean = navFocused();
             var pixel:BitmapData = new BitmapData(1, 1, false);

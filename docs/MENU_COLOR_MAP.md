@@ -64,7 +64,6 @@ The bundled palettes are also complete examples for theme authors. Copy a file, 
 | `ornamentRed` | `#C65C45` | `#F09340` | `#99585B` | Red stripe segment and orbit body. |
 | `moreBadge` | `#9DC4D6` | `#B1D783` | `#316A71` | Overflow badge on the Home detail card. |
 | `modalShade` | `#000000` | `#000000` | `#1B3036` | Backdrop behind the OSF confirmation box. Existing opacity is preserved. |
-| `feedbackOverride` | Accent | Accent | Accent | OSF status and string-editor error feedback inherit the accent unless explicitly assigned another color. |
 | `nativeBacking` | None | None | `#263B44` | Backplate for the native footer hints. It keeps the game's glyph artwork legible on a pale surface. |
 
 ### Badge colors
@@ -101,13 +100,10 @@ Ratios below use the sRGB colors at full opacity. The selected accent lets the s
 Run from the repository root with the local preview toolchain and Starfield interface archive installed.
 
 ```powershell
-./tools/test-menu-preview.ps1 -Palette Solar -Capture
-./tools/test-menu-preview.ps1 -Palette Light -Capture -LargeText
-./tools/test-menu-preview.ps1 -SolarThemeDirectory "examples/themes/OSF Solar/SFSE/Plugins/OSF/Settings/themes" -Capture
+./tools/test-menu-preview.ps1 -ThemeDirectory "examples/themes/OSF Solar/SFSE/Plugins/OSF/Settings/themes" -Capture
+./tools/preview-menu.ps1 -Design -ThemeDirectory "examples/themes/OSF Light/SFSE/Plugins/OSF/Settings/themes" -LargeText
 ```
 
-`-Palette` accepts Default, Solar, or Light. Add `-Bindings` for the dedicated binding sequence. The same compiled menu movie serves all three palettes at each text size. Production starts with the saved theme when available.
+`-ThemeDirectory` reads theme files with the production loose-file reader. With `test-menu-preview.ps1` it runs the focused selector check: it cycles through the stepper, captures each palette, and resets to Default. Pass the installed OSF Settings themes directory to check Light and Solar together. With `preview-menu.ps1`, choose the theme from the Appearance row. The preview keeps its selection in memory.
 
-`-SolarThemeDirectory` runs the focused selector check with the production loose-file reader. Pass the installed OSF Settings themes directory to check Light and Solar together, or the standalone Solar example to check Solar alone. The check cycles through the stepper, captures each palette, and resets to Default. The preview keeps its selection in memory.
-
-[Runtime palette](../scaleform/src/MenuPalette.as) · [Preview colors](../scaleform/preview/PreviewPalettes.as)
+[Runtime palette](../scaleform/src/MenuPalette.as)
