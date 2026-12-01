@@ -171,6 +171,16 @@ namespace OSFSettings::TestHarness
             input = {{"sequence", sequence}, {"pressSequence", presses}, {"observedAtMs", ::GetTickCount64()},
                 {"device", static_cast<std::uint32_t>(event->deviceType)}, {"key", event->idCode},
                 {"userEvent", event->QUserEvent().c_str()}, {"value", event->value}, {"held", event->heldDownSecs}};
+            // Preserve the edges across menu transitions, even if a different event arrives before polling.
+            if (event->deviceType == RE::InputEvent::DeviceType::kKeyboard && event->idCode == 'W' &&
+                (event->value == 0 || event->heldDownSecs == 0)) {
+                auto& edges = g_state["forwardEdges"];
+                auto edge = input;
+                edge["menuOpen"] = g_state["menuOpen"];
+                edge["handler"] = hotkey ? "hotkey" : "menu";
+                edges.push_back(std::move(edge));
+                if (edges.size() > 32) edges.erase(edges.begin());
+            }
         } catch (...) {}
     }
 

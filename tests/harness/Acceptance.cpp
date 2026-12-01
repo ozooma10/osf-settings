@@ -1,6 +1,7 @@
 #include "Acceptance.h"
 #include "Harness/TestHarness.h"
 #include "../../sdk/OSFSettingsRegistry.h"
+#include "../../sdk/OSFSettings_ContextHotkeys.h"
 #include "../../sdk/OSFSettings_Diagnostics.h"
 #include "../../sdk/OSFSettings_Launcher.h"
 #include "Actions/ActionService.h"
@@ -32,6 +33,9 @@ namespace OSFSettings::TestHarness
         API::HotkeyBlock block{};
         bool nativeRegistered{};
         bool featuresRegistered{};
+        bool contextListener{};
+        bool secondaryListener{};
+        std::atomic_bool openOnContextPress{};
         std::atomic<std::uint64_t> pendingAction{};
         std::atomic<std::uint64_t> pendingLaunch{};
 
@@ -74,6 +78,15 @@ namespace OSFSettings::TestHarness
             try { Record("native", "hotkey", key, "", true); } catch (...) {}
         }
 
+        void OnContextPress(const char* mod, const char* key, void* data) noexcept
+        {
+            OnNativeHotkey(mod, key, data);
+            if (openOnContextPress.load()) {
+                if (auto* queue = RE::UIMessageQueue::GetSingleton())
+                    queue->AddMessage(RE::BSFixedString("OSFSettingsMenu"), RE::UI_MESSAGE_TYPE::kShow);
+            }
+        }
+
         void Require(API::Status status)
         {
             if (status != API::Status::Ok) throw std::runtime_error("public API status " + std::to_string(static_cast<unsigned>(status)));
@@ -114,7 +127,26 @@ namespace OSFSettings::TestHarness
             API::Client settings;
             if (!settings.Init() || !settings.IsReady()) throw std::runtime_error("settings-not-ready");
             const auto operation = args.at("operation").get<std::string>();
-            if (operation == "performanceMenu") {
+            if (operation == "contextHotkeys") {
+                constexpr auto fixture = "osfcontexttest";
+                auto enable = reinterpret_cast<API::SetContextHotkeyEnabledFn>(
+                    GetProcAddress(GetModuleHandleW(L"OSFSettings.dll"), API::kSetContextHotkeyEnabledExport));
+                if (!enable) throw std::runtime_error("context-hotkey-export-unavailable");
+                if (!contextListener) {
+                    Require(settings.RegisterHotkey(fixture, "primary", OnContextPress, nullptr));
+                    contextListener = true;
+                }
+                if (args.value("listenToSecondary", false) && !secondaryListener) {
+                    Require(settings.RegisterHotkey(fixture, "secondary", OnNativeHotkey, nullptr));
+                    secondaryListener = true;
+                }
+                const auto key = args.at("key").get<std::uint32_t>();
+                Require(settings.SetKey(fixture, "first", key));
+                Require(settings.SetKey(fixture, "second", key));
+                Require(enable(fixture, "primary", args.at("primary").get<bool>()));
+                Require(enable(fixture, "secondary", args.at("secondary").get<bool>()));
+                openOnContextPress.store(args.at("openMenu").get<bool>());
+            } else if (operation == "performanceMenu") {
                 auto* queue = RE::UIMessageQueue::GetSingleton();
                 if (!queue) throw std::runtime_error("menu-queue-unavailable");
                 queue->AddMessage(RE::BSFixedString("OSFSettingsMenu"), args.at("open").get<bool>() ?

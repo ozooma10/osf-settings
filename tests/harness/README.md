@@ -16,6 +16,22 @@ The movie includes its observation fragment only with `CONFIG::testHarness` enab
 Production files retain small calls at the existing observation points; the headers in
 `src/Harness/` make those calls no-ops in normal builds. Keep test logic in this folder.
 
+## Contextual hotkeys in game
+
+With the local harness prepared, pass an installed `--test_harness=y` Settings build to
+the focused keyboard scenario. It uses the pinned disposable save and a temporary MO2
+profile. The fixture expects W for Forward in gameplay and Up in menus, and Tab for
+the Data Menu.
+
+```powershell
+pwsh -NoProfile -File tests/harness/Test-ContextHotkeys.ps1 -StagedSettings '../OSF Test Harness/staging/OSF Settings' -Interactive
+```
+
+The run records callback counts, the action names on W down and up, the menu's open
+state at each edge, and screenshots. It checks conflicts with one and two registered
+listeners, a callback that opens Settings during a held press, and a fresh press
+after the release. Results are under the sibling harness's `artifacts/*-ContextHotkeys`.
+
 ## Translation registration checks
 
 `TranslationRegistration.cpp` adds opt-in checks for Starfield 1.16.244.0.
