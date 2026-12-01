@@ -102,9 +102,8 @@ int TestDependencyVersions()
         has(error, "schemaVersion") && retained.at("osfsettings").minimum == version("2.0.0"),
         "unsupported schema formats retain update guidance");
     std::istringstream duplicate(R"({"groups":{"General":[],"General":[]},"dependencies":{"osfsettings":"2.0.0"}})");
-    check(!SettingsJson::ParseSchema(duplicate, "future", error, &retained) &&
-        has(error, "duplicate group") && retained.at("osfsettings").minimum == version("2.0.0"),
-        "duplicate groups still fail without losing later dependency metadata");
+    check(!SettingsJson::ParseSchema(duplicate, "future", error, &retained) && has(error, "duplicate group"),
+        "duplicate groups fail as soon as they are read");
     auto malformedDependencies = future;
     for (const char* ambiguous : {
         R"({"dependencies":{"osfui":"2.0.0","osfui":"1.0.0"},"groups":{}})",

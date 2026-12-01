@@ -74,7 +74,7 @@ Players see one **Advance** row in **Keybindings**, with **Primary** and **Alter
 
 Use a short player-facing context name such as **Scene playback**. It appears beside the mod name and can be searched. The details show whether the owner currently enables the action. Translate the name with `settings["keys.advance"].context` in the mod's catalog. The shorthand `"advance": "keys.advance"` still works and displays **Contextual**.
 
-Keyboard/mouse assignments use `keys.advance` and `keys.advance.alternate`. Each has its own controller setting with the suffix `.gamepad`. Generated slots start unbound. If a schema already uses the generated alternate name, Settings adds a numeric suffix to preserve the existing setting.
+Keyboard/mouse assignments use `keys.advance` and `keys.advance.alternate`. Each has its own controller setting with the suffix `.gamepad`. Generated slots start unbound. A schema that already uses the generated alternate name for another setting fails to load: rename that setting, or declare the slot yourself with `alternateOf`.
 
 To supply an alternate default or retain players' existing assignments, declare a separate key setting with the desired default and point its declaration at the primary action, for example `"oldAdvanceAlt": {"key":"keys.oldAdvanceAlt","alternateOf":"advance"}`. This uses `keys.oldAdvanceAlt` and `keys.oldAdvanceAlt.gamepad` for the alternate slots. Register and enable the primary action once.
 

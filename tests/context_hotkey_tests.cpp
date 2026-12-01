@@ -1,10 +1,12 @@
 #include "Input/ContextHotkeys.h"
 #include "Input/KeyCapture.h"
+#include "Settings/SettingsJson.h"
 #include "Settings/SettingsService.h"
 
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 int main()
@@ -29,7 +31,6 @@ int main()
                 "freecam":{"key":"camera","context":"Scene camera","gamepadDefault":128}},
             "groups":{"main":[{"type":"key","key":"play","default":32,"allowUnbound":true},
                               {"type":"key","key":"look","default":32},
-                              {"type":"bool","key":"look.alternate","default":true},
                               {"type":"key","key":"camera","default":4,"allowMouse":true,"allowUnbound":true},
                               {"type":"key","key":"oldCamera","default":187,"allowMouse":true}]}
         })";
@@ -37,9 +38,13 @@ int main()
         settings.Load(root / "schemas", root / "values");
         expect(settings.LoadErrors().empty() && settings.Start(), "schema loads");
         expect(settings.Inspect("example", [](const ModSettings* mod) {
-            return mod && std::get<bool>(*mod->GetValue("look.alternate")) &&
-                std::get<KeyBinding>(*mod->GetValue("look.alternate.2")).keyCode == KeyBinding::Unbound;
-        }), "an existing setting keeps its name when a generated slot would collide");
+            return mod && std::get<KeyBinding>(*mod->GetValue("look.alternate")).keyCode == KeyBinding::Unbound;
+        }), "a generated alternate slot starts unbound");
+        std::istringstream clash(R"({"contextualHotkeys":{"inspect":"look"},
+            "groups":{"main":[{"type":"key","key":"look","default":32},{"type":"bool","key":"look.alternate","default":true}]}})");
+        std::string error;
+        expect(!SettingsJson::ParseSchema(clash, "clash", error) && error.find("look.alternate") != std::string::npos,
+            "a setting that takes a generated alternate slot's name fails the schema");
         auto& context = ContextHotkeys::Get();
         auto& input = HotkeyInputState::Get();
         using Target = HotkeyInputState::Target;

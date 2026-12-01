@@ -268,7 +268,7 @@ retain their original owner. Contributed settings identify their source in the
 details pane.
 
 `extends` makes the host a dependency: if it is not installed, your settings appear on their own page and Mod Issues reports the host as missing.
-Add an explicit `dependencies` entry when you need a minimum version instead. A mod cannot extend itself, and a loop of mods extending each other leaves each on its own page with an issue reported.
+Add an explicit `dependencies` entry when you need a minimum version instead. A mod cannot extend itself. The host must show its own page: extending a mod that itself extends another leaves your settings on their own page, and Mod Issues reports it.
 
 ### Optional integrations
 

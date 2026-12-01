@@ -99,11 +99,6 @@ namespace OSFSettings::SettingsJson
             bool inHotkeys{};
             bool inMenus{};
             bool inOptions{};
-            // Finish parsing valid JSON so dependency metadata survives duplicate control names too.
-            std::string duplicateError;
-            const auto unique = [&](bool inserted, std::string message) {
-                if (!inserted && duplicateError.empty()) duplicateError = std::move(message);
-            };
             const auto document = nlohmann::ordered_json::parse(input,
                 [&](int depth, nlohmann::ordered_json::parse_event_t event, nlohmann::ordered_json& value) {
                     if (event == nlohmann::ordered_json::parse_event_t::key) {
@@ -121,13 +116,13 @@ namespace OSFSettings::SettingsJson
                             Require(dependencyIds.insert(id).second, "duplicate dependency id: " + id);
                         } else if (depth == 2 && inGroups) {
                             const auto& name = value.get_ref<const std::string&>();
-                            unique(groupNames.insert(name).second, "duplicate group name: " + name);
+                            Require(groupNames.insert(name).second, "duplicate group name: " + name);
                         } else if (depth == 2 && inHotkeys) {
                             const auto& id = value.get_ref<const std::string&>();
-                            unique(hotkeyIds.insert(id).second, "duplicate hotkey id: " + id);
+                            Require(hotkeyIds.insert(id).second, "duplicate hotkey id: " + id);
                         } else if (depth == 2 && inMenus) {
                             const auto& id = value.get_ref<const std::string&>();
-                            unique(menuIds.insert(id).second, "duplicate menu id: " + id);
+                            Require(menuIds.insert(id).second, "duplicate menu id: " + id);
                         } else if (depth == 4 && inGroups) {
                             inOptions = value == "options";
                             if (inOptions) {
@@ -135,17 +130,12 @@ namespace OSFSettings::SettingsJson
                             }
                         } else if (depth == 5 && inGroups && inOptions) {
                             const auto& option = value.get_ref<const std::string&>();
-                            unique(optionValues.insert(option).second, "duplicate option: " + option);
+                            Require(optionValues.insert(option).second, "duplicate option: " + option);
                         }
                     }
                     return true;
                 });
-            auto schema = ParseSchema(document, modId, error, dependencies);
-            if (!duplicateError.empty()) {
-                error = std::move(duplicateError);
-                return std::nullopt;
-            }
-            return schema;
+            return ParseSchema(document, modId, error, dependencies);
         } catch (const std::exception& exception) {
             error = exception.what();
             return std::nullopt;
@@ -395,12 +385,11 @@ namespace OSFSettings::SettingsJson
                             break;
                         }
                         const auto authored = alternates.find(id);
-                        auto alternateKey = authored == alternates.end() ? key + ".alternate" : authored->second;
+                        const auto alternateKey = authored == alternates.end() ? key + ".alternate" : authored->second;
                         if (authored == alternates.end()) {
-                            // Older schemas could already use this suffix for an unrelated setting.
-                            for (unsigned suffix = 2; settingKeys.contains(FoldAscii(alternateKey)) ||
-                                settingKeys.contains(FoldAscii(alternateKey + ".gamepad")); ++suffix)
-                                alternateKey = key + ".alternate." + std::to_string(suffix);
+                            Require(!settingKeys.contains(FoldAscii(alternateKey)) && !settingKeys.contains(FoldAscii(alternateKey + ".gamepad")),
+                                "contextualHotkeys." + id + " generates setting " + alternateKey +
+                                ", which another setting already uses; rename that setting or declare the slot with alternateOf");
                         }
                         mod.hotkeys.push_back({ id, setting->label, {}, {}, group.id, key, alternateKey });
                         if (authored != alternates.end()) {

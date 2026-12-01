@@ -151,7 +151,7 @@ namespace OSFSettings
             const auto host = std::ranges::find(settings, schema.extends,
                 [](const ModSettings& other) -> const std::string& { return other.schema.id; });
             // A missing host is already reported as a dependency, and a hidden host has no page to join.
-            // Any other host left this mod on its own page because the chain loops or runs too long.
+            // Any other host left this mod on its own page because the host itself extends another mod.
             if (host == settings.end() || host->schema.hidden) continue;
             const auto name = DisplayName(schema);
             issues.push_back({
@@ -162,7 +162,7 @@ namespace OSFSettings
                 .impact = tr("issues.extensionUnresolvedImpact", {{ "host", DisplayName(host->schema) }}),
                 .nextSteps = tr("issues.extensionUnresolvedSteps", {{ "mod", name }}),
                 .nexusModId = schema.nexusModId,
-                .reason = tr("issues.extensionUnresolvedReason", {{ "mod", schema.id }}),
+                .reason = tr("issues.extensionUnresolvedReason", {{ "mod", schema.id }, { "host", host->schema.id }}),
                 .note = tr("issues.dependencyNote"),
                 .affectedMods = { name }
             });
