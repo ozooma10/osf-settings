@@ -1,6 +1,9 @@
 #pragma once
 #include "HotkeyInputState.h"
 
+#include <optional>
+#include <utility>
+
 namespace OSFSettings
 {
     class ContextHotkeys
@@ -17,14 +20,19 @@ namespace OSFSettings
         void ResetHeld();
         void ResetWorld();
     private:
+        // Keyed by event name. Codes are keyboard/mouse primary and alternate, then controller primary and alternate.
         struct Active {
-            NativeHotkeys::Action action;
-            std::array<std::string, 2> keyboard, gamepad;
+            std::string mod;
+            std::array<std::string, 2> keys; // Keyboard/mouse setting keys; the controller keys add ".gamepad".
+            std::array<std::uint32_t, 4> codes{};
         };
+        // Re-reads bound codes only after a settings or schema change, so a press never waits on the settings lock.
+        void RefreshCodes();
         mutable std::mutex m_mutex;
         std::atomic_uint64_t m_revision{};
         std::atomic_bool m_routing{};
         std::map<std::string, Active, std::less<>> m_active;
+        std::optional<std::pair<std::uint64_t, std::uint64_t>> m_codesRevision;
         std::map<std::array<std::uint32_t, 3>, std::string> m_held;
     };
 }

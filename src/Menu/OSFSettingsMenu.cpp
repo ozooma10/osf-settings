@@ -29,6 +29,19 @@ namespace OSFSettings
 {
     namespace
     {
+        // The capture device and code for a button event: virtual keys for keyboard and mouse, button masks for the controller.
+        std::optional<std::pair<KeyCapture::Device, std::uint32_t>> CaptureInput(const RE::InputEvent* event)
+        {
+            if (!event || event->eventType != RE::InputEvent::EventType::kButton) return std::nullopt;
+            const auto code = static_cast<std::uint32_t>(static_cast<const RE::ButtonEvent*>(event)->idCode);
+            switch (event->deviceType) {
+            case RE::InputEvent::DeviceType::kKeyboard: return std::pair{ KeyCapture::Device::Keyboard, code };
+            case RE::InputEvent::DeviceType::kMouse: return std::pair{ KeyCapture::Device::Mouse, MouseVirtualKey(code) };
+            case RE::InputEvent::DeviceType::kGamepad: return std::pair{ KeyCapture::Device::Gamepad, code };
+            default: return std::nullopt;
+            }
+        }
+
         enum class Function : std::uintptr_t { GetRows = 1, SetBool, SetInt, SetFloat, SetEnum, Close, Startup, StartupFailed,
             SetKey, BeginKeyCapture, PollKeyCapture, CommitKeyCapture, CancelKeyCapture, BeginNativeBinding, EndNativeBinding, GetIssues,
             RequestBindings, PollBindings, TextInput, SetString, InvokeAction, Revision, Launch, GetLocalization, PollLaunch, OpenIssueModPage, Reset, GetGameplaySources,
@@ -654,12 +667,7 @@ namespace OSFSettings
         const auto bindingInput = m_bindingEditor.ProcessInput(event);
         if (bindingInput == NativeBindingEditor::InputResult::Cancelled) menuObj.Invoke("onNativeBindingCancelled");
         if (bindingInput != NativeBindingEditor::InputResult::Unhandled) return false;
-        if (event && event->deviceType == RE::InputEvent::DeviceType::kGamepad && event->eventType == RE::InputEvent::EventType::kButton &&
-            m_capture.ShouldConsumeGamepad(static_cast<const RE::ButtonEvent*>(event)->idCode)) return true;
-        if (event && event->deviceType == RE::InputEvent::DeviceType::kMouse && event->eventType == RE::InputEvent::EventType::kButton &&
-            m_capture.ShouldConsumeMouse(MouseVirtualKey(static_cast<std::uint32_t>(static_cast<const RE::ButtonEvent*>(event)->idCode)))) return true;
-        if (event && event->deviceType == RE::InputEvent::DeviceType::kKeyboard && event->eventType == RE::InputEvent::EventType::kButton &&
-            m_capture.ShouldConsumeKey(static_cast<std::uint32_t>(static_cast<const RE::ButtonEvent*>(event)->idCode))) return true;
+        if (const auto input = CaptureInput(event); input && m_capture.ShouldConsume(input->first, input->second)) return true;
         return RE::GameMenuBase::ShouldHandleEvent(event);
     }
 
@@ -667,13 +675,7 @@ namespace OSFSettings
     void OSFSettingsMenu::OnButtonEvent(const RE::ButtonEvent* event)
     {
         TestHarness::ObserveInput(event, false);
-        if (event && event->deviceType == RE::InputEvent::DeviceType::kGamepad &&
-            m_capture.HandleGamepad(event->idCode, event->value > 0, event->heldDownSecs > 0)) return;
-        if (event && event->deviceType == RE::InputEvent::DeviceType::kMouse &&
-            m_capture.ShouldConsumeMouse(MouseVirtualKey(static_cast<std::uint32_t>(event->idCode))) &&
-            m_capture.HandleKeyEvent(MouseVirtualKey(static_cast<std::uint32_t>(event->idCode)), event->value > 0, event->heldDownSecs > 0)) return;
-        if (event && event->deviceType == RE::InputEvent::DeviceType::kKeyboard &&
-            m_capture.HandleKeyEvent(static_cast<std::uint32_t>(event->idCode), event->value > 0, event->heldDownSecs > 0)) return;
+        if (const auto input = CaptureInput(event); input && m_capture.Handle(input->first, input->second, event->value > 0, event->heldDownSecs > 0)) return;
         RE::GameMenuBase::OnButtonEvent(event);
     }
 

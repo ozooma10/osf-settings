@@ -96,11 +96,12 @@ int main()
         enable("advance", true);
 
         KeyCapture capture;
+        using Device = KeyCapture::Device;
         capture.BeginCapture(false, true);
-        capture.HandleKeyEvent(65, true, false);
+        capture.Handle(Device::Keyboard, 65, true, false);
         expect(capture.GetSnapshot().state == KeyCapture::State::WaitingForKey, "controller ignores keyboard binding");
-        capture.HandleGamepad(0x8000, true, false);
-        capture.HandleGamepad(0x8000, false, false);
+        capture.Handle(Device::Gamepad, 0x8000, true, false);
+        capture.Handle(Device::Gamepad, 0x8000, false, false);
         expect(capture.GetSnapshot().selectedKeyCode == 0x8000 && capture.GetSnapshot().selectedKeyReleased, "controller capture preserves a full mask");
         expect(settings.SetValue("example", "play.gamepad", KeyBinding{0x8000}) == SettingsError::None &&
             settings.SetValue("example", "play", KeyBinding{75}) == SettingsError::None, "both device values save");

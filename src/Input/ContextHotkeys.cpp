@@ -11,21 +11,21 @@ namespace OSFSettings
         auto& service = SettingsService::Get();
         if (!service.IsReady() || !m_routing.load()) return SettingsError::NotReady;
         const auto folded = FoldAscii(id);
-        const auto binding = service.Inspect(mod, [&](const ModSettings* record) -> std::optional<Active> {
+        const auto binding = service.Inspect(mod, [&](const ModSettings* record) -> std::optional<std::pair<std::string, Active>> {
             if (!record || record->schema.hidden) return {};
             for (const auto& action : record->schema.hotkeys) {
-                if (!action.bindingKey.empty() && FoldAscii(action.id) == folded) {
-                    return Active{ { NativeHotkeys::EventName(mod, action.id), std::string(mod), action.id, {} },
-                        {action.bindingKey, action.alternateKey}, {action.bindingKey + ".gamepad", action.alternateKey + ".gamepad"} };
-                }
+                if (!action.bindingKey.empty() && FoldAscii(action.id) == folded)
+                    return std::pair{ NativeHotkeys::EventName(mod, action.id), Active{ std::string(mod), {action.bindingKey, action.alternateKey} } };
             }
             return {};
         });
         if (!binding) return SettingsError::UnknownHotkey;
         std::lock_guard lock(m_mutex);
-        const bool changed = enabled ? m_active.try_emplace(binding->action.event, *binding).second :
-            m_active.erase(binding->action.event) != 0;
-        if (changed) ++m_revision;
+        const bool changed = enabled ? m_active.try_emplace(binding->first, binding->second).second : m_active.erase(binding->first) != 0;
+        if (changed) {
+            ++m_revision;
+            m_codesRevision.reset();
+        }
         return SettingsError::None;
     }
     bool ContextHotkeys::IsEnabled(std::string_view mod, std::string_view id)
@@ -53,22 +53,35 @@ namespace OSFSettings
         auto& input = HotkeyInputState::Get();
         if (m_active.empty() || !gameplay || value <= 0 || held != 0 || input.Blocked()) return {};
 
-        const Active* match = nullptr;
-        for (const auto& [_, entry] : m_active) {
-            const bool bound = SettingsService::Get().Inspect(entry.action.mod, [&](const ModSettings* record) {
-                if (!record || record->schema.hidden) return false;
-                return std::ranges::any_of(device == 2 ? entry.gamepad : entry.keyboard, [&](const auto& slot) {
-                    const auto current = record->GetValue(slot);
-                    const auto* binding = current ? std::get_if<KeyBinding>(&*current) : nullptr;
-                    return binding && binding->keyCode == bindingCode;
-                });
-            });
-            if (!bound) continue;
+        RefreshCodes();
+        const std::string* match = nullptr;
+        const std::size_t slot = device == 2 ? 2 : 0;
+        for (const auto& [event, entry] : m_active) {
+            if (entry.codes[slot] != bindingCode && entry.codes[slot + 1] != bindingCode) continue;
             if (match) return {};
-            match = &entry;
+            match = &event;
         }
-        if (!match || !input.HasListener(match->action.event)) return {};
-        return m_held.emplace(identity, match->action.event).first->second;
+        if (!match || !input.HasListener(*match)) return {};
+        return m_held.emplace(identity, *match).first->second;
+    }
+
+    void ContextHotkeys::RefreshCodes()
+    {
+        auto& settings = SettingsService::Get();
+        // Read the revisions first: a write that lands during the refresh is picked up on the next press.
+        const std::pair revision{ settings.Revision(), settings.SchemaRevision() };
+        if (m_codesRevision == revision) return;
+        m_codesRevision = revision;
+        for (auto& [_, entry] : m_active) {
+            entry.codes.fill(KeyBinding::Unbound);
+            settings.Inspect(entry.mod, [&](const ModSettings* record) {
+                if (!record || record->schema.hidden) return;
+                for (std::size_t i = 0; i < entry.codes.size(); ++i) {
+                    const auto value = record->GetValue(i < 2 ? entry.keys[i] : entry.keys[i - 2] + ".gamepad");
+                    if (const auto* binding = value ? std::get_if<KeyBinding>(&*value) : nullptr) entry.codes[i] = binding->keyCode;
+                }
+            });
+        }
     }
 
     bool ContextHotkeys::HasInput() const

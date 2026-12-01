@@ -17,11 +17,11 @@ namespace OSFSettings
         void ResetForMenuClose();
         void RequestCancel();
         void RetryConfirmation();
-        bool ShouldConsumeKey(std::uint32_t keyCode) const;
-        bool ShouldConsumeMouse(std::uint32_t keyCode) const;
-        bool ShouldConsumeGamepad(std::uint32_t button) const;
-        bool HandleGamepad(std::uint32_t button, bool down, bool repeat);
-        bool HandleKeyEvent(std::uint32_t keyCode, bool isDown, bool isRepeat);
+        // Codes are virtual keys for the keyboard and mouse (see MouseVirtualKey) and button masks for the controller.
+        enum class Device { Keyboard, Mouse, Gamepad };
+        bool ShouldConsume(Device device, std::uint32_t code) const;
+        // Returns whether capture took the event; the menu handles it otherwise.
+        bool Handle(Device device, std::uint32_t code, bool down, bool repeat);
         Snapshot GetSnapshot() const;
 
     private:
@@ -32,7 +32,8 @@ namespace OSFSettings
         bool m_selectedKeyReleased{};
         bool m_allowMouse{};
         bool m_gamepad{};
-        std::set<std::uint32_t> m_heldKeys;
-        bool Handle(std::uint32_t code, bool down, bool repeat, bool gamepad);
+        // Held through release after capture ends, so the menu never sees half a press.
+        std::set<std::uint32_t> m_heldKeys, m_heldButtons;
+        bool Consumes(Device device, std::uint32_t code) const;
     };
 }

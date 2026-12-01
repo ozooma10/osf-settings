@@ -234,39 +234,40 @@ int TestKeySettings()
 
     KeyCapture capture;
     using State = KeyCapture::State;
-    check(!capture.ShouldConsumeKey(0x73) && !capture.HandleKeyEvent(0x73, true, false), "idle capture lets normal input through");
+    using Device = KeyCapture::Device;
+    check(!capture.ShouldConsume(Device::Keyboard, 0x73) && !capture.Handle(Device::Keyboard, 0x73, true, false), "idle capture lets normal input through");
     capture.BeginCapture();
-    capture.HandleKeyEvent(0x0D, true, true); // Opening Accept is still held.
-    capture.HandleKeyEvent(0x0D, false, false);
+    capture.Handle(Device::Keyboard, 0x0D, true, true); // Opening Accept is still held.
+    capture.Handle(Device::Keyboard, 0x0D, false, false);
     check(capture.GetSnapshot().state == State::WaitingForKey, "opening key repeat and release cannot choose a binding");
-    capture.HandleKeyEvent(0xFF, true, false); capture.HandleKeyEvent(0xFF, false, false);
+    capture.Handle(Device::Keyboard, 0xFF, true, false); capture.Handle(Device::Keyboard, 0xFF, false, false);
     check(capture.GetSnapshot().state == State::WaitingForKey, "unbound sentinel cannot be captured");
-    capture.HandleKeyEvent(0x0D, true, false);
+    capture.Handle(Device::Keyboard, 0x0D, true, false);
     check(capture.GetSnapshot().state == State::KeySelected && capture.GetSnapshot().selectedKeyCode == 0x0D && !capture.GetSnapshot().selectedKeyReleased, "Enter can be captured");
-    capture.HandleKeyEvent(0x0D, true, true);
+    capture.Handle(Device::Keyboard, 0x0D, true, true);
     check(capture.GetSnapshot().state == State::KeySelected, "held Enter cannot confirm itself");
-    capture.HandleKeyEvent(0x0D, false, false);
-    capture.HandleKeyEvent(0x0D, true, false);
+    capture.Handle(Device::Keyboard, 0x0D, false, false);
+    capture.Handle(Device::Keyboard, 0x0D, true, false);
     check(capture.GetSnapshot().state == State::ConfirmationRequested && capture.GetSnapshot().selectedKeyReleased, "fresh Enter confirms after release");
     capture.RetryConfirmation();
     check(capture.GetSnapshot().state == State::KeySelected && capture.GetSnapshot().selectedKeyCode == 0x0D, "failed save can retry its candidate");
     capture.EndCapture();
-    check(capture.ShouldConsumeKey(0x0D) && capture.HandleKeyEvent(0x0D, true, true) && capture.HandleKeyEvent(0x0D, false, false) && !capture.ShouldConsumeKey(0x0D),
+    check(capture.ShouldConsume(Device::Keyboard, 0x0D) && capture.Handle(Device::Keyboard, 0x0D, true, true) && capture.Handle(Device::Keyboard, 0x0D, false, false) && !capture.ShouldConsume(Device::Keyboard, 0x0D),
         "confirmation repeat and release do not leak to the menu");
-    capture.BeginCapture(); capture.HandleKeyEvent(0x73, true, false); capture.HandleKeyEvent(0x1B, true, false);
+    capture.BeginCapture(); capture.Handle(Device::Keyboard, 0x73, true, false); capture.Handle(Device::Keyboard, 0x1B, true, false);
     check(capture.GetSnapshot().state == State::Cancelled, "Escape cancels a candidate even while held");
-    capture.EndCapture(); capture.HandleKeyEvent(0x73, false, false); capture.HandleKeyEvent(0x1B, false, false);
-    capture.BeginCapture(); capture.HandleKeyEvent(0x09, true, false); capture.HandleKeyEvent(0x09, false, false);
+    capture.EndCapture(); capture.Handle(Device::Keyboard, 0x73, false, false); capture.Handle(Device::Keyboard, 0x1B, false, false);
+    capture.BeginCapture(); capture.Handle(Device::Keyboard, 0x09, true, false); capture.Handle(Device::Keyboard, 0x09, false, false);
     check(capture.GetSnapshot().selectedKeyCode == 0x09 && capture.GetSnapshot().selectedKeyReleased, "menu navigation keys can be assigned");
     capture.RequestCancel();
     check(capture.GetSnapshot().state == State::Cancelled, "external cancellation discards candidate");
-    capture.HandleKeyEvent(0x1B, true, false);
+    capture.Handle(Device::Keyboard, 0x1B, true, false);
     capture.ResetForMenuClose();
-    check(!capture.ShouldConsumeKey(0x1B) && capture.GetSnapshot().state == State::Idle, "closed menu drops stale held keys");
+    check(!capture.ShouldConsume(Device::Keyboard, 0x1B) && capture.GetSnapshot().state == State::Idle, "closed menu drops stale held keys");
     for (const std::uint32_t nativeCode : { 0x20u, 0x44u, 0x41u, 0xA3u, 0xB3u, 0xE2u, 0x07u }) {
         capture.BeginCapture();
-        capture.HandleKeyEvent(nativeCode, true, false);
-        capture.HandleKeyEvent(nativeCode, false, false);
+        capture.Handle(Device::Keyboard, nativeCode, true, false);
+        capture.Handle(Device::Keyboard, nativeCode, false, false);
         const auto selected = capture.GetSnapshot();
         check(selected.state == State::KeySelected && selected.selectedKeyCode == nativeCode && selected.selectedKeyReleased,
             "native event identity survives capture without a name allowlist");
@@ -280,20 +281,20 @@ int TestKeySettings()
     }
     capture.BeginCapture();
     for (const std::uint32_t invalidCode : { 0u, 1u, 0x100u, 0xFFFFFFFFu }) {
-        capture.HandleKeyEvent(invalidCode, true, false);
-        capture.HandleKeyEvent(invalidCode, false, false);
+        capture.Handle(Device::Keyboard, invalidCode, true, false);
+        capture.Handle(Device::Keyboard, invalidCode, false, false);
     }
     check(capture.GetSnapshot().state == State::WaitingForKey, "invalid native codes are rejected without narrowing");
     capture.ResetForMenuClose();
     capture.BeginCapture();
-    check(!capture.ShouldConsumeMouse(1), "ordinary keyboard capture permits mouse UI controls");
+    check(!capture.ShouldConsume(Device::Mouse, 1), "ordinary keyboard capture permits mouse UI controls");
     capture.ResetForMenuClose();
     capture.BeginCapture(true);
-    check(capture.ShouldConsumeMouse(4) && !capture.ShouldConsumeMouse(0), "mouse-enabled capture accepts only physical buttons");
-    capture.HandleKeyEvent(4, true, false);
-    check(capture.GetSnapshot().selectedKeyCode == 4 && capture.ShouldConsumeMouse(4), "middle-button capture retains its release");
-    capture.HandleKeyEvent(4, false, false);
-    check(!capture.ShouldConsumeMouse(1) && !capture.ShouldConsumeMouse(4), "selected binding permits mouse confirmation after release");
+    check(capture.ShouldConsume(Device::Mouse, 4) && !capture.ShouldConsume(Device::Mouse, 0), "mouse-enabled capture accepts only physical buttons");
+    capture.Handle(Device::Mouse, 4, true, false);
+    check(capture.GetSnapshot().selectedKeyCode == 4 && capture.ShouldConsume(Device::Mouse, 4), "middle-button capture retains its release");
+    capture.Handle(Device::Mouse, 4, false, false);
+    check(!capture.ShouldConsume(Device::Mouse, 1) && !capture.ShouldConsume(Device::Mouse, 4), "selected binding permits mouse confirmation after release");
     check(KeyCodeFromName("MOUSE3") == 4 && KeyCodeFromName("mouse5") == 6, "authored mouse names use VK codes");
     capture.ResetForMenuClose();
     return checks;
