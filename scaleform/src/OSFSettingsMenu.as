@@ -430,7 +430,7 @@ package
             if (item.kind == "page") rootPage = item.id;
             if (mod != modID) { modID = mod; groupID = ""; buildTabs(); }
             groupID = tab;
-            if (bindingsPage()) { if (reload) keybindings.open(); }
+            if (bindingsPage()) { if (reload) keybindings.open(item.bindingSource); }
             else keybindings.close();
             navSelection = NavigationPane.key(item);
             updateNav();
@@ -567,26 +567,39 @@ package
             // Read the revision first so a concurrent completion triggers another refresh.
             revision = String(BGSCodeObj.revision());
             issues = BGSCodeObj.getIssues() as Array || [];
-            allRows = BGSCodeObj.getRows() as Array || [];
-            if (appearance) allRows.push(appearanceRow());
-            if (gameplayOptions) allRows = allRows.concat(gameplayOptions.rows);
-            for each (var bindingRow:Object in allRows) if (bindingRow.contextualAction && bindingRow.gamepad)
-                bindingRow.title = tr("bindings.controllerAssignment", {label:bindingRow.title});
-            keybindings.updateDefinitions(allRows);
-            mods = []; var seen:Dictionary = new Dictionary();
-            for each (var row:Object in allRows) {
+            var definitions:Array = BGSCodeObj.getRows() as Array || [];
+            keybindings.updateDefinitions(definitions);
+            if (appearance) definitions.push(appearanceRow());
+            if (gameplayOptions) definitions = definitions.concat(gameplayOptions.rows);
+            allRows = []; mods = [];
+            var seen:Dictionary = new Dictionary(), bindingOwners:Dictionary = new Dictionary();
+            for each (var row:Object in definitions) {
+                if (row.contextualAction) {
+                    // Keybindings owns both device slots. Each owner gets one link on its mod page.
+                    if (bindingOwners[row.mod]) continue;
+                    bindingOwners[row.mod] = true;
+                } else {
+                    allRows.push(row);
+                }
                 if (row.type == "launcher") continue;
                 var page:String = pageOf(row);
                 if (!seen[page]) {
                     var mod:Object = {mod:page, title:row.pageTitle || row.modTitle, hint:"", count:0,
-                        settings:0, actions:0, interfaces:0, hotkeys:[], contributors:[]};
+                        settings:0, actions:0, interfaces:0, hotkeys:[], contributors:[], bindingLinks:[]};
                     seen[page] = mod; mods.push(mod);
                 }
                 mod = seen[page]; mod.count++;
                 // The page's own description, never a contributor's.
                 if (row.mod == page) { if (!mod.hint) mod.hint = row.modDescription; }
                 else if (mod.contributors.indexOf(row.modTitle) < 0) mod.contributors.push(row.modTitle);
-                if (row.type == "hotkey") mod.hotkeys.push(row);
+                if (row.contextualAction) {
+                    var label:String = tr("menu.keybindings");
+                    if (row.mod != page) label = tr("menu.groupFrom", {group:label, mod:row.modTitle});
+                    mod.bindingLinks.push({type:"action", bindingSource:row.mod, mod:row.mod, modTitle:row.modTitle,
+                        page:page, key:"@keybindings", title:label, editable:true, actionState:tr("buttons.open"),
+                        group:"@interfaces", groupTitle:tr("home.interfaces")});
+                    mod.interfaces++;
+                } else if (row.type == "hotkey") mod.hotkeys.push(row);
                 else if (row.type == "action") mod.actions++;
                 else mod.settings++;
             }
@@ -643,7 +656,9 @@ package
         private function interfaceRows():Array
         {
             var rows:Array = [];
-            if (modID && !groupID) for each (var row:Object in allRows) if (row.type == "launcher" && pageOf(row) == modID) {
+            if (!modID || groupID) return rows;
+            for each (var mod:Object in mods) if (mod.mod == modID) rows = mod.bindingLinks.concat();
+            for each (var row:Object in allRows) if (row.type == "launcher" && pageOf(row) == modID) {
                 rows.push({type:"action", launcher:row.key, mod:row.mod, modTitle:row.modTitle, page:pageOf(row),
                     key:"@launcher/" + row.key, title:row.title, hint:row.hint,
                     message:row.message, editable:row.editable, actionState:tr(row.editable ? "buttons.open" : "actions.stateUnavailable"),
@@ -832,7 +847,7 @@ package
             if (inlineSetting(row) && !editingValue()) return tr("buttons.editSetting");
             if (inlineSetting(row) && NumericSetting.isSlider(row)) return tr("buttons.done");
             if (row) switch (row.type) {
-                case "action": return tr(row.launcher ? "buttons.open" : "buttons.runAction");
+                case "action": return tr(row.launcher || row.bindingSource ? "buttons.open" : "buttons.runAction");
                 case "string": return tr("buttons.editText");
                 case "key":
                 case "hotkey": return tr("buttons.changeBinding");
@@ -844,7 +859,7 @@ package
         {
             footerDirty = false;
             var busy:Boolean = bindingBusy(), editing:Boolean = editingString(), reporting:Boolean = issuesPage();
-            var resetVisible:Boolean = Boolean(!captureRow && !busy && modID && row && row.editable && row.defaultKnown !== false && row.type != "hotkey" && row.type != "action");
+            var resetVisible:Boolean = Boolean(!captureRow && !busy && !searching() && canResetSetting(row));
             var clearVisible:Boolean = Boolean(!captureRow && !busy && (modID || bindingsPage()) && row &&
                 (row.type == "key" && row.allowUnbound && Number(row.value) != 255 || row.type == "hotkey" && nativeHotkeys.canClear));
             var acceptText:String = acceptLabel(row);
@@ -858,10 +873,8 @@ package
                 clearVisible = Boolean(row) && (issueDetails.detailsExpanded || issueDetails.scrollable);
             }
             if (bindingsPage()) {
-                resetVisible = false;
                 acceptVisible = Boolean(!busy && !searching() && row && row.editable);
                 clearVisible = clearVisible && !searching();
-
             }
             if (launcherPage()) {
                 acceptText = row && row.more ? tr("home.expand") : tr("buttons.open");
@@ -959,14 +972,17 @@ package
                 if (clip) clip.LargeStepper_mc.PressHandler();
             }
         }
+        private function canResetSetting(row:Object):Boolean
+        {
+            return Boolean(row && row.editable && row.defaultKnown !== false && row.type != "hotkey" && row.type != "action" &&
+                (modID || bindingsPage() && row.contextualAction));
+        }
         private function reset():void
         {
             var row:Object = current();
             if (searching() || editingString() || confirmingAction() || row && row.type == "action") return;
             if (issuesPage()) { issueDetails.toggleDetails(); return; }
-            if (captureRow || bindingBusy() || row && row.type == "hotkey") return;
-            if (closing || refreshing || requestedRefresh || settingsList.dragging || !modID || !row || !row.editable) return;
-            if (row.defaultKnown === false) return;
+            if (captureRow || bindingBusy() || closing || refreshing || requestedRefresh || settingsList.dragging || !canResetSetting(row)) return;
             activationFrame = frame;
             // Equal values can still have a saved override that reset must remove.
             if (row.appearance) { selectTheme("default"); return; }
@@ -1041,6 +1057,10 @@ package
         }
         private function invokeAction(row:Object):void
         {
+            if (row.bindingSource) {
+                openEntry({kind:"page", id:"bindings", bindingSource:row.bindingSource});
+                return;
+            }
             if (row.launcher) {
                 launcher.launch({mod:row.mod, key:row.launcher, title:row.title});
                 syncInput(); return;

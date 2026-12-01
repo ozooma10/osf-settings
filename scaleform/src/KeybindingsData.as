@@ -94,7 +94,7 @@ package
                 if (!definition.contextualAction || Boolean(definition.gamepad) != gamepad) continue;
                 row = {};
                 for (property in definition) row[property] = definition[property];
-                row.identity = "context/" + row.mod + "/" + row.key;
+                row.identity = "context/" + row.mod + "/" + row.contextualAction;
                 row.source = row.modTitle;
                 row.keybindings = true;
                 row.available = true;

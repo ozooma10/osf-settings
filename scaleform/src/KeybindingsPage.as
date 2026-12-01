@@ -140,8 +140,13 @@ package
             editor.refreshDefinitions();
             if (visible) request();
         }
-        public function open():void
+        public function open(bindingSource:String = null):void
         {
+            if (bindingSource) {
+                source = bindingSource;
+                search.text = "";
+                selectedKey = -1;
+            }
             visible = true; rows = []; editor.open(); request();
         }
         public function close():void

@@ -70,7 +70,7 @@ Use a contextual action when a key should keep its ordinary gameplay behavior un
 }
 ```
 
-The action ID is `advance`. The player's existing keyboard assignment stays in `keys.advance`. Settings creates the initially unbound controller setting `keys.advance.gamepad`. Both are available on the OSF Settings Keybindings page. Use a unique keyboard setting for each contextual action.
+The action ID is `advance`. The player's existing keyboard assignment stays in `keys.advance`. Settings creates the initially unbound controller setting `keys.advance.gamepad`. Players open **Keybindings** on the mod page to see its actions for the current input device. They can rebind, clear optional assignments, or reset the selected assignment to its default there. Use a unique keyboard setting for each contextual action.
 
 To give an action a controller default, use an object such as `"freecam": {"key":"keys.freecam","gamepadDefault":128}`. The number is the native controller button mask (128 is right-stick click). Omitting it starts the controller assignment unbound. On a key setting with `"allowMouse":true`, the keyboard/mouse slot also accepts the five mouse buttons. Their stored codes are 1 (left), 2 (right), 4 (middle), 5 (X1), and 6 (X2).
 
