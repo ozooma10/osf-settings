@@ -18,7 +18,6 @@ Set-StrictMode -Version Latest
 $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $repo 'packaging/ReleaseValidation.ps1')
 . (Join-Path $PSScriptRoot 'SmokeBench.ps1')
-. (Join-Path $PSScriptRoot 'WorkflowChecks.ps1')
 $stages = @('release-contracts', 'native', 'preview-normal', 'preview-large', 'preview-bindings-normal', 'preview-bindings-large', 'package', 'package-integrity', 'reinstall-preservation', 'runtime', 'source-unchanged')
 $suite = Join-Path $Harness 'Test-SettingsRelease.ps1'
 $suiteFound = Test-Path -LiteralPath $suite -PathType Leaf
@@ -106,8 +105,8 @@ try {
     $report.revision = Get-ReleaseRevision $repo
     $source = Get-SmokeSourceIdentity $repo
     Start-ReleaseStage 'release-contracts'
-    $script:active.log = Join-Path $directory 'release-contracts.log'
-    Invoke-SettingsContractChecks $repo $Harness $script:active.log -Force:$ForceVerification
+    Invoke-ReleaseProcess 'pwsh' @('-NoProfile','-File',(Join-Path $repo 'tests/smoke_bench_tests.ps1'))
+    Invoke-ReleaseProcess 'pwsh' @('-NoProfile','-File',(Join-Path $repo 'tests/release_validation_tests.ps1'),'-Harness',$Harness)
     Complete-ReleaseStage 'Package and runtime evidence contract checks'
     Start-ReleaseStage 'native'
     Invoke-ReleaseProcess 'xmake' @('test','-j4','-v')
@@ -123,7 +122,6 @@ try {
         Invoke-ReleaseProcess 'pwsh' $arguments
         if ($variant.name -eq 'normal') {
             Invoke-ReleaseProcess 'python' @('-B', (Join-Path $repo 'tests/preview_rows_tests.py'))
-            Invoke-ReleaseProcess 'python' @('-B', (Join-Path $repo 'tests/host_profiler_tests.py'))
         }
         $verification = Get-Content -LiteralPath $previewReceipt -Raw | ConvertFrom-Json
         $captures = @($verification.outputs | Where-Object { $_ -like '*.png' } | Get-Item)

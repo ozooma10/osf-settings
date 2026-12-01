@@ -31,9 +31,12 @@ Bool Function RegisterForChangesStatic(String targetScript, String modId) Global
 
 ; Callback: Function OnOSFHotkey(String modId, String hotkeyId).
 ; The hotkey must be declared in the schema without a menu target.
-Bool Function SetContextHotkeyEnabled(String modId, String hotkeyId, Bool enabled) Global Native
 Bool Function RegisterHotkey(ScriptObject receiver, String modId, String hotkeyId) Global Native
 Bool Function RegisterHotkeyStatic(String targetScript, String modId, String hotkeyId) Global Native
+
+; Turns a contextualHotkeys action on while the player can use it and off when that ends.
+; Actions start off and turn off again when a save loads.
+Bool Function SetContextHotkeyEnabled(String modId, String hotkeyId, Bool enabled) Global Native
 
 ; Exactly one handler per declared action. Repeating the same registration succeeds.
 ; Callback: Function OnOSFAction(String modId, String actionId, String invocation).

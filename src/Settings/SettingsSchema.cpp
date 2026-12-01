@@ -138,21 +138,17 @@ namespace OSFSettings
             const auto found = std::ranges::find(schemas, id, [](const ModSchema* schema) -> const std::string& { return schema->id; });
             return found != schemas.end() ? *found : nullptr;
         };
-        for (auto* schema : schemas) {
-            schema->page = schema->id;
-            schema->hidden = schema->extendsOptional && !find(schema->extends);
-            if (schema->extends.empty() || schema->hidden) continue;
-            auto page = schema->extends;
+        for (auto* schema : schemas) schema->hidden = schema->extendsOptional && !find(schema->extends);
+        const auto resolve = [&find](const ModSchema& start) -> const std::string& {
+            const auto* page = &start;
             for (int hop = 0; hop < MaxPageDepth; ++hop) {
-                const auto* host = find(page);
-                if (!host) break;
-                if (host->extends.empty()) {
-                    schema->page = page;
-                    break;
-                }
-                page = host->extends;
+                const auto* host = page->extends.empty() ? nullptr : find(page->extends);
+                if (!host || host->hidden) return page->id;
+                page = host;
             }
-        }
+            return start.id;
+        };
+        for (auto* schema : schemas) schema->page = schema->hidden ? schema->id : resolve(*schema);
     }
 
     std::vector<std::size_t> PageOrder(std::span<const ModSchema* const> schemas)

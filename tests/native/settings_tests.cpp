@@ -551,9 +551,7 @@ namespace
         Write(schemaFile, document.dump(2));
         Write(valuesFile, R"({"formatVersion":1,"values":{}})");
         store.LoadAll(schemas, values);
-        for (const auto& issue : store.LoadErrors()) std::cerr << issue.file << ": " << issue.message << '\n';
         const auto emptyChoice = store.Set("learning", "notificationMode", OSFSettings::EnumValue{});
-        if (!emptyChoice.ok()) std::cerr << valuesFile << ": " << emptyChoice.error << '\n';
         Check(store.LoadErrors().empty() && emptyChoice.ok(),
             "an empty enum choice can be saved when it is a declared non-default option");
         restarted.LoadAll(schemas, values);

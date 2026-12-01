@@ -162,8 +162,9 @@ namespace OSFSettings
     std::vector<PageGroup> BuildPageGroups(std::span<const ModSchema* const> schemas);
     // Longest chain of extends links followed before a page is treated as unresolvable.
     inline constexpr int MaxPageDepth = 8;
-    // Points each schema's page at the mod whose page shows its controls, following extends to the first schema that does not extend another. 
-    // A missing host, a cycle or a longer chain keeps the schema on its own page; both cases are reported as issues rather than failing the load.
+    // Points each schema's page at the last visible mod reached by following extends.
+    // A chain that stops at a missing or hidden host joins the last mod it reached; that host is a dependency issue, not an extension issue.
+    // A cycle or a longer chain keeps the schema on its own page and is reported as an extension issue.
     // An optional extension whose host is missing is hidden instead, and nothing is reported.
     void ResolvePages(std::span<ModSchema* const> schemas);
     // Indexes into schemas in load order, with each page owner followed by its contributors, so a page's own groups always come before the ones another mod added to it. 

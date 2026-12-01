@@ -348,7 +348,7 @@
     "inventory": {
       "title": "TEST: schema -> Pause menu",
       "menu": "PauseMenu",
-      "description": "Opens the game's existing Pause menu menu through a schema launcher."
+      "description": "Opens the game's existing Pause menu through a schema launcher."
     },
     "missing": {
       "title": "TEST: unavailable native menu",

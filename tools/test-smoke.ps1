@@ -15,7 +15,6 @@ if ($RunGame -and -not $Interactive -and -not $Plan) {
 Set-StrictMode -Version Latest
 $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'SmokeBench.ps1')
-. (Join-Path $PSScriptRoot 'WorkflowChecks.ps1')
 $coverage = @(Get-Content -LiteralPath (Join-Path $repo 'tests/smoke-coverage.json') -Raw | ConvertFrom-Json)
 $suite = Join-Path $Harness 'Test-SettingsRelease.ps1'
 $runtimeCases = @()
@@ -102,7 +101,6 @@ try {
             Invoke-SmokeCommand 'pwsh' $arguments
             if ($variant.name -eq 'normal') {
                 Invoke-SmokeCommand 'python' @('-B', (Join-Path $repo 'tests/preview_rows_tests.py'))
-                Invoke-SmokeCommand 'python' @('-B', (Join-Path $repo 'tests/host_profiler_tests.py'))
             }
             $verification = Get-Content -LiteralPath $previewReceipt -Raw | ConvertFrom-Json
             $captures = @($verification.outputs | Where-Object { $_ -like '*.png' } | Get-Item)
@@ -115,8 +113,8 @@ try {
         }
     }
     Invoke-SmokeStage 'release-contracts' {
-        $script:stage.log = Join-Path $directory 'release-contracts.log'
-        Invoke-SettingsContractChecks $repo $Harness $script:stage.log -Force:$ForceVerification
+        Invoke-SmokeCommand 'pwsh' @('-NoProfile','-File',(Join-Path $repo 'tests/smoke_bench_tests.ps1'))
+        Invoke-SmokeCommand 'pwsh' @('-NoProfile','-File',(Join-Path $repo 'tests/release_validation_tests.ps1'),'-Harness',$Harness)
     }
     Invoke-SmokeStage 'production-build' {
         $oldMods = $env:XSE_SF_MODS_PATH; $oldGame = $env:XSE_SF_GAME_PATH

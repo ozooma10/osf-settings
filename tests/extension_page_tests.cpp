@@ -108,6 +108,21 @@ int TestExtensionPages()
     auto issues = ExtensionIssues(cycleMods);
     check(issues.size() == 2 && issues[0].id == "extension:basemod-combat" && issues[0].severity == IssueSeverity::Warning,
         "each mod in a cycle is reported once");
+    // A chain that stops at a missing or hidden host joins the last page it reached and is not an extension issue.
+    std::vector<ModSchema> broken{ parse(joins, "outer"), parse(joins, "middle"), parse(joins, "hidden") };
+    broken[0].extends = "middle";
+    broken[1].extends = "absent";
+    std::vector<ModSchema*> brokenMutable{ &broken[0], &broken[1] };
+    ResolvePages(brokenMutable);
+    check(broken[0].page == "middle" && broken[1].page == "middle", "a chain past a missing host joins the last installed page");
+    broken[1].extendsOptional = true;
+    broken[2].extends = "middle";
+    std::vector<ModSchema*> hiddenMutable{ &broken[0], &broken[1], &broken[2] };
+    ResolvePages(hiddenMutable);
+    check(broken[1].hidden && !broken[0].hidden && broken[0].page == "outer" && broken[2].page == "hidden",
+        "an extension of a hidden host keeps its own page");
+    const std::vector<ModSettings> brokenMods{ { .schema = broken[0] }, { .schema = broken[1] }, { .schema = broken[2] } };
+    check(ExtensionIssues(brokenMods).empty(), "a chain broken by a missing or hidden host is not an extension issue");
     const std::vector<ModSettings> alone{ { .schema = extension } };
     check(ExtensionIssues(alone).empty(), "a missing host is left to the dependency report");
     auto dependency = DependencyIssues(alone);
