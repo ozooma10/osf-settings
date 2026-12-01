@@ -73,7 +73,10 @@ package
         {
             // Apply the requested format to authored text as well as future
             // text; relying on defaultTextFormat left in-game labels unformatted.
-            var format:TextFormat = field.defaultTextFormat; format.color = field.textColor;
+            var format:TextFormat = field.defaultTextFormat;
+            // Unchanged text in its current colour is already formatted; reapplying makes Scaleform lay it out again.
+            if (field.text == text && uint(format.color) == field.textColor) return;
+            format.color = field.textColor;
             field.text = text; field.defaultTextFormat = format; field.setTextFormat(format);
         }
         public static function align(field:TextField, alignment:String):void

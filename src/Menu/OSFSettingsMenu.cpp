@@ -256,7 +256,7 @@ namespace OSFSettings
             const auto id = ArgString(params, 0);
             const bool ok = params.argCount == 1 && Runtime::Themes().Select(id, error);
             if (ok) {
-                DiagnosticsService::Get().Clear("osfsettings", "theme:preferences/appearance.json");
+                DiagnosticsService::Get().Clear("osfsettings", std::string("theme:") + ThemeStore::PreferencesFile);
                 REX::INFO("Menu theme selected: {}", id);
             } else REX::ERROR("Could not save menu theme '{}': {}", id, error);
             *params.ret = RE::Scaleform::GFx::Value(ok);

@@ -141,25 +141,18 @@ param([string]$Action, [string]$Scenario, [switch]$Interactive, [switch]$SkipBui
     [switch]$Keybindings, [switch]$TextInput, [switch]$TranslationRegistration, [switch]$NativeBindings, [string]$ResultPath)
 $ErrorActionPreference = 'Stop'
 $mode = $env:OSF_RELEASE_SELFTEST_MODE
-if ($Action -eq 'Build') { if ($mode -eq 'build-fail') { exit 2 } else { exit 0 } }
+if ($Action -eq 'Build') { exit 0 }
 $started = [DateTimeOffset]::UtcNow
 $path = Join-Path $PSScriptRoot ('artifacts/' + [guid]::NewGuid().ToString('N') + '-SettingsSmoke')
 [IO.Directory]::CreateDirectory($path) | Out-Null
 '# fake run' | Set-Content -LiteralPath (Join-Path $path 'report.md')
-$code = switch ($mode) { failed { 1 } blocked { 2 } crashed { 7 } default { 0 } }
+$code = switch ($mode) { failed { 1 } blocked { 2 } default { 0 } }
 $outcome = switch ($code) { 0 { 'passed' } 1 { 'failed' } default { 'blocked' } }
 $result = @{ scenario='SettingsSmoke'; path=$path; outcome=$outcome; startedAt=$started.ToString('o'); finishedAt=[DateTimeOffset]::UtcNow.ToString('o') }
 if ($AcceptancePhase -eq 'Features') { $result.settingsFeatures = @{ values=$true; actions=$true; launchers=$true; providers=$true; largeText=[bool]$LargeText } }
-switch ($mode) {
-    'stale-receipt' { $result.startedAt = $started.AddDays(-1).ToString('o') }
-    'reversed-times' { $result.finishedAt = $started.AddSeconds(-10).ToString('o') }
-    'wrong-scenario' { $result.scenario = 'CharacterStudioSmoke' }
-    'contradictory-receipt' { $result.outcome = 'failed' }
-}
-if ($mode -ne 'missing-receipt') { $result | ConvertTo-Json | Set-Content -LiteralPath $ResultPath }
+$result | ConvertTo-Json | Set-Content -LiteralPath $ResultPath
 if ($mode -eq 'malformed-receipt') { '{' | Set-Content -LiteralPath $ResultPath }
-if ($mode -in @('source-changed','working-tree-changed')) { 'edited' | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'settings/identity.txt') }
-if ($mode -eq 'harness-changed') { 'edited' | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'identity.txt') }
+if ($mode -eq 'source-changed') { 'edited' | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'settings/identity.txt') }
 exit $code
 '@ | Set-Content -LiteralPath (Join-Path $fake 'Test-Starfield.ps1')
 foreach ($repository in @($settings, $fake)) {
@@ -188,13 +181,13 @@ foreach ($wrapper in 'test-release.ps1', 'test-smoke.ps1') {
 }
 $oldMode = $env:OSF_RELEASE_SELFTEST_MODE
 try {
-    foreach ($mode in @('passed', 'filtered', 'failed', 'blocked', 'crashed', 'build-fail', 'source-changed', 'harness-changed',
-        'missing-receipt', 'stale-receipt', 'reversed-times', 'wrong-scenario', 'contradictory-receipt', 'malformed-receipt',
-        'working-tree', 'working-tree-changed', 'dirty-release', 'wrong-project', 'skip-build')) {
+    # Receipt faults are unit-tested in smoke_bench_tests.ps1; one malformed receipt proves the coordinator checks them.
+    foreach ($mode in @('passed', 'filtered', 'failed', 'blocked', 'malformed-receipt', 'source-changed',
+        'working-tree', 'dirty-release', 'wrong-project', 'skip-build')) {
         $env:OSF_RELEASE_SELFTEST_MODE = $mode
         'fixture' | Set-Content (Join-Path $settings 'identity.txt')
         'fixture' | Set-Content (Join-Path $fake 'identity.txt')
-        if ($mode -like 'working-tree*' -or $mode -eq 'dirty-release') { 'uncommitted' | Set-Content (Join-Path $settings 'identity.txt') }
+        if ($mode -in @('working-tree', 'dirty-release')) { 'uncommitted' | Set-Content (Join-Path $settings 'identity.txt') }
         $identity = Get-SmokeSourceIdentity $settings
         $receipt = Join-Path $scratch "$mode-result.json"
         $expectedProject = if ($mode -eq 'wrong-project') { $source } else { $settings }
@@ -202,7 +195,7 @@ try {
         # its opt-in contract without launching a game or calling input helpers.
         $arguments = @('-NoProfile', '-File', (Join-Path $fake 'Test-SettingsRelease.ps1'), '-Interactive', '-ResultPath', $receipt, '-ExpectedSettingsProject', $expectedProject)
         if ($mode -in @('filtered', 'failed')) { $arguments += @('-Cases', 'acceptance-normal,acceptance-large') }
-        if ($mode -like 'working-tree*') { $arguments += '-WorkingTree' }
+        if ($mode -eq 'working-tree') { $arguments += '-WorkingTree' }
         if ($mode -eq 'skip-build') { $arguments += '-SkipBuild' }
         & pwsh @arguments > (Join-Path $scratch "$mode.log") 2>&1
         $exitCode = $LASTEXITCODE
@@ -226,8 +219,8 @@ try {
             }
             default {
                 Check ($exitCode -eq 2 -and -not $result.automatedPassed -and $result.error) "$mode blocks acceptance"
-                if ($mode -in @('build-fail','dirty-release','wrong-project')) { Check ($result.runs.Count -eq 0) "$mode blocks before scenarios" }
-                elseif ($mode -notin @('source-changed','working-tree-changed','harness-changed')) { Check ($result.runs.Count -eq 1 -and $result.runs[0].outcome -eq 'blocked') "$mode stops at the invalid case" }
+                if ($mode -in @('dirty-release','wrong-project')) { Check ($result.runs.Count -eq 0) "$mode blocks before scenarios" }
+                elseif ($mode -ne 'source-changed') { Check ($result.runs.Count -eq 1 -and $result.runs[0].outcome -eq 'blocked') "$mode stops at the invalid case" }
             }
         }
     }

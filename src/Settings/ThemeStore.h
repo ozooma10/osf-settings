@@ -26,8 +26,10 @@ namespace OSFSettings
         const std::vector<MenuTheme>& Installed() const { return m_installed; }
         const MenuTheme* Active() const; // A missing preferred pack resolves to built-in Default.
         const std::string& Preferred() const { return m_preferred; }
+        // Keyed by file; a broken saved selection is reported under PreferencesFile.
+        static constexpr const char* PreferencesFile = "preferences/appearance.json";
         const auto& Errors() const { return m_errors; }
-        bool HasPreferenceError() const { return m_errors.contains("preferences/appearance.json"); }
+        bool HasPreferenceError() const { return m_errors.contains(PreferencesFile); }
         bool Select(std::string_view id, std::string& error);
 
     private:

@@ -15,28 +15,70 @@ $Scenario = 'SettingsSmoke'
 . (Join-Path $Harness 'scripts/Reports.ps1')
 . (Join-Path $Harness 'scenarios/SettingsAcceptance.ps1')
 . (Join-Path $Harness 'scenarios/SettingsSmoke.ps1')
-. (Join-Path $PSScriptRoot 'ContextButtonTests.ps1')
+$gamepad = $Device -eq 'SimulatedGamepad'
+# The fixture records queue edges per device; the armed controller fixture translates W to a right-stick click.
+$edgeField = switch ($Device) { 'Keyboard' { 'forwardEdges' } 'Mouse' { 'rightMouseEdges' } default { 'gamepadQueueEdges' } }
+$key = switch ($Device) { 'Keyboard' { 87 } 'Mouse' { 2 } default { 128 } }
 
-function Invoke-ForwardPress([int]$HoldMs) {
+# Sends one press of the device under test; returns its queue edges and the fixture callbacks it fired.
+function Read-Press([int]$HoldMs) {
     $before = Get-SettingsState
-    Send-Key 87 $HoldMs
-    $after = Wait-Observed 'W release reached an input handler' { Get-SettingsState } {
+    if ($Device -eq 'Mouse') { $null = Invoke-Input 'click' @('--button','right','--at-cursor','--hold-ms',[string]$HoldMs) }
+    else { Send-Key 87 $HoldMs }
+    $after = Wait-Observed "$Device release reached Starfield" { Get-SettingsState } {
         param($s)
-        $s.ContainsKey('forwardEdges') -and @($s.forwardEdges | Where-Object {
+        $s.ContainsKey($edgeField) -and @($s[$edgeField] | Where-Object {
             $_.observedAtMs -gt $before.sampledAtMs -and $_.value -eq 0
         }).Count -gt 0
-    } 5
-    $edges = @($after.forwardEdges | Where-Object observedAtMs -gt $before.sampledAtMs)
+    } 6
+    $edges = @($after[$edgeField] | Where-Object observedAtMs -gt $before.sampledAtMs)
     $callbacks = @($after.acceptance.records | Where-Object {
         $_.sequence -gt $before.acceptance.sequence -and $_.source -eq 'native' -and $_.event -eq 'hotkey' -and $_.key -in 'primary','secondary'
-    })
-    return @{edges=$edges; callbacks=$callbacks.Count; menuOpen=$after.menuOpen}
+    } | ForEach-Object key)
+    Assert-Test (@($edges | Where-Object value -gt 0).Count -gt 0) "$Device press reached Starfield" $edges
+    return @{edges=$edges; callbacks=$callbacks; menuOpen=$after.menuOpen}
 }
-function Test-ForwardMapping([string]$label) {
-    $press = Invoke-ForwardPress 450
-    Assert-Test (@($press.edges | Where-Object { $_.userEvent -ceq 'Forward' -and $_.value -gt 0 }).Count -gt 0 -and
-        @($press.edges | Where-Object { $_.userEvent -ceq 'Forward' -and $_.value -eq 0 }).Count -gt 0 -and
-        $press.callbacks -eq 0) "W down and up retain Forward with zero callbacks ($label)" $press
+
+# The same conflict table runs on every device and ends with Settings open from a held press.
+function Test-ContextModes {
+    $modes = @(
+        @{name='baseline'; primary=$false; secondary=$false},
+        @{name='one-listener conflict'; primary=$true; secondary=$true},
+        @{name='secondary alone'; primary=$false; secondary=$true; listenToSecondary=$true},
+        @{name='two-listener conflict'; primary=$true; secondary=$true},
+        @{name='primary opens menu'; primary=$true; secondary=$false}
+    )
+    foreach ($mode in $modes) {
+        $opening = $mode.name -eq 'primary opens menu'
+        Invoke-SettingsProbe 'contextHotkeys' @{key=$key; gamepad=$gamepad; simulateRightStick=$gamepad; primary=$mode.primary; secondary=$mode.secondary;
+            listenToSecondary=[bool]$mode['listenToSecondary']; openMenu=$opening}
+        $press = Read-Press $(if ($opening) { 950 } elseif ($Device -eq 'Keyboard') { 450 } else { 250 })
+        $down = @($press.edges | Where-Object value -gt 0)
+        $up = @($press.edges | Where-Object value -eq 0)
+        if ($gamepad) {
+            Assert-Test (@($press.edges | Where-Object disabled -eq $true).Count -eq 0) 'Controller edges remain enabled in the Starfield queue' $press
+        }
+        if ($mode.name -eq 'baseline') {
+            $vanillaDown = $down[0].userEvent
+            $vanillaUp = $up[0].userEvent
+            Assert-Test ($vanillaDown -and $vanillaUp -and $vanillaDown -notlike 'osfcontexttest/*' -and
+                $vanillaUp -notlike 'osfcontexttest/*' -and $press.callbacks.Count -eq 0) "$Device has an observed vanilla binding" $press
+            if ($Device -eq 'Keyboard') { Assert-Test ($vanillaDown -ceq 'Forward' -and $vanillaUp -ceq 'Forward') 'W is bound to Forward' $press }
+        } elseif ($mode.primary -and $mode.secondary) {
+            Assert-Test ($press.callbacks.Count -eq 0 -and @($down | Where-Object userEvent -cne $vanillaDown).Count -eq 0 -and
+                @($up | Where-Object userEvent -cne $vanillaUp).Count -eq 0) "$Device $($mode.name) preserves the vanilla press and release" $press
+        } else {
+            $id = if ($opening) { 'primary' } else { 'secondary' }
+            Assert-Test ($press.callbacks.Count -eq 1 -and $press.callbacks[0] -ceq $id -and
+                @($press.edges | Where-Object userEvent -cne "osfcontexttest/$id").Count -eq 0) "$Device $id owns the gesture and fires once" $press
+            if ($opening) {
+                Assert-Test ($press.menuOpen -and @($down | Where-Object menuOpen -eq $false).Count -gt 0 -and
+                    @($up | Where-Object menuOpen -eq $true).Count -gt 0) "$Device release remains claimed after Settings opens" $press
+                $null = Wait-SettingsReady
+                $null = Save-Capture "$Device-context-menu"
+            }
+        }
+    }
 }
 
 $lock = [IO.File]::Open((Join-Path $script:StateRoot 'runner.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
@@ -46,7 +88,6 @@ try {
     if (@(Get-GameProcess).Count) { throw 'Starfield is already running.' }
     $null = Start-RunArtifacts 'ContextHotkeys'
     Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ContextButtonTests.ps1') -Destination $script:Run.path
     $profileName = 'OSF Context ' + $script:Run.id
     $privateProfile = Join-Path $script:Config.MO2 ('profiles/' + $profileName)
     New-TemporaryMO2Directory profiles $privateProfile
@@ -99,26 +140,16 @@ try {
         }
         throw
     }
+    if ($Device -ne 'Keyboard') { Add-Evidence 'devices' 'XInput controller slots at scenario start' $state.acceptance.controllers }
+    Test-ContextModes
     if ($Device -ne 'Keyboard') {
-        Add-Evidence 'devices' 'XInput controller slots at scenario start' $state.acceptance.controllers
-        Test-ContextButtons
         $outcome='passed'
         $message="$Device conflicts and release across Settings open passed."
         return
     }
-    Invoke-SettingsProbe 'contextHotkeys' @{key=87; primary=$false; secondary=$false; openMenu=$false}
-    Test-ForwardMapping 'Inactive baseline'
-    Invoke-SettingsProbe 'contextHotkeys' @{key=87; primary=$true; secondary=$true; openMenu=$false}
-    Test-ForwardMapping 'Two enabled owners with one listener'
-    Invoke-SettingsProbe 'contextHotkeys' @{key=87; primary=$true; secondary=$false; openMenu=$true}
-    $press = Invoke-ForwardPress 950
-    Assert-Test ($press.callbacks -eq 1 -and $press.menuOpen -and
-        @($press.edges | Where-Object { $_.value -gt 0 -and -not $_.menuOpen -and $_.userEvent -ceq 'osfcontexttest/primary' }).Count -gt 0 -and
-        @($press.edges | Where-Object { $_.value -eq 0 -and $_.menuOpen -and $_.userEvent -ceq 'osfcontexttest/primary' }).Count -gt 0 -and
-        @($press.edges | Where-Object { $_.userEvent -cne 'osfcontexttest/primary' }).Count -eq 0) 'Single callback opened Settings during the hold and retained W through release' $press
-    $null = Wait-SettingsReady
-    $press = Invoke-ForwardPress 180
-    Assert-Test ($press.callbacks -eq 0 -and $press.menuOpen -and
+    # Keyboard only: Settings is open from the held W, and the next W gesture belongs to the menu.
+    $press = Read-Press 180
+    Assert-Test ($press.callbacks.Count -eq 0 -and $press.menuOpen -and
         @($press.edges | Where-Object { $_.handler -eq 'menu' -and $_.value -gt 0 }).Count -gt 0 -and
         @($press.edges | Where-Object { $_.handler -eq 'menu' -and $_.value -eq 0 }).Count -gt 0 -and
         @($press.edges | Where-Object { -not $_.menuOpen -or $_.userEvent -cne 'Up' }).Count -eq 0) 'The next W gesture reaches the open menu as Up' $press
@@ -140,11 +171,6 @@ try {
     $null = Wait-Observed 'Vanilla Data Menu closed' { Get-GameState } {
         param($s) -not $s.snapshotStale -and $s.pauseRequestCount -eq 0 -and $s.menus.Count -eq 0
     } 8
-    Invoke-SettingsProbe 'contextHotkeys' @{key=87; primary=$false; secondary=$true; listenToSecondary=$true; openMenu=$false}
-    $press = Invoke-ForwardPress 180
-    Assert-Test ($press.callbacks -eq 1 -and @($press.edges | Where-Object userEvent -cne 'osfcontexttest/secondary').Count -eq 0) 'Secondary listener fires alone' $press
-    Invoke-SettingsProbe 'contextHotkeys' @{key=87; primary=$true; secondary=$true; openMenu=$false}
-    Test-ForwardMapping 'Two enabled owners with two listeners'
     $outcome='passed'
     $message='Live conflict passthrough, native Data Menu activation, callback dispatch and release across Settings open passed.'
 } catch {

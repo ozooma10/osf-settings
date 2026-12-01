@@ -127,7 +127,7 @@ namespace OSFSettings
                 if (!IsValidModId(id) || id == "custom") throw std::runtime_error("Invalid saved theme ID");
                 m_preferred = id;
             }
-        } catch (const std::exception& e) { m_errors["preferences/appearance.json"] = e.what(); }
+        } catch (const std::exception& e) { m_errors[PreferencesFile] = e.what(); }
     }
 
     const MenuTheme* ThemeStore::Find(std::string_view id) const
@@ -144,7 +144,7 @@ namespace OSFSettings
         if (id == m_preferred && !HasPreferenceError()) return true;
         if (!Persistence::WriteAtomic(m_preferences, Json{{"theme", std::string(id)}}.dump(2) + "\n", error)) return false;
         m_preferred = id;
-        m_errors.erase("preferences/appearance.json");
+        m_errors.erase(PreferencesFile);
         return true;
     }
 }
