@@ -44,14 +44,24 @@ package
         public var revision:uint = 0;
         public var ready:Boolean = false;
         private var labelEntry:Object;
+        private var titles:Object = {};
 
         public function get bindings():Array { return entries; }
         public function title(entry:Object):String
         {
             if (!labelEntry) labelEntry = create("Shared.Components.SystemPanels.SettingsControlListEntry");
-            labelEntry.SetEntryText(entry);
-            CONFIG::preview { return bridge.previewBindingTitle(entry); }
-            return String(labelEntry.Text_mc.textField.text);
+            CONFIG::preview {
+                labelEntry.SetEntryText(entry);
+                return bridge.previewBindingTitle(entry);
+            }
+            // Vanilla labels depend only on the action and device, and the language is fixed for the session.
+            // Rendering one costs a native SetEntryText, and each Controls publication asks for every action.
+            var id:String = entry.uContextID + ":" + entry.sInputName + (entry.bGamepadEntry ? ":gp" : ":pc");
+            if (!titles.hasOwnProperty(id)) {
+                labelEntry.SetEntryText(entry);
+                titles[id] = String(labelEntry.Text_mc.textField.text);
+            }
+            return titles[id];
         }
 
         public function NativeHotkeysList(sharedList:Object, factory:Function, definition:Function, code:Object, notify:Function, editContext:Function)

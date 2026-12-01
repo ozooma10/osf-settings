@@ -37,6 +37,7 @@ int TestDiagnosticsService()
         "invalid reports preserve the existing issue and revision");
     check(service.Report(Issue("sample", "Updated")) && service.Snapshot().size() == 1 &&
         service.Snapshot()[0].title == "Updated" && service.Revision() == 2, "service reports update the same identity");
+    check(service.Report(Issue("sample", "Updated")) && service.Revision() == 2, "an identical re-report keeps the revision");
     check(service.Clear("sample", "status") && service.Revision() == 3 && !service.Clear("sample", "status") && service.Revision() == 3,
         "service clears remove issues and tolerate repetition");
     check(service.Report(input) && service.ClearMod("sample") == 1 && service.Revision() == 5 &&

@@ -34,6 +34,8 @@ namespace OSFSettings
         // Version gaps show as "installed -> required"; an empty installed version means not installed.
         std::string installedVersion;
         std::string requiredVersion;
+
+        bool operator==(const ModIssue&) const = default;
     };
 
     std::string IssueModName(const ModIssue& issue, std::span<const ModSettings> settings);

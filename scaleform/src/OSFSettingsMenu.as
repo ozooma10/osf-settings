@@ -905,9 +905,9 @@ package
         private function layoutFooter():void
         {
             // Native button widths can settle on a later frame.
-            var width:Number = CONFIG::largeText ? MenuStyle.RIGHT - MenuStyle.LEFT :
-                Math.max(320, MenuStyle.RIGHT - MovieClip(bar).width - MenuStyle.LEFT - 48);
             var barWidth:Number = MovieClip(bar).width;
+            var width:Number = CONFIG::largeText ? MenuStyle.RIGHT - MenuStyle.LEFT :
+                Math.max(320, MenuStyle.RIGHT - barWidth - MenuStyle.LEFT - 48);
             if (footerWidth == width && footerText == status.text && hintBarWidth == barWidth) return;
             hintBarWidth = barWidth;
             footerWidth = width; footerText = status.text;

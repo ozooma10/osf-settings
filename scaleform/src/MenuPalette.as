@@ -14,8 +14,9 @@ package
         {
             var result:MenuPalette = new MenuPalette();
             for (var role:String in colors) {
+                // This class is sealed: a role native knows but this movie lacks would throw and stop the menu opening.
                 if (role == "selectionAccent") result.selectionAccentOverride = colors[role];
-                else result[role] = colors[role];
+                else if (result.hasOwnProperty(role)) result[role] = colors[role];
             }
             return result;
         }

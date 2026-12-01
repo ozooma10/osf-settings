@@ -23,8 +23,10 @@ namespace OSFSettings::HotkeyInput
                 !contexts.HasInput()) return;
 
             auto* button = static_cast<RE::ButtonEvent*>(event);
+            // Resolve only consults gameplay for a fresh press; held and release events skip the menu checks.
             const auto* ui = RE::UI::GetSingleton();
-            const bool gameplay = ui && ui->pauseRequestCount == 0 && !NativeBindingEditor::IsActive() && !BlockingMenuOpen(*ui);
+            const bool gameplay = button->value > 0 && button->heldDownSecs == 0 && ui && ui->pauseRequestCount == 0 &&
+                !NativeBindingEditor::IsActive() && !BlockingMenuOpen(*ui);
             const auto name = contexts.Resolve(static_cast<std::uint32_t>(event->deviceType), event->deviceID,
                 button->idCode, button->value, button->heldDownSecs, gameplay);
             if (name.empty()) return;

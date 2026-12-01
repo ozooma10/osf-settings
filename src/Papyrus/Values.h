@@ -39,9 +39,7 @@ namespace OSFSettings::Papyrus
         template <class T>
         T Read(std::string_view function, std::string_view mod, std::string_view key, T fallback) const
         {
-            const auto result = Resolve(mod, key)
-                .and_then([&](const auto& resolved) { return m_service.GetValue(resolved.first, resolved.second); })
-                .and_then(&Convert<T>);
+            const auto result = Lookup(mod, key).and_then(&Convert<T>);
             if (result) return *result;
             Report(function, mod, key, result.error());
             return fallback;
@@ -66,6 +64,8 @@ namespace OSFSettings::Papyrus
         // Authored mod id and setting key for identifiers the VM pools without case sensitivity.
         using Resolved = std::expected<std::pair<std::string, std::string>, SettingsError>;
         Resolved Resolve(std::string_view mod, std::string_view key, SettingValue* value = nullptr) const;
+        // Resolves and reads under one service lock.
+        std::expected<SettingValue, SettingsError> Lookup(std::string_view mod, std::string_view key) const;
         SettingsService& m_service;
     };
 }

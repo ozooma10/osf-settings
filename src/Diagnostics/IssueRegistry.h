@@ -13,7 +13,8 @@ namespace OSFSettings
     class IssueRegistry
     {
     public:
-        bool Report(ModIssue issue);
+        // Returns whether the issue was accepted; changed is false when it repeats the stored report exactly.
+        bool Report(ModIssue issue, bool* changed = nullptr);
         bool Clear(std::string_view modId, std::string_view id);
 
         std::size_t ClearMod(std::string_view modId);

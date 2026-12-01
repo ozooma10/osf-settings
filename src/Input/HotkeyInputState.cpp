@@ -113,6 +113,8 @@ namespace OSFSettings
             if (!IsGamepadButton(key)) return false;
         } else return false;
         const std::array identity{ device, instance, key };
+        // Callback actions only fire on a fresh press, so held and release events skip the visibility lookup.
+        if (!action.menu && (!(value > 0) || heldSeconds != 0)) return false;
         const bool visible = action.IsVisible();
 
         std::unique_lock lock(m_mutex);
@@ -123,7 +125,6 @@ namespace OSFSettings
         }
         if (!m_blocks.empty()) return false;
         if (!action.menu) {
-            if (!(value > 0) || heldSeconds != 0) return false;
             const auto callbacks = m_callbacks.find(action.event);
             std::vector<Listener> listeners;
             if (callbacks != m_callbacks.end()) {

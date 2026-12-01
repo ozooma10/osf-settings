@@ -13,8 +13,10 @@ namespace OSFSettings
     bool DiagnosticsService::Report(ModIssue issue)
     {
         std::lock_guard lock(m_mutex);
-        const bool accepted = m_registry.Report(std::move(issue));
-        if (accepted) {
+        bool changed = false;
+        const bool accepted = m_registry.Report(std::move(issue), &changed);
+        // An identical re-report leaves the revision alone so an open menu does not reload.
+        if (changed) {
             m_revision++;
         }
         return accepted;
