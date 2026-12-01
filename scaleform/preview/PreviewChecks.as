@@ -544,6 +544,47 @@ package
                     require(Object(primary).PCKey_mc.PCKey_tf.text.indexOf("F10") >= 0,
                         "native binding cell redraws the saved key without reopening the page");
                     Object(menu).BGSCodeObj.previewAllowNativeCapture(false);
+                    Object(menu).BGSCodeObj.previewSceneBindings(true);
+                    searchField().text = "OSF Animation"; searchField().dispatchEvent(new Event(Event.CHANGE));
+                    step = 310; break;
+                case 310:
+                    require(list.entryCount == 3, "context actions use one row each");
+                    list.selectedIndex = indexOf("speedUp"); break;
+                case 311:
+                    var sceneRow:Object = list.selectedEntry.row;
+                    require(sceneRow.records.length == 2 && sceneRow.sourceLine == "OSF Animation · Scene playback" &&
+                        sceneRow.alternate == "=", "speed row pairs saved keys and names its context");
+                    var sceneHost:DisplayObjectContainer = list.FindClipForEntry(list.selectedIndex) as DisplayObjectContainer;
+                    var altCell:DisplayObject = findNamed(sceneHost,"AltBinding_mc");
+                    require(altCell.visible, "context alternate is visible");
+                    capture("contextual-bindings");
+                    altCell.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true)); break;
+                case 312:
+                    require(Object(menu).BGSCodeObj.pollKeyCapture().state == "waiting", "alternate click opens contextual capture");
+                    Object(menu).BGSCodeObj.previewKey(78,true); Object(menu).BGSCodeObj.previewKey(78,false); break;
+                case 313:
+                    require(list.selectedEntry.row.slots[1].value == 78 && list.selectedEntry.row.slots[0].value == 107,
+                        "captured alternate changes independently and keeps the selected action");
+                    key(Keyboard.X); break;
+                case 314:
+                    require(list.selectedEntry.row.slots[1].value == 255 && list.selectedEntry.row.value == 107, "clear targets the selected slot");
+                    key(Keyboard.B); break;
+                case 315:
+                    require(list.selectedEntry.row.slots[1].value == 187, "reset restores the alternate default");
+                    Object(menu).BGSCodeObj.previewGamepad(true); break;
+                case 316:
+                    var padHost:DisplayObjectContainer = list.FindClipForEntry(list.selectedIndex) as DisplayObjectContainer;
+                    require(list.selectedEntry.row.slots[1].value == 128 && findNamed(padHost,"AltBinding_mc").visible,
+                        "controller contextual alternate remains available on a single-slot native page");
+                    userEvent("Right"); userEvent("Accept"); break;
+                case 317:
+                    require(Object(menu).BGSCodeObj.pollKeyCapture().state == "waiting" &&
+                        Object(menu).BGSCodeObj.pollKeyCapture().setting == "speedUp.alternate.gamepad",
+                        "controller navigation can select and edit a contextual alternate");
+                    Object(menu).BGSCodeObj.previewKey(27,true); Object(menu).BGSCodeObj.previewKey(27,false); break;
+                case 318:
+                    Object(menu).BGSCodeObj.previewSceneBindings(false);
+                    Object(menu).BGSCodeObj.previewGamepad(false);
                     findNamed(menu,"issues").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 53; break;
                 case 53:
                     var issueCount:int = Object(menu).BGSCodeObj.getIssues().length;
@@ -1036,6 +1077,9 @@ package
         }
         private function readyForStep():Boolean
         {
+            if (step == 310) return list.entryCount == 3;
+            if (step == 313) return list.selectedEntry && list.selectedEntry.row.slots && list.selectedEntry.row.slots[1].value == 78;
+            if (step == 316) return Object(findNamed(menu,"keybindingsPage")).gamepad;
             if (step == -10 || step == -5 || step == -1) return Object(menu).startupPhase == "ready" && list != null;
             if (step == -2) return list.selectedEntry && !list.selectedEntry.row.editable;
             // Enter Home, open its first mod and type only after the new page owns keyboard focus.

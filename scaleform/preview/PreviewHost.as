@@ -196,7 +196,7 @@ package
             menu = event.target.content;
             menu.BGSCodeObj = {getRows:getRows, getIssues:getIssues, openIssueModPage:openIssueModPage,
                 copyIssue:function(mod:String, id:String):Boolean { return true; }, setBool:setBool, setInt:setInt, setFloat:setFloat, setEnum:setEnum, setString:setString, close:closeMenu,
-                revision:function():String { return optionalHost ? "0:0:0" : "optional-host-removed"; }, invokeAction:invokeAction, reset:resetSetting,
+                revision:function():String { return String(optionalHost) + ":" + String(rows.length); }, invokeAction:invokeAction, reset:resetSetting,
                 launch:function(mod:String, id:String):Boolean {
                     trace("[preview] launch " + mod + "/" + id);
                     return false; // The preview cannot open engine/provider menus.
@@ -208,6 +208,7 @@ package
                 previewBindingTitle:function(entry:Object):String { return nativeBindings.labels[entry.sInputName] || entry.sInputName; },
                 previewBindingCell:fitNativeBindingCell,
                 previewGamepad:publishGamepad,
+                previewSceneBindings:sceneBindings,
                 previewOptionalHost:function(available:Boolean):void { optionalHost = available; },
                 previewRebind:function(action:String, key:uint, label:String):void {
                     nativeBindings.rebind(action, key, label); publishGamepad(false);
@@ -283,6 +284,24 @@ package
             return result.concat(visibleBindings(nativeBindings.definitions), launcherRows());
         }
 
+        private function sceneBindings(enabled:Boolean):void
+        {
+            rows = rows.filter(function(row:Object, index:int, source:Array):Boolean { return !row.contextualAction; });
+            if (!enabled) return;
+            for each (var item:Array in [["advance","Advance","Scene playback",32,"Space",255,""],
+                                         ["speedUp","Speed up","Scene playback",107,"Numpad +",187,"="],
+                                         ["align","Select participant","Scene alignment",101,"Numpad 5",255,""]]) {
+                for each (var pad:Boolean in [false, true]) for each (var alt:Boolean in [false, true]) {
+                    var code:uint = pad ? (alt ? 128 : 255) : item[alt ? 5 : 3];
+                    rows.push({type:"key", mod:"design-preview", modTitle:"OSF Animation", title:item[1], group:"Controls",
+                        groupTitle:"Controls", key:item[0] + (alt ? ".alternate" : "") + (pad ? ".gamepad" : ""),
+                        contextualAction:item[0], contextLabel:item[2], contextEnabled:false,
+                        hint:item[0] == "speedUp" ? "Available while the scene allows playback speed changes." : "",
+                        value:code, defaultValue:code, valueName:item[alt ? 6 : 4], defaultName:item[alt ? 6 : 4],
+                        editable:true, allowUnbound:true, alternateSlot:alt, gamepad:pad});
+                }
+            }
+        }
         private function visibleBindings(source:Array):Array
         {
             if (optionalHost) return source;
@@ -447,7 +466,7 @@ package
         private function beginKeyCapture(mod:String, key:String):Object
         {
             captureMod = mod; captureKey = key;
-            captureState = {state:"waiting", keyCode:255, name:"", released:false};
+            captureState = {state:"waiting", setting:key, keyCode:255, name:"", released:false};
             return {ok:true};
         }
         private function commitKeyCapture():Object

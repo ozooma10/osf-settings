@@ -89,27 +89,58 @@ package
                 binding.aPCKeyName = [binding.aPCKeyName.length ? binding.aPCKeyName[0] + " / " + text : text];
                 row.value = bindingText(row.binding.MainBinding); row.alternate = bindingText(row.binding.AltBinding);
             }
-            var active:Object = {};
+            var slots:Object = {}, labels:Object = {}, active:Object = {};
             for each (definition in definitions) {
-                if (!definition.contextualAction || Boolean(definition.gamepad) != gamepad) continue;
+                if (!definition.contextualAction) continue;
+                id = "context/" + definition.mod + "/" + definition.contextualAction;
+                if (!definition.gamepad && !definition.alternateSlot) labels[id] = definition;
+                if (Boolean(definition.gamepad) != gamepad) continue;
+                if (!slots[id]) slots[id] = [];
+                slots[id][definition.alternateSlot ? 1 : 0] = definition;
+            }
+            for each (definition in definitions) {
+                if (!definition.contextualAction || definition.alternateSlot || Boolean(definition.gamepad) != gamepad) continue;
                 row = {};
                 for (property in definition) row[property] = definition[property];
                 row.identity = "context/" + row.mod + "/" + row.contextualAction;
+                var label:Object = labels[row.identity] || definition;
+                row.title = label.title;
+                row.hint = label.hint;
+                row.contextLabel = label.contextLabel || tr("bindings.contextual");
                 row.source = row.modTitle;
+                row.sourceLine = row.source + " · " + row.contextLabel;
                 row.keybindings = true;
                 row.available = true;
-                var mouseButton:int = !gamepad && row.allowMouse ? [1, 2, 4, 5, 6].indexOf(uint(row.value)) : -1;
-                row.records = bound(row.value) ? [{device:gamepad ? 2 : (mouseButton >= 0 ? 1 : 0),
-                    key:mouseButton >= 0 ? mouseButton : uint(row.value), modifier:0, slot:0}] : [];
-                row.alternate = "";
-                if (row.contextEnabled && row.records.length) {
-                    var peers:Array = active[row.value] || [];
-                    peers.push(row); active[row.value] = peers;
+                row.slots = slots[row.identity];
+                row.records = [];
+                row.action = row.identity;
+                row.binding = {sInputName:row.action, uContextID:0, sContextName:"", bReadOnly:!row.editable,
+                    bIsDivider:false, bRequired:false, bGamepadEntry:gamepad,
+                    MainBinding:{aPCKeyName:[],aButtonName:[]}, AltBinding:{aPCKeyName:[],aButtonName:[]}};
+                for (var slot:int = 0; slot < row.slots.length; ++slot) {
+                    var assignment:Object = row.slots[slot];
+                    if (!assignment || !bound(assignment.value)) continue;
+                    var mouseButton:int = !gamepad && assignment.allowMouse ? [1, 2, 4, 5, 6].indexOf(uint(assignment.value)) : -1;
+                    row.records.push({device:gamepad ? 2 : (mouseButton >= 0 ? 1 : 0),
+                        key:mouseButton >= 0 ? mouseButton : uint(assignment.value), modifier:0, slot:slot});
+                    var cell:Object = slot == 0 ? row.binding.MainBinding : row.binding.AltBinding;
+                    var glyph:String = gamepad ? ControllerButtons.glyphToken(uint(assignment.value)) : "";
+                    if (glyph) cell.aButtonName = [glyph];
+                    else cell.aPCKeyName = [NumericSetting.text(assignment, assignment.value)];
+                    if (row.contextEnabled) {
+                        var peers:Array = active[assignment.value] || [];
+                        if (peers.indexOf(row) < 0) peers.push(row);
+                        active[assignment.value] = peers;
+                    }
                 }
+                row.alternate = bindingText(row.binding.AltBinding);
                 result.push(row);
             }
             for each (peers in active) if (peers.length > 1)
-                for each (row in peers) row.source += " · " + tr("bindings.contextConflict");
+                for each (row in peers) if (!row.contextConflict) {
+                    row.contextConflict = true;
+                    row.sourceLine += " · " + tr("bindings.contextConflict");
+                }
             // The key that opens this menu leads the list; the rest keeps Controls order.
             for (var index:int = 0; index < result.length; ++index) {
                 if (result[index].mod == SELF_MOD && result[index].key == OPEN_MENU) {
@@ -127,7 +158,7 @@ package
                 if (!hit) for each (var record:Object in row.records) if (includes(record, key, Boolean(row.gamepad))) { hit = true; break; }
                 if (!hit) continue;
                 if (!terms.length) { result.push(row); continue; }
-                var text:String = (row.title + " " + row.source + " " + row.value + " " + row.alternate).toLowerCase();
+                var text:String = (row.title + " " + (row.sourceLine || row.source) + " " + row.value + " " + row.alternate).toLowerCase();
                 for each (record in row.records) text += " " + KeyboardMap.keyName(record.key, record.device).toLowerCase() +
                     (modified(record.modifier) ? " " + KeyboardMap.keyName(record.modifier, record.device == 2 ? 2 : 0).toLowerCase() : "");
                 for each (var term:String in terms) if (term && text.indexOf(term) < 0) { hit = false; break; }

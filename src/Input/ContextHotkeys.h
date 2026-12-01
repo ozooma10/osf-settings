@@ -17,7 +17,10 @@ namespace OSFSettings
         void ResetHeld();
         void ResetWorld();
     private:
-        struct Active { NativeHotkeys::Action action; std::string keyboard, gamepad; };
+        struct Active {
+            NativeHotkeys::Action action;
+            std::array<std::string, 2> keyboard, gamepad;
+        };
         mutable std::mutex m_mutex;
         std::atomic_uint64_t m_revision{};
         std::atomic_bool m_routing{};

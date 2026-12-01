@@ -39,6 +39,7 @@ package
         private var changed:Function;
         private var leaveSearch:Function;
         private var definitions:Array = [];
+        private var publishedRecords:Array;
         private var sources:Array = defaultSources();
         private var generation:uint;
         private var revision:uint;
@@ -122,6 +123,7 @@ package
         }
         public function updateDefinitions(metadata:Array):void
         {
+            var previousDefinitions:Array = definitions;
             var current:Array = metadata.filter(function(row:Object, index:int, source:Array):Boolean {
                 return row.contextualAction || row.type == "hotkey" && row.registered;
             });
@@ -130,15 +132,31 @@ package
                 var next:Object = current[i], previous:Object = definitions[i];
                 different = next.action != previous.action || next.mod != previous.mod || next.key != previous.key ||
                     next.title != previous.title || next.modTitle != previous.modTitle ||
-                    next.contextualAction && (next.value != previous.value || next.contextEnabled != previous.contextEnabled);
+                    next.contextualAction && (next.value != previous.value || next.contextEnabled != previous.contextEnabled ||
+                        next.contextLabel != previous.contextLabel || next.hint != previous.hint || next.contextualAction != previous.contextualAction ||
+                        next.alternateSlot != previous.alternateSlot);
             }
             definitions = current;
             if (!different) return;
+            if (visible && state == "ready" && publishedRecords && sameNativeDefinitions(current, previousDefinitions)) {
+                publish(publishedRecords);
+                return;
+            }
             // A removed extension may still be in the last Controls publication.
             // Clear its joined rows and wait for both fresh Controls and numeric maps.
             rows = [];
             editor.refreshDefinitions();
             if (visible) request();
+        }
+        private static function sameNativeDefinitions(next:Array, previous:Array):Boolean
+        {
+            var nativeOnly:Function = function(row:Object, index:int, rows:Array):Boolean { return !row.contextualAction; };
+            var a:Array = next.filter(nativeOnly), b:Array = previous.filter(nativeOnly);
+            if (a.length != b.length) return false;
+            for (var i:int = 0; i < a.length; ++i)
+                if (a[i].action != b[i].action || a[i].mod != b[i].mod || a[i].key != b[i].key ||
+                    a[i].title != b[i].title || a[i].modTitle != b[i].modTitle) return false;
+            return true;
         }
         public function open(bindingSource:String = null):void
         {
@@ -171,18 +189,26 @@ package
             var snapshot:Object = bridge.pollBindings();
             if (snapshot && snapshot.generation == generation && snapshot.state != "loading") {
                 if (snapshot.state == "ready" && editor.ready) {
-                    rows = KeybindingsData.join(editor.bindings,definitions,snapshot.records,editor.title,editor.gamepad);
                     if (gamepad != editor.gamepad) selectedKey = -1;
                     gamepad = editor.gamepad;
                     keyboard.visible = !gamepad;
                     content.y = gamepad ? KEYBOARD_TOP - COLUMNS_TOP : 0;
-                    headings[0].width = editor.secondary ? MenuStyle.BINDING_WIDTH : MenuStyle.CONTROL_WIDTH;
-                    headings[1].visible = editor.secondary;
-                    state = "ready"; updateSources(); changed(); return;
+                    state = "ready"; publish(snapshot.records); changed(); return;
                 }
                 if (snapshot.state == "unavailable") { rows = []; state = "unavailable"; changed(); return; }
             }
             if (getTimer() - requestedAt > 5000) { rows = []; state = "unavailable"; changed(); }
+        }
+        private function publish(records:Array):void
+        {
+            publishedRecords = records;
+            rows = KeybindingsData.join(editor.bindings,definitions,records,editor.title,editor.gamepad);
+            editor.pairedColumns = editor.secondary || rows.some(function(row:Object, index:int, source:Array):Boolean {
+                return row.slots && row.slots.length > 1;
+            });
+            headings[0].width = editor.pairedColumns ? MenuStyle.BINDING_WIDTH : MenuStyle.CONTROL_WIDTH;
+            headings[1].visible = editor.pairedColumns;
+            updateSources();
         }
         private function updateSources():void
         {
@@ -230,7 +256,10 @@ package
         private function showNotice():void
         {
             if (selection && selection.contextualAction) {
-                MenuStyle.setText(notice, selection.hint || "");
+                var details:Array = [selection.contextLabel, tr(selection.contextEnabled ? "bindings.contextActive" : "bindings.contextInactive", {mod:selection.modTitle})];
+                if (selection.contextConflict) details.push(tr("bindings.contextConflict"));
+                if (selection.hint) details.push(selection.hint);
+                MenuStyle.setText(notice, details.join("\n"));
                 return;
             }
             if (selection && selection.reserved) {

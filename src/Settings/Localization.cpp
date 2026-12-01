@@ -109,7 +109,12 @@ namespace OSFSettings::Localization
                     const auto found = settings.find(id);
                     if (found == settings.end()) return false;
                     auto* setting = found->second;
-                    Fields(entry, { "label", "hint", "optionLabels" }, field);
+                    Fields(entry, { "label", "hint", "optionLabels", "context" }, field);
+                    if (entry.contains("context")) {
+                        auto* key = std::get_if<KeyDefinition>(&setting->definition);
+                        if (key && !key->contextualAction.empty()) Text(entry, "context", key->contextLabel, field);
+                        else Error(field + "context");
+                    }
                     Text(entry, "label", setting->label, field);
                     Text(entry, "hint", setting->hint, field, true, true);
                     if (auto options = entry.find("optionLabels"); options != entry.end()) {
@@ -179,6 +184,8 @@ namespace OSFSettings::Localization
                             const auto* entry = object(settings, setting->key);
                             if (!entry) continue;
                             Text(*entry, "label", setting->label, "");
+                            if (auto* key = std::get_if<KeyDefinition>(&setting->definition); key && !key->contextualAction.empty())
+                                Text(*entry, "context", key->contextLabel, "");
                             Text(*entry, "hint", setting->hint, "", true, true);
                             const auto* labels = object(entry, "optionLabels");
                             auto* definition = std::get_if<EnumDefinition>(&setting->definition);

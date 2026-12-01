@@ -21,15 +21,25 @@ int main()
     };
     try {
         std::filesystem::create_directories(root / "schemas");
+        std::filesystem::create_directories(root / "values");
+        std::ofstream(root / "values" / "example.json") << R"({"formatVersion":1,"values":{"oldCamera":6,"oldCamera.gamepad":512}})";
         std::ofstream(root / "schemas" / "example.json") << R"({
-            "schemaVersion":1, "contextualHotkeys":{"advance":"play","inspect":"look","freecam":{"key":"camera","gamepadDefault":128}},
+            "schemaVersion":1, "contextualHotkeys":{"advance":"play","inspect":"look",
+                "oldCameraAlt":{"key":"oldCamera","alternateOf":"freecam","gamepadDefault":4096},
+                "freecam":{"key":"camera","context":"Scene camera","gamepadDefault":128}},
             "groups":{"main":[{"type":"key","key":"play","default":32,"allowUnbound":true},
                               {"type":"key","key":"look","default":32},
-                              {"type":"key","key":"camera","default":4,"allowMouse":true,"allowUnbound":true}]}
+                              {"type":"bool","key":"look.alternate","default":true},
+                              {"type":"key","key":"camera","default":4,"allowMouse":true,"allowUnbound":true},
+                              {"type":"key","key":"oldCamera","default":187,"allowMouse":true}]}
         })";
         auto& settings = SettingsService::Get();
         settings.Load(root / "schemas", root / "values");
         expect(settings.LoadErrors().empty() && settings.Start(), "schema loads");
+        expect(settings.Inspect("example", [](const ModSettings* mod) {
+            return mod && std::get<bool>(*mod->GetValue("look.alternate")) &&
+                std::get<KeyBinding>(*mod->GetValue("look.alternate.2")).keyCode == KeyBinding::Unbound;
+        }), "an existing setting keeps its name when a generated slot would collide");
         auto& context = ContextHotkeys::Get();
         auto& input = HotkeyInputState::Get();
         using Target = HotkeyInputState::Target;
@@ -108,6 +118,26 @@ int main()
         expect(settings.Reset("example", "camera") == SettingsError::None &&
             settings.Reset("example", "camera.gamepad") == SettingsError::None &&
             middle(1) && r3() && cameraCount == 5, "reset restores both schema defaults");
+        expect(context.SetEnabled("example", "oldCameraAlt", true) == SettingsError::UnknownHotkey,
+            "an authored alternate is storage for one callback");
+        expect(event(1, 0, 4, 1, 0, true) && event(1, 0, 4, 0, 1, true) &&
+            event(2, 0, 512, 1, 0, true) && event(2, 0, 512, 0, 1, true) && cameraCount == 7,
+            "legacy mouse and controller alternates use the primary callback");
+        expect(settings.SetValue("example", "play.alternate", KeyBinding{75}) == SettingsError::None &&
+            event(0, 0, 75, 1, 0, true) && event(0, 0, 75, 0, 1, true),
+            "assigning the same key to both slots has a single owner");
+        expect(settings.SetValue("example", "play.alternate", KeyBinding{32}) == SettingsError::None &&
+            settings.SetValue("example", "play.alternate.gamepad", KeyBinding{512}) == SettingsError::None &&
+            !event(2, 0, 512, 1, 0, true), "conflicting enabled alternates pass through");
+        enable("inspect", true);
+        expect(!button(1), "an alternate conflicts with another active primary");
+        enable("inspect", false);
+        expect(button(1), "alternate resumes when the second owner leaves");
+        expect(settings.Reset("example", "play.alternate") == SettingsError::None &&
+            button(0, 1) && !button(1), "resetting an alternate keeps its claimed release and unbinds later presses");
+        expect(settings.Reset("example", "oldCamera") == SettingsError::None &&
+            event(0, 0, 187, 1, 0, true) && !event(1, 0, 4, 1, 0, true),
+            "saved alternate overrides its authored default until the player resets it");
         context.ResetWorld();
         expect(!middle(1) && !r3(), "world reset revokes camera on both devices");
         expect(event(2, 3, 0x8000, 0, 1, true) && !event(2, 3, 0x8000, 1, 0, true), "world reset revokes permission");
@@ -115,7 +145,8 @@ int main()
         reloaded.Load(root / "schemas", root / "values");
         expect(reloaded.Inspect("example", [](const ModSettings* mod) {
             return mod && std::get<KeyBinding>(*mod->GetValue("play")).keyCode == 75 &&
-                std::get<KeyBinding>(*mod->GetValue("play.gamepad")).keyCode == 0x8000;
+                std::get<KeyBinding>(*mod->GetValue("play.gamepad")).keyCode == 0x8000 &&
+                std::get<KeyBinding>(*mod->GetValue("play.alternate.gamepad")).keyCode == 512;
         }), "both device bindings survive a fresh load");
         return 0;
     } catch (const std::exception& error) {

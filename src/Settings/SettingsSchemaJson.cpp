@@ -348,11 +348,24 @@ namespace OSFSettings::SettingsJson
             }
             if (const auto contextual = document.find("contextualHotkeys"); contextual != document.end()) {
                 Require(contextual->is_object(), "contextualHotkeys must map action IDs to key settings");
+                std::map<std::string, std::string> alternates;
+                std::set<std::string> ids;
+                for (const auto& hotkey : mod.hotkeys) ids.insert(FoldAscii(hotkey.id));
+                for (const auto& [id, source] : contextual->items()) {
+                    Require(ids.insert(FoldAscii(id)).second, "duplicate hotkey id: " + id);
+                    if (!source.contains("alternateOf")) continue;
+                    const auto owner = RequiredText(source, "alternateOf");
+                    Require(contextual->contains(owner) && !contextual->at(owner).contains("alternateOf"),
+                        "alternateOf must name a primary contextual action: " + id);
+                    Require(alternates.emplace(owner, RequiredText(source, "key")).second, "multiple alternate slots: " + owner);
+                }
                 for (const auto& [id, source] : contextual->items()) {
                     Require(IsValidIdentifier(id) && (source.is_string() || source.is_object()), "invalid contextual hotkey declaration: " + id);
-                    Require(std::ranges::none_of(mod.hotkeys, [&](const auto& h) { return FoldAscii(h.id) == FoldAscii(id); }),
-                        "duplicate hotkey id: " + id);
                     const auto key = source.is_string() ? source.get<std::string>() : RequiredText(source, "key");
+                    const auto action = OptionalText(source, "alternateOf", id);
+                    const bool alternate = action != id;
+                    const auto contextLabel = OptionalText(contextual->at(action), "context");
+                    Require(IsValidString(contextLabel, 256), "context must be single-line UTF-8 within 256 bytes: " + action);
                     const auto padDefault = ReadInteger(source, "gamepadDefault").value_or(KeyBinding::Unbound);
                     Require(padDefault == KeyBinding::Unbound ||
                         (padDefault > 0 && padDefault <= 0x8000 && IsGamepadButton(static_cast<std::uint32_t>(padDefault))),
@@ -362,7 +375,9 @@ namespace OSFSettings::SettingsJson
                     Require(binding && binding->contextualAction.empty() && !binding->gamepad,
                         "contextual hotkey requires an unused keyboard setting: " + key);
                     Require(settingKeys.insert(FoldAscii(key + ".gamepad")).second, "duplicate controller setting: " + key);
-                    binding->contextualAction = id;
+                    binding->contextualAction = action;
+                    binding->alternate = alternate;
+                    binding->contextLabel = contextLabel;
                     SettingDefinition pad = *setting;
                     pad.key += ".gamepad";
                     auto& padBinding = std::get<KeyDefinition>(pad.definition);
@@ -375,8 +390,37 @@ namespace OSFSettings::SettingsJson
                             return std::get_if<SettingDefinition>(&control) == setting;
                         });
                         if (row == group.controls.end()) continue;
-                        mod.hotkeys.push_back({ id, setting->label, {}, {}, group.id, key });
-                        group.controls.insert(row + 1, std::move(pad));
+                        if (alternate) {
+                            group.controls.insert(row + 1, std::move(pad));
+                            break;
+                        }
+                        const auto authored = alternates.find(id);
+                        auto alternateKey = authored == alternates.end() ? key + ".alternate" : authored->second;
+                        if (authored == alternates.end()) {
+                            // Older schemas could already use this suffix for an unrelated setting.
+                            for (unsigned suffix = 2; settingKeys.contains(FoldAscii(alternateKey)) ||
+                                settingKeys.contains(FoldAscii(alternateKey + ".gamepad")); ++suffix)
+                                alternateKey = key + ".alternate." + std::to_string(suffix);
+                        }
+                        mod.hotkeys.push_back({ id, setting->label, {}, {}, group.id, key, alternateKey });
+                        if (authored != alternates.end()) {
+                            group.controls.insert(row + 1, std::move(pad));
+                            break;
+                        }
+                        settingKeys.insert(FoldAscii(alternateKey));
+                        settingKeys.insert(FoldAscii(alternateKey + ".gamepad"));
+                        SettingDefinition second = *setting;
+                        second.key = alternateKey;
+                        auto& secondBinding = std::get<KeyDefinition>(second.definition);
+                        secondBinding.alternate = true;
+                        secondBinding.allowUnbound = true;
+                        secondBinding.defaultValue = KeyBinding{KeyBinding::Unbound};
+                        SettingDefinition secondPad = pad;
+                        secondPad.key = alternateKey + ".gamepad";
+                        auto& secondPadBinding = std::get<KeyDefinition>(secondPad.definition);
+                        secondPadBinding.alternate = true;
+                        secondPadBinding.defaultValue = KeyBinding{KeyBinding::Unbound};
+                        group.controls.insert(row + 1, {std::move(pad), std::move(second), std::move(secondPad)});
                         break;
                     }
                 }

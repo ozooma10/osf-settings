@@ -8,6 +8,7 @@ package
     import flash.geom.Rectangle;
     import flash.text.TextField;
     import flash.text.TextFieldAutoSize;
+    import flash.ui.Keyboard;
     import flash.utils.Dictionary;
 
     // Adapts vanilla binding rows to the same scrolling list as ordinary settings.
@@ -25,6 +26,7 @@ package
         private var global:Object;
         private var bridge:Object;
         private var changed:Function;
+        private var captureContext:Function;
         private var entries:Array = [];
         // The first MainGameplay entry for each action name, rebuilt with entries.
         private var actions:Object = {};
@@ -37,6 +39,7 @@ package
         private var showAlternate:Boolean = false;
         private var pending:Object;
         public var gamepad:Boolean = false;
+        public var pairedColumns:Boolean = false;
         public function get secondary():Boolean { return showAlternate; }
         public var revision:uint = 0;
         public var ready:Boolean = false;
@@ -51,9 +54,10 @@ package
             return String(labelEntry.Text_mc.textField.text);
         }
 
-        public function NativeHotkeysList(sharedList:Object, factory:Function, definition:Function, code:Object, notify:Function)
+        public function NativeHotkeysList(sharedList:Object, factory:Function, definition:Function, code:Object, notify:Function, editContext:Function)
         {
             list = sharedList; create = factory; bridge = code; changed = notify;
+            captureContext = editContext;
             dataManager = definition("Shared.AS3.Data.BSUIDataManager");
             global = definition("Shared.GlobalFunc");
             popup = create("RemapConfirmation");
@@ -117,7 +121,7 @@ package
         public function decorate(host:MovieClip, row:Object, selected:Boolean, height:Number):DisplayObject
         {
             var view:Object = views[host];
-            if (row.type != "hotkey") {
+            if (row.type != "hotkey" && !row.slots) {
                 if (view && view.row) { view.clip.ClearActiveBinding(); view.row = null; }
                 return null;
             }
@@ -135,18 +139,19 @@ package
                 clip.SetEntryText(row.binding); view.row = row; view.binding = row.binding;
             }
             clip.itemIndex = Object(host).itemIndex;
+            var alternate:Boolean = row.slots ? row.slots.length > 1 : showAlternate;
+            var paired:Boolean = alternate || row.keybindings && pairedColumns;
             if (!busy) {
                 if (selected) {
                     if (!clip.selected) clip.onRollover();
-                    if (clip.activePriority == 2 || !showAlternate && clip.activePriority != 0) clip.SetActiveBinding(0);
+                    if (clip.activePriority == 2 || !alternate && clip.activePriority != 0) clip.SetActiveBinding(0);
                 } else if (clip.selected || clip.activePriority != 2) clip.onRollout();
             }
-            var alternate:Boolean = showAlternate;
             // Native rollover/listening frames can change bounds; idle cells cannot.
-            if (!bindingChanged && view.height == height && view.alternate == alternate &&
+            if (!bindingChanged && view.height == height && view.alternate == alternate && view.paired == paired &&
                 view.frame == clip.currentFrame && view.mainFrame == clip.MainBinding_mc.currentFrame && view.altFrame == clip.AltBinding_mc.currentFrame)
                 return clip as DisplayObject;
-            view.height = height; view.alternate = alternate;
+            view.height = height; view.alternate = alternate; view.paired = paired;
             view.frame = clip.currentFrame; view.mainFrame = clip.MainBinding_mc.currentFrame; view.altFrame = clip.AltBinding_mc.currentFrame;
             // The outer SettingsRow supplies the label, background and row hit area.
             for (var i:int = 0; i < clip.numChildren; ++i) {
@@ -154,7 +159,7 @@ package
                 child.visible = child == clip.MainBinding_mc || alternate && child == clip.AltBinding_mc;
             }
             var left:Number = MenuStyle.CONTROL_X;
-            var width:Number = alternate ? MenuStyle.BINDING_WIDTH : MenuStyle.CONTROL_WIDTH;
+            var width:Number = paired ? MenuStyle.BINDING_WIDTH : MenuStyle.CONTROL_WIDTH;
             for each (var cell:Object in alternate ? [clip.MainBinding_mc, clip.AltBinding_mc] : [clip.MainBinding_mc]) {
                 CONFIG::preview { bridge.previewBindingCell(cell); }
                 cell.scaleX = cell.scaleY = 1;
@@ -173,6 +178,11 @@ package
             return view && list.selectedEntry && view.row == list.selectedEntry.row ? view.clip : null;
         }
         public function get selectedSlot():int { return currentClip ? currentClip.activePriority : 2; }
+        public function get selectedCell():MovieClip
+        {
+            if (!currentClip) return null;
+            return (selectedSlot == 1 ? currentClip.AltBinding_mc : currentClip.MainBinding_mc) as MovieClip;
+        }
         CONFIG::testHarness {
             public function slotRect(slot:int):Rectangle
             {
@@ -184,8 +194,11 @@ package
         public function navigate(event:KeyboardEvent):void
         {
             var clip:Object = currentClip;
-            if (!clip || busy || saving || !showAlternate) return;
-            if (clip.activePriority == 2) clip.SetActiveBinding(0);
+            if (!clip || busy || saving) return;
+            var row:Object = list.selectedEntry.row;
+            if (!(row.slots ? row.slots.length > 1 : showAlternate)) return;
+            if (row.slots) clip.SetActiveBinding(event.keyCode == Keyboard.RIGHT ? 1 : 0);
+            else if (clip.activePriority == 2) clip.SetActiveBinding(0);
             else clip.onKeyDownHandler(event);
         }
 
@@ -223,12 +236,18 @@ package
             var target:DisplayObject = event.target as DisplayObject;
             while (target && target != list) {
                 if (target.name == "MainBinding_mc" || target.name == "AltBinding_mc") {
-                    if (target.name == "AltBinding_mc" && !showAlternate) { event.stopImmediatePropagation(); return; }
                     var clip:Object = event.currentTarget;
                     // Select the clicked slot even if no rollover preceded the click.
                     list.selectedIndex = clip.itemIndex;
+                    var row:Object = list.selectedEntry.row;
+                    if (target.name == "AltBinding_mc" && !(row.slots ? row.slots.length > 1 : showAlternate)) { event.stopImmediatePropagation(); return; }
                     if (busy || saving) { event.stopImmediatePropagation(); return; }
                     clip.SetActiveBinding(target.name == "AltBinding_mc" ? 1 : 0);
+                    if (row.slots) {
+                        event.stopImmediatePropagation();
+                        captureContext();
+                        return;
+                    }
                     if (!begin()) event.stopImmediatePropagation();
                     return;
                 }

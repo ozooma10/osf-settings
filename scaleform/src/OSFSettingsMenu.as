@@ -221,7 +221,7 @@ package
             captureBinding = create("Binding") as MovieClip;
             captureBinding.mouseEnabled = false; captureBinding.mouseChildren = false;
             captureBinding.visible = false;
-            nativeHotkeys = new NativeHotkeysList(options, create, definition, BGSCodeObj, nativeBindingsChanged);
+            nativeHotkeys = new NativeHotkeysList(options, create, definition, BGSCodeObj, nativeBindingsChanged, accept);
             if (!CONFIG::preview) {
                 gameplayOptions = new NativeGameplayOptions(definition, BGSCodeObj, gameplayChanged);
             }
@@ -860,8 +860,9 @@ package
             footerDirty = false;
             var busy:Boolean = bindingBusy(), editing:Boolean = editingString(), reporting:Boolean = issuesPage();
             var resetVisible:Boolean = Boolean(!captureRow && !busy && !searching() && canResetSetting(row));
+            var slot:Object = selectedAssignment(row);
             var clearVisible:Boolean = Boolean(!captureRow && !busy && (modID || bindingsPage()) && row &&
-                (row.type == "key" && row.allowUnbound && Number(row.value) != 255 || row.type == "hotkey" && nativeHotkeys.canClear));
+                (row.type == "key" && slot.allowUnbound && Number(slot.value) != 255 || row.type == "hotkey" && nativeHotkeys.canClear));
             var acceptText:String = acceptLabel(row);
             var backText:String = editing || captureRow || nativeHotkeys.busy ? tr("buttons.cancel") : editingPanel ? tr("buttons.done") : expandedLauncher() && !launcher.locked ? tr("home.showLess") : tr("buttons.back");
             var acceptVisible:Boolean = !busy && (captureRow ? captureReady : Boolean(row && (!modID || row.editable && (ACCEPT_TYPES[row.type] || inlineSetting(row)))));
@@ -986,7 +987,8 @@ package
             activationFrame = frame;
             // Equal values can still have a saved override that reset must remove.
             if (row.appearance) { selectTheme("default"); return; }
-            var result:Object = BGSCodeObj.reset(row.mod, row.key);
+            var assignment:Object = selectedAssignment(row);
+            var result:Object = BGSCodeObj.reset(assignment.mod, assignment.key);
             if (result && result.ok) setStatus(tr("menu.autoSave"));
             else setStatus(result ? result.error : tr("errors.save"), true);
             requestedRefresh = true;
@@ -1032,8 +1034,11 @@ package
             else if (row.type == "key") result = BGSCodeObj.setKey(row.mod, row.key, Number(value));
             else result = BGSCodeObj.setBool(row.mod, row.key, Boolean(value));
             if (result && result.ok) {
-                if (row.type == "key") row.valueName = NumericSetting.text(row, value);
-                row.value = value; updateSelection();
+                // Context slots belong to the published binding snapshot. Refresh both cells and their numeric records together.
+                if (!row.contextualAction) {
+                    if (row.type == "key") row.valueName = NumericSetting.text(row, value);
+                    row.value = value; updateSelection();
+                }
                 setStatus(tr("menu.autoSave"));
             } else setStatus(result ? result.error : tr("errors.save"), true);
             requestedRefresh = true;
@@ -1318,7 +1323,10 @@ package
             if (pressed && navigationFrame != frame) {
                 navigationFrame = frame;
                 if (name == "Up" || name == "Down") options.MoveSelection(name == "Up" ? -1 : 1);
-                else nativeHotkeys.navigate(new KeyboardEvent(KeyboardEvent.KEY_DOWN,true,true,0,name == "Left" ? Keyboard.LEFT : Keyboard.RIGHT));
+                else {
+                    nativeHotkeys.navigate(new KeyboardEvent(KeyboardEvent.KEY_DOWN,true,true,0,name == "Left" ? Keyboard.LEFT : Keyboard.RIGHT));
+                    updateFooter(current());
+                }
             }
             return true;
         }
@@ -1342,7 +1350,7 @@ package
                 launcher.advance();
                 nativeHotkeys.advance();
                 issueDetails.updateInteraction(issuesPage() && !nav.focused && !modalBusy(), actionAcceptHeld);
-                keybindings.advance(bindingBusy());
+                keybindings.advance(bindingBusy() || Boolean(captureRow));
                 syncInput();
                 if (footerDirty) updateFooter(current());
                 if (captureRow) pollBinding();
@@ -1371,11 +1379,17 @@ package
             }
             var row:Object = current();
             if (row && row.type == "hotkey") { nativeHotkeys.clearBinding(); return; }
-            if (!captureRow && (modID || bindingsPage()) && row && row.type == "key" && row.allowUnbound) edit(row, 255);
+            var assignment:Object = selectedAssignment(row);
+            if (!captureRow && (modID || bindingsPage()) && assignment && assignment.type == "key" && assignment.allowUnbound) edit(assignment, 255);
+        }
+        private function selectedAssignment(row:Object):Object
+        {
+            return row && row.slots ? row.slots[nativeHotkeys.selectedSlot == 1 ? 1 : 0] : row;
         }
         private function beginBinding(row:Object):void
         {
-            var result:Object = BGSCodeObj.beginKeyCapture(row.mod, row.key);
+            var assignment:Object = selectedAssignment(row);
+            var result:Object = BGSCodeObj.beginKeyCapture(assignment.mod, assignment.key);
             if (!result || !result.ok) { setStatus(tr("errors.capture"), true); return; }
             captureRow = row; captureRow.capturing = true; captureReady = false;
             CONFIG::testHarness { testCaptureState = "waiting"; }
@@ -1383,8 +1397,14 @@ package
             menuStage.focus = null;
             decorate();
             var clip:MovieClip = options.FindClipForEntry(options.selectedIndex) as MovieClip;
-            clip.addChild(captureBinding);
-            captureBinding.x = MenuStyle.LIST_WIDTH - 296; captureBinding.y = (MenuStyle.ROW_HEIGHT - captureBinding.height) / 2;
+            if (row.slots) {
+                // Attach to the selected vanilla cell so the listening state follows its scale and position.
+                nativeHotkeys.selectedCell.addChild(captureBinding);
+                captureBinding.x = captureBinding.y = 0;
+            } else {
+                clip.addChild(captureBinding);
+                captureBinding.x = MenuStyle.LIST_WIDTH - 296; captureBinding.y = (MenuStyle.ROW_HEIGHT - captureBinding.height) / 2;
+            }
             Object(captureBinding).SetBinding({aButtonName:[], aPCKeyName:[]});
             Object(captureBinding).SetState("listening"); captureBinding.visible = true;
             setStatus(tr(row.gamepad ? "bindings.captureGamepad" : "bindings.capture"));

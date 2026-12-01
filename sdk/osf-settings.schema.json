@@ -86,6 +86,8 @@
             "additionalProperties": false,
             "properties": {
               "key": { "$ref": "#/definitions/nonEmptyText" },
+              "context": { "type": "string", "maxLength": 256, "description": "Player-facing context name shown on this action's row, e.g. Scene playback." },
+              "alternateOf": { "$ref": "#/definitions/identifier", "description": "Use this key setting and its controller counterpart as the named action's alternate slots." },
               "gamepadDefault": { "enum": [1, 2, 4, 8, 9, 10, 16, 32, 64, 128, 255, 256, 512, 4096, 8192, 16384, 32768] }
             }
           }

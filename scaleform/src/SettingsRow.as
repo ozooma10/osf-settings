@@ -53,9 +53,9 @@ package
                 source.y = rowHeight - MenuStyle.SMALL_SIZE - 13;
                 source.textColor = selected ? MenuPalette.active.selectionText : row.reserved ? MenuPalette.active.reserved : row.mod ? MenuPalette.active.accent : MenuPalette.active.muted;
                 source.width = MenuStyle.CONTROL_X - 70;
-                MenuStyle.fit(source,row.source);
+                MenuStyle.fit(source,row.sourceLine || row.source);
             }
-            value.visible = !row.capturing && row.type != "hotkey";
+            value.visible = !row.capturing && row.type != "hotkey" && !row.slots;
             var color:uint = selected ? MenuPalette.active.selectionText : MenuPalette.active.text;
             graphics.beginFill(selected ? MenuPalette.active.selectionFill : hovered ? MenuPalette.active.rowHover : MenuPalette.active.row);
             graphics.drawRect(0, 0, rowWidth, rowHeight); graphics.endFill();
@@ -80,7 +80,7 @@ package
             }
             if (modList) { graphics.moveTo(rowWidth - 27, center - 5); graphics.lineTo(rowWidth - 23, center); graphics.lineTo(rowWidth - 27, center + 5); }
             graphics.lineStyle();
-            if (changed) MenuStyle.diamond(graphics, Math.min(title.x + title.textWidth + 18, MenuStyle.CONTROL_X - 32),
+            if (changed && !row.slots) MenuStyle.diamond(graphics, Math.min(title.x + title.textWidth + 18, MenuStyle.CONTROL_X - 32),
                 center, selected ? MenuPalette.active.selectionAccent : MenuPalette.active.accent);
         }
     }

@@ -52,6 +52,8 @@ namespace OSFSettings
         bool allowMouse{};
         std::string contextualAction;
         bool gamepad{};
+        bool alternate{};
+        std::string contextLabel;
     };
 
     struct StringDefinition
@@ -70,6 +72,7 @@ namespace OSFSettings
         std::optional<std::string> menu; // Registered native menu name to show on release.
         std::string group; // Resolved display group; omitted declarations use the first group.
         std::string bindingKey; // Nonempty for contextual hotkeys.
+        std::string alternateKey;
     };
 
     struct ActionDefinition

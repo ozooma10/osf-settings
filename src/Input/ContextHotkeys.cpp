@@ -16,7 +16,7 @@ namespace OSFSettings
             for (const auto& action : record->schema.hotkeys) {
                 if (!action.bindingKey.empty() && FoldAscii(action.id) == folded) {
                     return Active{ { NativeHotkeys::EventName(mod, action.id), std::string(mod), action.id, {} },
-                        action.bindingKey, action.bindingKey + ".gamepad" };
+                        {action.bindingKey, action.alternateKey}, {action.bindingKey + ".gamepad", action.alternateKey + ".gamepad"} };
                 }
             }
             return {};
@@ -57,9 +57,11 @@ namespace OSFSettings
         for (const auto& [_, entry] : m_active) {
             const bool bound = SettingsService::Get().Inspect(entry.action.mod, [&](const ModSettings* record) {
                 if (!record || record->schema.hidden) return false;
-                const auto current = record->GetValue(device == 2 ? entry.gamepad : entry.keyboard);
-                const auto* binding = current ? std::get_if<KeyBinding>(&*current) : nullptr;
-                return binding && binding->keyCode == bindingCode;
+                return std::ranges::any_of(device == 2 ? entry.gamepad : entry.keyboard, [&](const auto& slot) {
+                    const auto current = record->GetValue(slot);
+                    const auto* binding = current ? std::get_if<KeyBinding>(&*current) : nullptr;
+                    return binding && binding->keyCode == bindingCode;
+                });
             });
             if (!bound) continue;
             if (match) return {};

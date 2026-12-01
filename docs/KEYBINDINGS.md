@@ -61,7 +61,7 @@ Use a contextual action when a key should keep its ordinary gameplay behavior un
 ```json
 {
   "schemaVersion": 1,
-  "contextualHotkeys": { "advance": "keys.advance" },
+  "contextualHotkeys": { "advance": { "key": "keys.advance", "context": "Scene playback" } },
   "groups": {
     "Playback": [
       { "key": "keys.advance", "type": "key", "label": "Advance", "default": 32, "allowUnbound": true }
@@ -70,7 +70,13 @@ Use a contextual action when a key should keep its ordinary gameplay behavior un
 }
 ```
 
-The action ID is `advance`. The player's existing keyboard assignment stays in `keys.advance`. Settings creates the initially unbound controller setting `keys.advance.gamepad`. Players open **Keybindings** on the mod page to see its actions for the current input device. They can rebind, clear optional assignments, or reset the selected assignment to its default there. Use a unique keyboard setting for each contextual action.
+Players see one **Advance** row in **Keybindings**, with **Primary** and **Alternate** slots for the current device. Selecting a slot lets the player rebind, clear an optional assignment, or reset that slot to its default. Both slots invoke the same action ID, `advance`.
+
+Use a short player-facing context name such as **Scene playback**. It appears beside the mod name and can be searched. The details show whether the owner currently enables the action. Translate the name with `settings["keys.advance"].context` in the mod's catalog. The shorthand `"advance": "keys.advance"` still works and displays **Contextual**.
+
+Keyboard/mouse assignments use `keys.advance` and `keys.advance.alternate`. Each has its own controller setting with the suffix `.gamepad`. Generated slots start unbound. If a schema already uses the generated alternate name, Settings adds a numeric suffix to preserve the existing setting.
+
+To supply an alternate default or retain players' existing assignments, declare a separate key setting with the desired default and point its declaration at the primary action, for example `"oldAdvanceAlt": {"key":"keys.oldAdvanceAlt","alternateOf":"advance"}`. This uses `keys.oldAdvanceAlt` and `keys.oldAdvanceAlt.gamepad` for the alternate slots. Register and enable the primary action once.
 
 To give an action a controller default, use an object such as `"freecam": {"key":"keys.freecam","gamepadDefault":128}`. The number is the native controller button mask (128 is right-stick click). Omitting it starts the controller assignment unbound. On a key setting with `"allowMouse":true`, the keyboard/mouse slot also accepts the five mouse buttons. Their stored codes are 1 (left), 2 (right), 4 (middle), 5 (X1), and 6 (X2).
 
