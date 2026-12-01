@@ -14,10 +14,6 @@ function Get-ReleaseRevision([string]$Repository) {
 
 function Get-ReleasePayloadPaths {
     return @(
-        'README.txt', 'RELEASE_NOTES.txt',
-        'SFSE/Plugins/OSF/Settings/licenses/CommonLibSF-COPYING', 'SFSE/Plugins/OSF/Settings/licenses/CommonLibSF-EXCEPTIONS',
-        'SFSE/Plugins/OSF/Settings/licenses/CommonLibShared-EXCEPTIONS', 'SFSE/Plugins/OSF/Settings/licenses/CommonLibShared-LICENSE',
-        'SFSE/Plugins/OSF/Settings/licenses/EXCEPTIONS', 'SFSE/Plugins/OSF/Settings/licenses/LICENSE',
         'Interface/OSFSettingsMenu.swf',
         'Interface/OSFSettingsMenu_LRG.swf', 'Scripts/OSFSettings.pex', 'Scripts/Source/OSFSettings.psc',
         'SFSE/Plugins/OSF/Settings/schemas/osfsettings.json',
@@ -86,6 +82,8 @@ function Test-ReleaseReinstall([string]$Archive, [string]$Directory) {
     $data = Join-Path $Directory 'Data'
     [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $data)
     $sentinels = @{
+        'Data/README.txt' = 'Installation instructions from another mod'
+        'Data/RELEASE_NOTES.txt' = 'Release notes from another mod'
         'Documents/My Games/Starfield/OSF/Settings/osfreleaseprobe.json' = '{"values":{"enabled":true,"caption":"Preserve me"}}'
         'Documents/My Games/Starfield/OSF/Settings/internal.json' = '{"recentLaunchers":[{"mod":"probe","id":"editor"}]}'
         'Documents/My Games/Starfield/ControlMap_Custom.txt' = 'Unrelated Controls sentinel'

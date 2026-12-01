@@ -44,15 +44,6 @@ try {
     Pop-Location
 }
 
-$licenses = Join-Path $stage 'SFSE/Plugins/OSF/Settings/licenses'
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.txt'), (Join-Path $PSScriptRoot 'RELEASE_NOTES.txt') -Destination $stage
-New-Item -ItemType Directory -Path $licenses -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $repo 'LICENSE'), (Join-Path $repo 'EXCEPTIONS') -Destination $licenses
-Copy-Item -LiteralPath (Join-Path $repo 'lib/commonlibsf/COPYING') -Destination (Join-Path $licenses 'CommonLibSF-COPYING')
-Copy-Item -LiteralPath (Join-Path $repo 'lib/commonlibsf/EXCEPTIONS') -Destination (Join-Path $licenses 'CommonLibSF-EXCEPTIONS')
-Copy-Item -LiteralPath (Join-Path $repo 'lib/commonlibsf/lib/commonlib-shared/LICENSE') -Destination (Join-Path $licenses 'CommonLibShared-LICENSE')
-Copy-Item -LiteralPath (Join-Path $repo 'lib/commonlibsf/lib/commonlib-shared/EXCEPTIONS') -Destination (Join-Path $licenses 'CommonLibShared-EXCEPTIONS')
-
 $files = @(Get-ReleasePayloadPaths)
 $allowedStageFiles = $files + 'SFSE/Plugins/OSFSettings.pdb'
 foreach ($file in Get-ChildItem -LiteralPath $stage -File -Recurse) {
@@ -75,6 +66,8 @@ try {
     }
 } finally { $zip.Dispose() }
 
+& python -B (Join-Path $PSScriptRoot 'write-zip-notices.py') $partial
+if ($LASTEXITCODE -ne 0) { throw 'Could not write license notices to the ZIP comment.' }
 Move-Item -LiteralPath $partial -Destination $archive
 $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
 "$archiveHash  $name.zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding utf8NoBOM

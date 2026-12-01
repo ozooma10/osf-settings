@@ -76,5 +76,5 @@ Source and mod author guide:
 https://github.com/ozooma10/osf-settings
 
 This archive contains a production build. Acceptance fixtures, sample mods,
-debug symbols and personal settings are excluded. License notices are in
-SFSE/Plugins/OSF/Settings/licenses.
+debug symbols and personal settings are excluded. The ZIP archive comment
+contains the license and exception texts for OSF Settings and its libraries.
