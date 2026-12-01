@@ -9,7 +9,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/BuildCache.ps1"
-. "$PSScriptRoot/WorkflowCache.ps1"
 $source = Join-Path $repo 'data\Scripts\Source'
 $output = Join-Path $repo 'build\papyrus'
 $flags = Join-Path $Imports 'Starfield_Papyrus_Flags.flg'
@@ -42,16 +41,19 @@ if ($TestHarness) {
     $testSource = Join-Path $repo 'tests\harness\papyrus'
     $testOutput = Join-Path $output 'harness'
     New-Item -ItemType Directory -Force -Path $testOutput | Out-Null
-    $null = Invoke-WorkflowCached -Stamp (Join-Path $output 'harness.cache.json') -Force:$Force -Fingerprint {
-        Get-WorkflowFingerprint -Paths @($source, $testSource, $Imports, (Split-Path $Compiler -Parent),
-            "$repo/tests/harness/build-fixture.ps1", $PSCommandPath, "$PSScriptRoot/WorkflowCache.ps1")
-    } -Outputs {
-        $expected = @(Get-ChildItem -LiteralPath $testSource -Filter '*.psc' -File | ForEach-Object { Join-Path $testOutput ($_.BaseName + '.pex') })
-        $expected += Join-Path $testOutput 'OSFSettingsAcceptance.esm'
-        @(Get-WorkflowFiles (@($testOutput) + $expected))
-    } -Action {
+    # Like the shipped script: hash authored sources, and treat the toolchain and vanilla imports by metadata.
+    $stamp = Join-Path $output 'harness.stamp'
+    $fixture = Join-Path $repo 'tests/harness/build-fixture.ps1'
+    $scripts = @(Get-ChildItem -LiteralPath $source, $testSource -Filter '*.psc' -File | Select-Object -ExpandProperty FullName)
+    $fingerprint = Get-BuildFingerprint -Files (@($PSCommandPath, "$PSScriptRoot/BuildCache.ps1", $fixture) + $scripts) -MetadataFiles @($Compiler, $flags)
+    $expected = @(Get-ChildItem -LiteralPath $testSource -Filter '*.psc' -File | ForEach-Object { Join-Path $testOutput ($_.BaseName + '.pex') })
+    $expected += Join-Path $testOutput 'OSFSettingsAcceptance.esm'
+    if ($Force -or -not (Test-BuildCache $stamp $fingerprint $expected)) {
         & $Compiler $testSource "-i=$testSource;$source;$Imports" "-o=$testOutput" "-f=$flags" -all
         if ($LASTEXITCODE -ne 0) { throw 'Papyrus acceptance fixture compilation failed.' }
-        & (Join-Path $repo 'tests/harness/build-fixture.ps1') -OutputDirectory $testOutput
+        & $fixture -OutputDirectory $testOutput
+        Save-BuildCache $stamp $fingerprint $expected
+    } else {
+        Write-Host "Up to date: $testOutput"
     }
 }

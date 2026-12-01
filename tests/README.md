@@ -4,7 +4,7 @@ Run from the repository root with the existing XMake configuration. XMake builds
 selected tests before running them, so a separate build command is unnecessary.
 
 ```powershell
-# All 25 native suites, including SDK, service, security and key coverage.
+# Every native suite, including SDK, service, security and key coverage.
 xmake test -j4
 
 # One area, or several related suites in one invocation.
@@ -22,8 +22,8 @@ xmake test -j4 'osfsettings-launcher-tests/*'
 | `tests/diagnostics` | Issues, diagnostics service and API |
 | `tests/papyrus` | Papyrus values, actions and subscriptions |
 
-Keep build outputs warm. Four compilation jobs worked on the profiling host;
-avoid forced rebuilds or serial builds unless investigating a concrete issue.
+Keep build outputs warm and use `-j4`: unlimited parallel test builds run the
+compiler out of heap space. Avoid forced rebuilds or serial builds unless investigating a concrete issue.
 Shared build/API changes warrant the whole suite; ordinary local changes should
 select their relevant coverage once. A passing unchanged rerun adds little evidence.
 
@@ -42,14 +42,6 @@ building the test core library. Plugin builds generate the same files through
 validates referenced keys and writes `build/generated/English.{h,as}`, rewriting
 only outputs whose content changed.
 
-The historical `osfsettings-tests` aggregate used the removed `HotkeyService` API.
-Its still-supported SDK, service and key checks now have standalone targets.
-The store suite runs its previously excluded store section; generic schema
-validation lives in the schema suite. The old
-hotkey fixture described removed subscription/unregister/suppression semantics;
-current registration, callback, block, lifecycle and Papyrus suites cover the
-supported contract. No compatibility implementation was added for the removed API.
-
 Binding-snapshot checks exercise both queued and inline `TaskQueue::AddTask`
 execution, missing maps/contexts, invalidation and lifetime handling. They follow
 CommonLib's current task contract; they do not establish in-game threading safety.
@@ -59,8 +51,7 @@ Checks use throwing functions or explicit failure counters and remain active wit
 
 ## Coverage ownership
 
-The October 2026 audit retained all 24 native suites and removed repeated cases
-within them. Keep shared behavior in its owning fixture:
+Keep shared behavior in its owning fixture rather than repeating it:
 
 - `default_inheritance_tests.cpp` covers unchanged writes and actual `Reset` /
   `ResetMod` behavior across every setting type and schema updates. Repeating
@@ -115,8 +106,11 @@ Routine checks skip screenshot encoding, advance on rendered frames and expected
 asynchronous results, and fail a stalled step after two seconds. All behavioral
 assertions remain enabled. The runner reads appended log data every 50 ms.
 The overall timeout is 30 seconds, or 60 seconds when capturing the full sequence.
-`-Capture` writes `build/preview/normal-*.png` or `large-*.png`; ordinary runs do not
-refresh old captures. Do not run previews concurrently: they share prepared assets.
+Each run writes its log, and with `-Capture` its PNGs, to a case folder such as
+`build/preview/normal/general` or `build/preview/large/bindings`. When the movie,
+prepared assets, flags and that folder's outputs are unchanged since a pass, the
+checks are skipped and the earlier pass is reported; `-Force` reruns them. Do not
+run previews concurrently: they share prepared assets.
 The previews exercise settings-panel edit sessions and an isolated instance of
 the production `NativeGameplayOptions` bridge with synthetic native data. This
 does not establish registration or interaction with installed Gameplay Options mods.
@@ -134,20 +128,14 @@ Preview, large-text and harness flags participate in movie fingerprints.
 
 ## Game acceptance
 
-For a single automated development entrypoint, including uncommitted changes,
-use `pwsh -NoProfile -File tools/test-smoke.ps1 -RunGame -Interactive`. The
-[release validation guide](../docs/RELEASE_VALIDATION.md) describes coverage, isolation, report
-formats and remaining acceptance gaps. Omit `-RunGame` for an offline run.
+`tools/test-smoke.ps1` runs every offline layer, and `-RunGame -Interactive` adds
+the harness's game suite. `tools/test-release.ps1` validates a committed release
+candidate. The [release validation guide](../docs/RELEASE_VALIDATION.md) owns both
+runners: stages, the coverage map, reports, exit codes, the game-suite receipt
+contract, the runner contract tests and the remaining acceptance gaps.
 
-`smoke-coverage.json` inventories 22 feature areas across all 25 native suites,
-four preview variants and 13 game cases. The coverage stage rejects empty or
-duplicate feature entries, unknown references and unmapped tests in any layer.
-JSON and Markdown reports show each feature's native, preview and game result
-separately; an offline pass leaves its game checks `not-run`.
-
-This inventory maps features to suites; it is not a measured line/branch coverage
-percentage or a claim that every behavior in a feature has been tested. In
-particular, Gameplay Options currently has preview coverage only.
+What the coverage map does not show: Gameplay Options currently has preview
+coverage only.
 The normal preview stage tests the native row exporter. Both text sizes then
 exercise shared headings, contributor attribution and launcher ownership in the rendered menu.
 Dependency versions and shared pages have no dedicated game cases in this inventory.
@@ -169,46 +157,11 @@ When the opening hotkey is unbound, game scenarios enter through Pause and assig
 a temporary unused key with native capture. They stop the owned session and
 restore the original Controls bytes afterward, including on failure.
 
-On Starfield 1.16.244, the locked-save failed-load injection is blocked: the
-same fatal stack was reproduced with OSFSettings.dll absent. It is not a passing
-recovery case. Keep its crash comparison with the release evidence, and leave
-recovery from an in-progress engine load failure unverified until a recoverable
-failure can be reproduced independently.
-
 Production localization acceptance must use the engine's observed language,
 not just an edited INI. Starfield represents overridden string settings with an
 uppercase `S` prefix (`SLanguage:General`); the language lookup regression covers
 both the default and overridden forms.
 
-The [release runner](../tools/test-release.ps1) combines native and preview
-checks, production archive verification, disposable reinstall checks, and a
-clean-commit check. Commit first: uncommitted or untracked files block packaging
-and validation. Run `pwsh -NoProfile -File tools/test-release.ps1` for the
-offline pass. Reports and screenshots go under `build/release-validation`; exit
-code 0 means every requested stage passed, and the report's `scope` says whether
-the in-game suite was part of it. `-Plan` lists the stages and the in-game cases;
-that case list is read from the sibling harness's `Test-SettingsRelease.ps1 -Plan`,
-so this repo never carries its own copy.
-
-The smoke and release runners include the native preview-exporter regression
-checks in their normal-preview stage after executing the Ruffle preview.
-
 Native assertions and Ruffle previews do not replace input, controller, lifecycle
-or menu-handoff acceptance in Starfield. With an idle desktop and explicit interactive-testing authorization, add
-`-RunGame -Interactive` to run the harness suite
-as the `runtime` stage (`-Harness` points at a checkout other than the sibling
-`OSF Test Harness`). The suite receives `-ResultPath` and writes its JSON summary
-there; the stage requires a fresh build of the packaged commit and matching source
-content, every advertised case exactly once, and a fresh, hashed result per case.
-Missing, stale, changed or contradictory evidence blocks acceptance.
-Focused rechecks use the harness directly, `Test-SettingsRelease.ps1 -Cases ...`;
-a filtered summary is never a complete suite. Game orchestration and its results
-are owned by that project.
-
-`pwsh -NoProfile -File tests/release_validation_tests.ps1` checks malformed-archive
-rejection and archive overlay behavior with synthetic fixtures. It requires the
-sibling harness (or `-Harness`) and runs its real suite coordinator in a disposable
-tree with a fake game runner. A second fixture checks the real single-run
-entrypoint's result publication with simulated environment/game helpers.
-No game is launched. These checks and `tests/smoke_bench_tests.ps1` also run as the
-release runner's first validation stage. See the guide for the audit and limits.
+or menu-handoff acceptance in Starfield. Game orchestration and its results are
+owned by the sibling `OSF Test Harness` project.

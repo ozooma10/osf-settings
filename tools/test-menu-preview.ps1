@@ -11,7 +11,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-. (Join-Path $PSScriptRoot 'WorkflowCache.ps1')
+. (Join-Path $PSScriptRoot 'BuildCache.ps1')
 $output = Join-Path $repo $(if ($LargeText) { 'build/preview/large' } else { 'build/preview/normal' })
 $ruffle = Join-Path $repo 'external/ruffle/ruffle.exe'
 if (-not (Test-Path -LiteralPath $ruffle)) { throw 'Run pwsh tools/setup.ps1 -Preview first.' }
@@ -23,18 +23,25 @@ $case = if ($Bindings) { 'bindings' } else { 'general' }
 $caseName = if ($ThemeDirectory) { 'appearance' } else { $case }
 $captureOutput = Join-Path $output $caseName
 [IO.Directory]::CreateDirectory($captureOutput) | Out-Null
-$stamp = Join-Path $output "$caseName.cache.json"
-$receipt = Invoke-WorkflowCached -Stamp $stamp -Force:$Force -Fingerprint {
-    [xml]$config = Get-Content -LiteralPath (Join-Path $output 'preview.xml') -Raw
-    $inputs = @($PSCommandPath, "$PSScriptRoot/WorkflowCache.ps1", $ruffle,
-        "$output/PreviewHost.swf", "$output/menu.swf", "$output/preview.xml")
-    $inputs += @($config.preview.libraries.library | ForEach-Object { Join-Path $output $_.url })
-    Get-WorkflowFingerprint -Paths $inputs -Values @([string]$LargeText, [string]$Bindings, [string]$Capture)
-} -Outputs { @(Get-WorkflowFiles @($captureOutput)) } -Action {
-    # Remove only this case's old captures, after checking the exact owned path.
-    $owned = [IO.Path]::GetFullPath($captureOutput)
-    if (-not $owned.StartsWith([IO.Path]::GetFullPath($repo) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Capture path escaped the repository.' }
-    Get-ChildItem -LiteralPath $owned -File | Remove-Item -Force
+$stamp = Join-Path $output "$caseName.stamp"
+# The receipt lists this case's outputs; the stamp covers it and them, so an edited capture reruns the checks.
+$receiptPath = Join-Path $captureOutput 'receipt.json'
+[xml]$config = Get-Content -LiteralPath (Join-Path $output 'preview.xml') -Raw
+$inputs = @($PSCommandPath, "$PSScriptRoot/BuildCache.ps1", "$output/PreviewHost.swf", "$output/menu.swf", "$output/preview.xml")
+$inputs += @($config.preview.libraries.library | ForEach-Object { Join-Path $output $_.url })
+$fingerprint = Get-BuildFingerprint -Files $inputs -MetadataFiles @($ruffle) -Values @([string]$LargeText, [string]$Bindings, [string]$Capture)
+$receipt = $null
+if (-not $Force -and (Test-Path -LiteralPath $receiptPath)) {
+    try {
+        $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+        if (-not (Test-BuildCache $stamp $fingerprint (@($receiptPath) + @($receipt.outputs)))) { $receipt = $null }
+    } catch { $receipt = $null } # A corrupt receipt reruns the checks.
+}
+if ($receipt) { Write-Host "Reusing preview checks from $($receipt.completedUtc)" }
+else {
+    # A failed run must not leave an older pass looking current.
+    if (Test-Path -LiteralPath $stamp) { Remove-Item -LiteralPath $stamp -Force }
+    Get-ChildItem -LiteralPath $captureOutput -File | Remove-Item -Force
     $log = Join-Path $captureOutput "test-$name.log"
     $env:RUST_LOG = 'warn,avm_trace=info'
     $player = Start-Process -FilePath $ruffle -WorkingDirectory $output -WindowStyle Hidden -ArgumentList @(
@@ -78,5 +85,9 @@ $receipt = Invoke-WorkflowCached -Stamp $stamp -Force:$Force -Fingerprint {
     }
 
     if ($Capture -and -not @(Get-ChildItem -LiteralPath $captureOutput -Filter '*.png' -File).Count) { throw 'Preview passed without captures.' }
+    $receipt = [ordered]@{ completedUtc = [DateTime]::UtcNow.ToString('o')
+        outputs = @(Get-ChildItem -LiteralPath $captureOutput -File | Select-Object -ExpandProperty FullName) }
+    $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $receiptPath -Encoding utf8NoBOM
+    Save-BuildCache $stamp $fingerprint (@($receiptPath) + $receipt.outputs)
 }
 if ($ResultPath) { $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ResultPath -Encoding utf8NoBOM }
