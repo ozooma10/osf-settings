@@ -159,6 +159,23 @@ namespace OSFSettings::TestHarness
         } catch (...) {}
     }
 
+    void ObserveGamepadMapping(const RE::InputEvent* event) noexcept
+    {
+        if (!event || event->deviceType != RE::InputEvent::DeviceType::kGamepad ||
+            event->eventType != RE::InputEvent::EventType::kButton) return;
+        auto* button = static_cast<const RE::ButtonEvent*>(event);
+        if (button->idCode != 0x80 || (button->value > 0 && button->heldDownSecs != 0)) return;
+        try {
+            std::scoped_lock lock(g_mutex);
+            auto& edges = g_state["gamepadQueueEdges"];
+            edges.push_back({{"observedAtMs", ::GetTickCount64()}, {"key", button->idCode},
+                {"deviceID", button->deviceID}, {"userEvent", button->strUserEvent.c_str()}, {"disabled", button->disabled},
+                {"menuOpen", g_state["menuOpen"]},
+                {"value", button->value}, {"held", button->heldDownSecs}});
+            if (edges.size() > 32) edges.erase(edges.begin());
+        } catch (...) {}
+    }
+
     void ObserveInput(const RE::ButtonEvent* event, bool hotkey) noexcept
     {
         if (!event) return;
@@ -172,9 +189,11 @@ namespace OSFSettings::TestHarness
                 {"device", static_cast<std::uint32_t>(event->deviceType)}, {"key", event->idCode},
                 {"userEvent", event->QUserEvent().c_str()}, {"value", event->value}, {"held", event->heldDownSecs}};
             // Preserve the edges across menu transitions, even if a different event arrives before polling.
-            if (event->deviceType == RE::InputEvent::DeviceType::kKeyboard && event->idCode == 'W' &&
-                (event->value == 0 || event->heldDownSecs == 0)) {
-                auto& edges = g_state["forwardEdges"];
+            using Device = RE::InputEvent::DeviceType;
+            const bool forward = event->deviceType == Device::kKeyboard && event->idCode == 'W';
+            const bool rightMouse = event->deviceType == Device::kMouse && event->idCode == 1;
+            if ((forward || rightMouse) && (event->value == 0 || event->heldDownSecs == 0)) {
+                auto& edges = g_state[forward ? "forwardEdges" : "rightMouseEdges"];
                 auto edge = input;
                 edge["menuOpen"] = g_state["menuOpen"];
                 edge["handler"] = hotkey ? "hotkey" : "menu";

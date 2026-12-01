@@ -1,11 +1,12 @@
 #requires -Version 7.2
 param(
     [Parameter(Mandatory)][string]$StagedSettings,
+    [ValidateSet('Keyboard','Mouse','SimulatedGamepad')][string]$Device = 'Keyboard',
     [switch]$Interactive,
     [string]$Harness = (Join-Path $PSScriptRoot '../../../OSF Test Harness')
 )
 $ErrorActionPreference = 'Stop'
-if (-not $Interactive) { throw 'This scenario sends keyboard input to Starfield. Use -Interactive.' }
+if (-not $Interactive) { throw 'This scenario sends input to Starfield. Use -Interactive.' }
 $Harness = (Resolve-Path -LiteralPath $Harness).Path
 $StagedSettings = (Resolve-Path -LiteralPath $StagedSettings).Path
 $Scenario = 'SettingsSmoke'
@@ -14,6 +15,7 @@ $Scenario = 'SettingsSmoke'
 . (Join-Path $Harness 'scripts/Reports.ps1')
 . (Join-Path $Harness 'scenarios/SettingsAcceptance.ps1')
 . (Join-Path $Harness 'scenarios/SettingsSmoke.ps1')
+. (Join-Path $PSScriptRoot 'ContextButtonTests.ps1')
 
 function Invoke-ForwardPress([int]$HoldMs) {
     $before = Get-SettingsState
@@ -44,6 +46,7 @@ try {
     if (@(Get-GameProcess).Count) { throw 'Starfield is already running.' }
     $null = Start-RunArtifacts 'ContextHotkeys'
     Copy-Item -LiteralPath $PSCommandPath -Destination $script:Run.path
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ContextButtonTests.ps1') -Destination $script:Run.path
     $profileName = 'OSF Context ' + $script:Run.id
     $privateProfile = Join-Path $script:Config.MO2 ('profiles/' + $profileName)
     New-TemporaryMO2Directory profiles $privateProfile
@@ -67,7 +70,7 @@ try {
     Write-JsonFile (Join-Path $plugins 'OSFSettingsTestHarness.json') @{valuesDir=(Join-Path $script:StateRoot 'settings-values')}
     Write-JsonFile (Join-Path $plugins 'OSF/Settings/schemas/osfcontexttest.json') @{
         schemaVersion=1; title='Context test'; contextualHotkeys=@{primary='first'; secondary='second'}
-        groups=@{Controls=@(@{key='first';type='key';default=87},@{key='second';type='key';default=87})}
+        groups=@{Controls=@(@{key='first';type='key';default=87;allowMouse=$true},@{key='second';type='key';default=87;allowMouse=$true})}
     }
     $list = Join-Path $privateProfile 'modlist.txt'
     $old = @(Get-SettingsHarnessModList ([IO.File]::ReadAllLines($list)) $false)
@@ -95,6 +98,13 @@ try {
             throw '[blocked] Desktop input unavailable before the first test press.'
         }
         throw
+    }
+    if ($Device -ne 'Keyboard') {
+        Add-Evidence 'devices' 'XInput controller slots at scenario start' $state.acceptance.controllers
+        Test-ContextButtons
+        $outcome='passed'
+        $message="$Device conflicts and release across Settings open passed."
+        return
     }
     Invoke-SettingsProbe 'contextHotkeys' @{key=87; primary=$false; secondary=$false; openMenu=$false}
     Test-ForwardMapping 'Inactive baseline'

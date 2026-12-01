@@ -32,6 +32,14 @@ state at each edge, and screenshots. It checks conflicts with one and two regist
 listeners, a callback that opens Settings during a held press, and a fresh press
 after the release. Results are under the sibling harness's `artifacts/*-ContextHotkeys`.
 
+Use `-Device Mouse` for automated right-mouse input or `-Device SimulatedGamepad`
+for the controller routing test. Both record the native binding before activation,
+compare both conflict cases against that baseline, and check the press and release
+around a callback that opens Settings. The gamepad fixture converts a bounded W
+gesture into a right-stick click before Starfield translates the queued button.
+This covers the game control map, Settings routing and callback delivery. Windows
+controller discovery and polling require a separate device-level run.
+
 ## Translation registration checks
 
 `TranslationRegistration.cpp` adds opt-in checks for Starfield 1.16.244.0.

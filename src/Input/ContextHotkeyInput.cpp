@@ -1,5 +1,6 @@
 #include "ContextHotkeys.h"
 #include "HotkeyInput.h"
+#include "Harness/TestHarness.h"
 #include "NativeBindingEditor.h"
 #include "RE/C/ControlMap.h"
 #include "RE/U/UI.h"
@@ -32,6 +33,15 @@ namespace OSFSettings::HotkeyInput
             button->strUserEvent = name.c_str();
             button->disabled = false;
         }
+
+#ifdef OSFSETTINGS_TEST_HARNESS
+        void TranslateTestInput(RE::ControlMap* map, RE::InputEvent* event)
+        {
+            TestHarness::ApplySimulatedGamepad(event);
+            Translate(map, event);
+            TestHarness::ObserveGamepadMapping(event);
+        }
+#endif
     }
 
     bool InstallContextTranslation()
@@ -43,7 +53,11 @@ namespace OSFSettings::HotkeyInput
         const auto site = append.address() + offset;
         if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8 || REL::ASM::CALL5::TARGET(site) != resolve.address()) return false;
 
+#ifdef OSFSETTINGS_TEST_HARNESS
+        translator.emplace("Contextual hotkey translation", append, offset, &TranslateTestInput);
+#else
         translator.emplace("Contextual hotkey translation", append, offset, &Translate);
+#endif
         if (!translator->Init() || !translator->Enable()) return false;
         ContextHotkeys::Get().EnableRouting();
         return true;

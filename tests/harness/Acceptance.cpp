@@ -35,6 +35,7 @@ namespace OSFSettings::TestHarness
         bool featuresRegistered{};
         bool contextListener{};
         bool secondaryListener{};
+        std::atomic_bool simulateRightStick{};
         std::atomic_bool openOnContextPress{};
         std::atomic<std::uint64_t> pendingAction{};
         std::atomic<std::uint64_t> pendingLaunch{};
@@ -141,11 +142,13 @@ namespace OSFSettings::TestHarness
                     secondaryListener = true;
                 }
                 const auto key = args.at("key").get<std::uint32_t>();
-                Require(settings.SetKey(fixture, "first", key));
-                Require(settings.SetKey(fixture, "second", key));
+                const bool gamepad = args.value("gamepad", false);
+                Require(settings.SetKey(fixture, gamepad ? "first.gamepad" : "first", key));
+                Require(settings.SetKey(fixture, gamepad ? "second.gamepad" : "second", key));
                 Require(enable(fixture, "primary", args.at("primary").get<bool>()));
                 Require(enable(fixture, "secondary", args.at("secondary").get<bool>()));
                 openOnContextPress.store(args.at("openMenu").get<bool>());
+                simulateRightStick.store(gamepad && args.value("simulateRightStick", false));
             } else if (operation == "performanceMenu") {
                 auto* queue = RE::UIMessageQueue::GetSingleton();
                 if (!queue) throw std::runtime_error("menu-queue-unavailable");
@@ -261,6 +264,19 @@ namespace OSFSettings::TestHarness
             } else throw std::runtime_error("unknown-acceptance-operation");
             return {{"submitted", true}, {"operation", operation}};
         }
+    }
+
+    void ApplySimulatedGamepad(RE::InputEvent* event) noexcept
+    {
+        if (!simulateRightStick.load() || !event || event->deviceType != RE::InputEvent::DeviceType::kKeyboard ||
+            event->eventType != RE::InputEvent::EventType::kButton) return;
+        auto* button = static_cast<RE::ButtonEvent*>(event);
+        if (button->idCode != 'W') return;
+        // The fixture supplies device identity only. Starfield resolves the native
+        // action, and Settings sees the same button queue on down, hold and release.
+        button->deviceType = RE::InputEvent::DeviceType::kGamepad;
+        button->deviceID = 0;
+        button->idCode = XINPUT_GAMEPAD_RIGHT_THUMB;
     }
 
     void BindPapyrus(VM& vm)
