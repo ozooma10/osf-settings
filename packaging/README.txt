@@ -9,6 +9,8 @@ directory: SFSE, Interface and Scripts belong directly under Data.
 Launch through SFSE, load a save, then choose MOD SETTINGS in Pause.
 The opening key defaults to F10. Rebind it in the KEYBINDINGS tab; saved custom
 bindings take precedence over the default.
+When binding a controller button, any button you press (including B) is
+assigned. Press Escape on the keyboard to cancel instead.
 No ESM/ESP activation is required for the framework itself.
 
 OSF follows the game's language at startup. English and Japanese are included.

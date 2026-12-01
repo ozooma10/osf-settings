@@ -163,7 +163,7 @@
     "bindings.contextActive": "Currently active for {mod}.",
     "bindings.contextInactive": "Currently inactive for {mod}.",
     "bindings.contextConflict": "Conflicting active bindings",
-    "bindings.captureGamepad": "Press a controller button. Escape cancels.",
+    "bindings.captureGamepad": "Press a controller button. Keyboard Escape cancels.",
     "bindings.controllerAssignment": "{label} (controller)",
     "bindings.capture": "Press a key. Escape cancels.",
     "bindings.clearing": "Clearing binding...",

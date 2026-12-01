@@ -131,7 +131,7 @@
     "bindings.contextActive": "現在、{mod} でこの操作が有効です。",
     "bindings.contextInactive": "現在、{mod} でこの操作は無効です。",
     "bindings.contextConflict": "有効な割り当てが競合しています",
-    "bindings.captureGamepad": "コントローラーのボタンを押してください。Escapeでキャンセルします。",
+    "bindings.captureGamepad": "コントローラーのボタンを押してください。キーボードのEscapeでキャンセルします。",
     "bindings.controllerAssignment": "{label}（コントローラー）",
     "bindings.capture": "キーを押してください。Escapeでキャンセルします。",
     "bindings.clearing": "割り当てを解除中…",

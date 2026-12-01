@@ -70,7 +70,7 @@ Use a contextual action when a key should keep its ordinary gameplay behavior un
 }
 ```
 
-Players see one **Advance** row in **Keybindings**, with **Primary** and **Alternate** slots for the current device. Selecting a slot lets the player rebind, clear an optional assignment, or reset that slot to its default. Both slots invoke the same action ID, `advance`.
+Players see one **Advance** row in **Keybindings**, with **Primary** and **Alternate** slots for the current device. Selecting a slot lets the player rebind, clear an optional assignment, or reset that slot to its default. Both slots invoke the same action ID, `advance`. While a controller slot waits for input, every controller button (B included) is bound when pressed. Only Escape on the keyboard cancels.
 
 Use a short player-facing context name such as **Scene playback**. It appears beside the mod name and can be searched. The details show whether the owner currently enables the action. Translate the name with `settings["keys.advance"].context` in the mod's catalog. The shorthand `"advance": "keys.advance"` still works and displays **Contextual**.
 
