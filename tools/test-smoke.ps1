@@ -17,6 +17,9 @@ $ErrorActionPreference = 'Stop'
 if ($RunGame -and -not $Interactive -and -not $Plan) {
     throw '[blocked] Game acceptance requires -RunGame -Interactive and an idle desktop.'
 }
+if (-not $Release -and ($PSBoundParameters.ContainsKey('Manifest') -or $PSBoundParameters.ContainsKey('Label'))) {
+    throw '-Manifest and -Label apply to release validation; use tools/test-release.ps1.'
+}
 Set-StrictMode -Version Latest
 $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'SmokeBench.ps1')
@@ -27,7 +30,8 @@ $runtimeCases = @()
 if (Test-Path -LiteralPath $suite) {
     # The harness owns the case list; ask it rather than advertising a copy here.
     $runtimePlan = & pwsh -NoProfile -File $suite -Plan | ConvertFrom-Json
-    if ($LASTEXITCODE) { throw 'Cannot read the game suite plan.' }
+    # An unreadable harness is infrastructure, not a test failure.
+    if ($LASTEXITCODE) { Write-Warning '[blocked] Cannot read the game suite plan.'; exit 2 }
     $runtimeCases = @($runtimePlan.cases)
 }
 $build = if ($Release) { @('package', 'package-integrity', 'reinstall-preservation') } else { @('production-build') }
@@ -67,7 +71,7 @@ function Invoke-SmokeStage([string]$Name, [scriptblock]$Body) {
     if ($Release -and (Test-SmokeHalted)) { $script:stage.message = 'Skipped after an earlier failure.'; return }
     $script:stage.status = 'running'
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    Write-Host "Smoke bench: $Name"
+    Write-Host "$(if ($Release) { 'Release validation' } else { 'Smoke bench' }): $Name"
     Save-SmokeReport $report $directory
     try { & $Body; $script:stage.status = 'passed' }
     catch {
@@ -196,6 +200,6 @@ try {
     Save-SmokeReport $report $directory
     if ($lock) { $lock.Dispose() }
     Pop-Location
-    Write-Host "Smoke report: $(Join-Path $directory 'report.md')"
+    Write-Host "Report: $(Join-Path $directory 'report.md')"
 }
 exit $exitCode

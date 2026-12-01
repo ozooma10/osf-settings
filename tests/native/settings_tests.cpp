@@ -776,8 +776,8 @@ static void TestLooseThemes()
     auto minimal = Json{{"schemaVersion", 1}, {"name", "Amber"}, {"colors", {{"accent", "#aaBB00"}}}};
     Write(themes / "amber.json", minimal.dump());
     auto bad = minimal;
-    bad["colors"]["selectionFlll"] = "#112233";
-    Write(themes / "typo.json", bad.dump());
+    bad["name"] = "Retired"; bad["colors"]["selectionArrow"] = "#112233";
+    Write(themes / "retired.json", bad.dump());
     bad = minimal; bad["colors"]["badges"] = Json::array({"#999999"});
     Write(themes / "badges.json", bad.dump());
     bad = minimal; bad["colors"]["selectionText"] = "#FFFFFF";
@@ -786,10 +786,12 @@ static void TestLooseThemes()
     Write(themes / "invalid.json", bad.dump());
     Write(themes / "custom.json", minimal.dump());
     store.Load(themes, user);
-    Check(store.Errors().size() == 5 && store.Errors().at("typo.json").find("selectionFlll") != std::string::npos,
-        "malformed roles, values, badge length, contrast and reserved IDs are isolated per file");
-    Check(store.Installed().size() == 2 && store.Installed()[0].id == "amber" && store.Installed()[0].colors.size() == 1 &&
+    Check(store.Errors().size() == 4 && !store.Errors().contains("retired.json"),
+        "malformed values, badge length, contrast and reserved IDs are isolated per file");
+    Check(store.Installed().size() == 3 && store.Installed()[0].id == "amber" && store.Installed()[0].colors.size() == 1 &&
         !store.Installed()[0].badges && !store.Active(), "valid sparse themes sorted by name without applying on install");
+    Check(std::ranges::any_of(store.Installed(), [](const auto& theme) { return theme.id == "retired" && theme.colors.size() == 1; }),
+        "a role this version does not draw is skipped and the rest of the theme loads");
     std::string error;
     Check(store.Select("osf.solar", error) && store.Active() && store.Active()->colors.at("selectionAccent") == 0x824414 &&
         store.Active()->badges.value()[5] == 0xE79979 && Json::parse(Read(prefs)) == Json{{"theme","osf.solar"}}, "standalone Solar persists only its ID");

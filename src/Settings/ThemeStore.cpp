@@ -78,10 +78,10 @@ namespace OSFSettings
                     if (!value.is_array() || value.size() != 6) throw std::runtime_error("colors.badges must contain six colors");
                     auto& badges = theme.badges.emplace();
                     for (size_t i = 0; i < badges.size(); ++i) badges[i] = Color(value[i], "colors.badges[" + std::to_string(i) + "]");
-                } else {
-                    if (std::ranges::find(roles, key) == std::end(roles)) throw std::runtime_error("Unknown color: colors." + key);
+                } else if (std::ranges::find(roles, key) != std::end(roles)) {
                     theme.colors.emplace(key, Color(value, "colors." + key));
                 }
+                // Other roles are skipped, so a theme written for another version still loads.
             }
             // Resolve the same stock pairs as MenuPalette before admitting a theme to the selector.
             const auto contrast = [&](const char* fg, unsigned stockFg, const char* bg, unsigned stockBg) {

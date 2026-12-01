@@ -416,8 +416,7 @@ namespace OSFSettings::SettingsJson
             }
             if (const auto menus = document.find("menus"); menus != document.end()) {
                 Require(menus->is_object(), "menus must be an object keyed by id");
-                if (!menus->empty()) Require(mod.id.size() <= 128 && IsValidString(mod.title, 256),
-                    "launcher owner id must fit 128 bytes and title must be single-line UTF-8 within 256 bytes");
+                if (!menus->empty()) Require(IsValidString(mod.title, 256), "launcher owner title must be single-line UTF-8 within 256 bytes");
                 for (const auto& [id, source] : menus->items()) {
                     Require(source.is_object(), "each menu must be an object");
                     Require(!source.contains("id"), "menu id must be the object key: " + id);
