@@ -138,7 +138,7 @@ package
         {
             var label:TextField = text(value, 0, top + 2, 260, MenuStyle.VALUE_SIZE - 1, MenuPalette.active.text, true, 1);
             label.width = label.textWidth + 8; label.x = WIDTH - PAD - label.width - 8;
-            graphics.lineStyle(1, MenuPalette.active.keycapBorder); graphics.drawRect(label.x - 8, top, label.width + 16, 30); graphics.lineStyle();
+            graphics.lineStyle(1, MenuPalette.active.line); graphics.drawRect(label.x - 8, top, label.width + 16, 30); graphics.lineStyle();
             return label;
         }
     }

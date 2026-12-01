@@ -49,7 +49,7 @@ package
         {
             graphics.clear();
             graphics.beginFill(MenuPalette.active.sidebar); graphics.drawRect(0, 0, MenuStyle.NAV_WIDTH, 1080); graphics.endFill();
-            graphics.lineStyle(1, MenuPalette.active.sidebarBorder); graphics.moveTo(MenuStyle.NAV_WIDTH, 0); graphics.lineTo(MenuStyle.NAV_WIDTH, 1080);
+            graphics.lineStyle(1, MenuPalette.active.panelBorder); graphics.moveTo(MenuStyle.NAV_WIDTH, 0); graphics.lineTo(MenuStyle.NAV_WIDTH, 1080);
             MenuDecoration.stripe(graphics, PAD, MenuStyle.HEADER_LINE, ITEM_WIDTH);
             title.textColor = MenuPalette.active.muted;
         }

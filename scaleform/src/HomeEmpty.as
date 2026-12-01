@@ -49,12 +49,12 @@ package
             if (key) {
                 var cap:TextField = MenuStyle.field(key, 12, 4, 200, 36, size, MenuPalette.active.text, true);
                 cap.width = cap.textWidth + 8; keyLine.addChild(cap);
-                keyLine.graphics.lineStyle(1, MenuPalette.active.keycapBorder); keyLine.graphics.drawRect(0, 0, cap.width + 24, 42);
+                keyLine.graphics.lineStyle(1, MenuPalette.active.line); keyLine.graphics.drawRect(0, 0, cap.width + 24, 42);
                 x = cap.width + 42;
                 var opens:TextField = MenuStyle.field(tr("home.opensMenu"), x, 7, 500, 36, size, MenuPalette.active.muted, true);
                 opens.width = opens.textWidth + 8; keyLine.addChild(opens);
                 x += opens.width + 26;
-                keyLine.graphics.lineStyle(1, MenuPalette.active.orbitLine); keyLine.graphics.moveTo(x, 6); keyLine.graphics.lineTo(x, 36);
+                keyLine.graphics.lineStyle(1, MenuPalette.active.panelBorder); keyLine.graphics.moveTo(x, 6); keyLine.graphics.lineTo(x, 36);
                 x += 26;
             }
             var link:Sprite = new Sprite(); link.name = "homeKeybindings"; link.buttonMode = true; link.mouseChildren = false;
@@ -88,7 +88,7 @@ package
             ring.graphics.lineStyle(); ring.graphics.beginFill(MenuPalette.active.accent);
             ring.graphics.drawCircle(84 * Math.cos(moon), 30 * Math.sin(moon), 7); ring.graphics.endFill();
             var planet:Shape = new Shape();
-            planet.graphics.lineStyle(2, MenuPalette.active.orbitLine);
+            planet.graphics.lineStyle(2, MenuPalette.active.panelBorder);
             for (var i:int = 0; i < 12; ++i) {
                 var from:Number = i * Math.PI / 6, to:Number = from + Math.PI / 12;
                 planet.graphics.moveTo(24 * Math.cos(from), 24 * Math.sin(from));

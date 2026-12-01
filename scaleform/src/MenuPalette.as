@@ -33,16 +33,10 @@ package
         public var row:uint = 0x24363F;
         public var rowHover:uint = 0x344B56;
         public var sidebar:uint = 0x0A1920;
-        public var sidebarBorder:uint = 0x1F323B;
         public var panel:uint = 0x0E1B23;
         public var panelHover:uint = 0x182A33;
         public var panelBorder:uint = 0x34424B;
         public var line:uint = 0x52646D;
-        public var sectionRule:uint = 0x33454E;
-        public var keycapBorder:uint = 0x7D8F98;
-        public var orbitLine:uint = 0x2F424B;
-        public var arrow:uint = 0xA0B0B8;
-        public var selectionArrow:uint = 0x52636C;
         public var accent:uint = 0xDE9D65;
         public var selectionAccentOverride:int = -1;
         public function get selectionAccent():uint { return selectionAccentOverride < 0 ? accent : uint(selectionAccentOverride); }

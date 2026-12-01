@@ -42,7 +42,7 @@ package
                 heading.width = Math.min(rowWidth - heading.x, heading.textWidth + 8);
                 heading.y = rowHeight - heading.height - 2;
                 var rule:Number = heading.y + heading.height / 2 + 1;
-                graphics.lineStyle(1, MenuPalette.active.sectionRule); graphics.moveTo(heading.x + heading.width + 12, rule); graphics.lineTo(rowWidth, rule);
+                graphics.lineStyle(1, MenuPalette.active.panelBorder); graphics.moveTo(heading.x + heading.width + 12, rule); graphics.lineTo(rowWidth, rule);
                 graphics.lineStyle(); return;
             }
             var lineTop:Number = (rowHeight - MenuStyle.BODY_SIZE) / 2 - 3;
@@ -71,7 +71,7 @@ package
             MenuStyle.fit(title, String(row.title));
             MenuStyle.fit(value, displayValue);
             var center:Number = rowHeight / 2;
-            graphics.lineStyle(2, selected ? MenuPalette.active.selectionArrow : MenuPalette.active.arrow);
+            graphics.lineStyle(2, selected ? MenuPalette.active.selectionMuted : MenuPalette.active.muted);
             if (!modList && row.type == "bool") {
                 var leftArrow:Number = MenuStyle.CONTROL_X + 22;
                 var rightArrow:Number = MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH - 22;

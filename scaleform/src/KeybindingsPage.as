@@ -61,7 +61,7 @@ package
             // Filters share the right column so the results list can start under the keyboard.
             var left:Number = MenuStyle.DETAIL_X, column:Number = MenuStyle.DETAIL_WIDTH, top:Number = LIST_TOP;
             var size:Number = MenuStyle.VALUE_SIZE + 2, line:Number = size + 12, inset:Number = (BOX - line) / 2 + 2;
-            placeholder = field(tr("bindings.searchHint"),left + 12,top + inset,column - 24,line,size,MenuPalette.active.muted);
+            placeholder = field(tr("bindings.searchHint"),left + 12,top + inset,column - 24,line,size);
             search = field("",left + 12,top + inset,column - 24,line,size);
             nameField(search,"bindingSearch"); search.type = "input"; search.selectable = true; search.mouseEnabled = true;
             search.maxChars = 128;
@@ -73,21 +73,21 @@ package
             keyLabel = field("",left + 12,top + (BOX + 12) * 2 + inset,400,line,MenuStyle.VALUE_SIZE);
             keyChip = nameField(keyLabel,"bindingKeyFilter"); keyChip.addEventListener(MouseEvent.CLICK,clearKey);
             keyLabel.mouseEnabled = true;
-            clearLabel = field(tr("bindings.clearFilters"),MenuStyle.RIGHT - 300,top + (BOX + 12) * 2 + inset,300,line,MenuStyle.VALUE_SIZE,MenuPalette.active.muted);
+            clearLabel = field(tr("bindings.clearFilters"),MenuStyle.RIGHT - 300,top + (BOX + 12) * 2 + inset,300,line,MenuStyle.VALUE_SIZE);
             clearLabel.width = Math.min(364,clearLabel.textWidth + 8); clearLabel.x = MenuStyle.RIGHT - clearLabel.width;
             clear = nameField(clearLabel,"clearBindingFilters"); clear.addEventListener(MouseEvent.CLICK,clearFilters);
             clearLabel.mouseEnabled = true;
-            notice = field("",left,0,column,150,MenuStyle.SMALL_SIZE,MenuPalette.active.muted);
+            notice = field("",left,0,column,150,MenuStyle.SMALL_SIZE);
             notice.multiline = true; notice.wordWrap = true;
             // Headings and native cells share the same two centered columns.
             var bindingX:Number = MenuStyle.LEFT + MenuStyle.CONTROL_X;
             for each (var label:String in [tr("bindings.primary"), tr("bindings.alternate")]) {
-                var heading:TextField = field(label,bindingX,COLUMNS_TOP,MenuStyle.BINDING_WIDTH,MenuStyle.SMALL_SIZE + 12,MenuStyle.SMALL_SIZE,MenuPalette.active.muted);
+                var heading:TextField = field(label,bindingX,COLUMNS_TOP,MenuStyle.BINDING_WIDTH,MenuStyle.SMALL_SIZE + 12,MenuStyle.SMALL_SIZE);
                 MenuStyle.align(heading,"center"); MenuStyle.fit(heading,label);
                 headings.push(heading);
                 bindingX += MenuStyle.BINDING_WIDTH + MenuStyle.BINDING_GAP;
             }
-            paintFilters();
+            applyPalette();
             visible = false;
         }
         private function paintFilters():void

@@ -30,9 +30,9 @@ package
             var left:Number = BOX_X + 36, inner:Number = BOX_WIDTH - 72;
             heading = MenuStyle.field("", left, BOX_Y + 30, inner, MenuStyle.DETAIL_TITLE_SIZE + 20, MenuStyle.DETAIL_TITLE_SIZE + 3);
             addChild(heading);
-            message = MenuStyle.field("", left, BOX_Y + 96, inner, BOX_HEIGHT - 226, MenuStyle.DETAIL_BODY_SIZE, MenuPalette.active.muted);
+            message = MenuStyle.field("", left, BOX_Y + 96, inner, BOX_HEIGHT - 226, MenuStyle.DETAIL_BODY_SIZE);
             message.multiline = message.wordWrap = true; addChild(message);
-            help = MenuStyle.field(tr("actions.confirmControls"), left, BOX_Y + BOX_HEIGHT - 46, inner, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE, MenuPalette.active.muted); addChild(help);
+            help = MenuStyle.field(tr("actions.confirmControls"), left, BOX_Y + BOX_HEIGHT - 46, inner, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE); addChild(help);
             for (var i:int = 0; i < 2; ++i) {
                 var choice:Sprite = new Sprite(); choice.x = left + i * (CHOICE_WIDTH + 20); choice.y = BOX_Y + BOX_HEIGHT - 116;
                 choice.name = String(i); choice.buttonMode = true; choice.mouseChildren = false;

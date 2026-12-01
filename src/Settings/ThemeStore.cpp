@@ -16,8 +16,8 @@ namespace OSFSettings
         using Json = nlohmann::json;
         constexpr std::string_view roles[]{
             "background", "ink", "text", "muted", "selectionFill", "selectionText", "selectionMuted", "selectionAccent",
-            "row", "rowHover", "sidebar", "sidebarBorder", "panel", "panelHover", "panelBorder", "line", "sectionRule",
-            "keycapBorder", "orbitLine", "arrow", "selectionArrow", "accent", "reserved", "issueError", "issueWarning",
+            "row", "rowHover", "sidebar", "panel", "panelHover", "panelBorder", "line",
+            "accent", "reserved", "issueError", "issueWarning",
             "warningPressed", "ornamentGold", "ornamentBlue", "ornamentRed", "moreBadge", "modalShade", "nativeBacking"
         };
 
