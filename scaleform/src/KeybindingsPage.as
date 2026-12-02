@@ -119,7 +119,8 @@ package
         private function get locked():Boolean { return frozen || editor.busy || editor.saving; }
         private static function defaultSources():Array
         {
-            return [{id:"all",title:tr("bindings.allSources")},{id:"game",title:tr("bindings.game")}];
+            return [{id:"all",title:tr("bindings.allSources")}, {id:KeybindingsData.ALL_MODS,title:tr("bindings.allMods")},
+                    {id:"game",title:tr("bindings.game")}];
         }
         public function updateDefinitions(metadata:Array):void
         {
@@ -212,7 +213,7 @@ package
             for each (var row:Object in rows) if (row.mod && !seen[row.mod]) {
                 sources.push({id:row.mod,title:row.source}); seen[row.mod] = true;
             }
-            if (source != "all" && source != "game" && !seen[source]) source = "all";
+            if (source != "all" && source != "game" && source != KeybindingsData.ALL_MODS && !seen[source]) source = "all";
         }
         public function filtered():Array
         {

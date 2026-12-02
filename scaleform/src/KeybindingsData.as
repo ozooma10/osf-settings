@@ -6,6 +6,8 @@ package
         // This menu's own hotkey, named here because the page, Home and the join all pin it.
         public static const SELF_MOD:String = "osfsettings";
         public static const OPEN_MENU:String = "openMenu";
+        // The prefix cannot occur in a schema mod ID.
+        public static const ALL_MODS:String = "@mods";
         public static function bound(code:uint):Boolean { return code != 255 && code != 0xFFFFFFFF && code != 0x7FFFFFFF; }
         public static function modified(code:uint):Boolean { return code != 0 && bound(code); }
         public static function identity(context:uint, action:String):String { return context + ":" + action; }
@@ -153,7 +155,8 @@ package
         {
             var result:Array = [], terms:Array = query.toLowerCase().match(/\S+/g) || [];
             for each (var row:Object in rows) {
-                if (source != "all" && (source == "game" ? Boolean(row.mod) : row.mod != source)) continue;
+                if (source == ALL_MODS && !row.mod || source == "game" && row.mod) continue;
+                if (source != "all" && source != "game" && source != ALL_MODS && row.mod != source) continue;
                 var hit:Boolean = key < 0;
                 if (!hit) for each (var record:Object in row.records) if (includes(record, key, Boolean(row.gamepad))) { hit = true; break; }
                 if (!hit) continue;

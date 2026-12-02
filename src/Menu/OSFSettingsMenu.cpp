@@ -45,11 +45,12 @@ namespace OSFSettings
         enum class Function : std::uintptr_t { GetRows = 1, SetBool, SetInt, SetFloat, SetEnum, Close, Startup, StartupFailed,
             SetKey, BeginKeyCapture, PollKeyCapture, CommitKeyCapture, CancelKeyCapture, BeginNativeBinding, EndNativeBinding, GetIssues,
             RequestBindings, PollBindings, TextInput, SetString, InvokeAction, Revision, Launch, GetLocalization, PollLaunch, OpenIssueModPage, Reset, GetGameplaySources,
-            CommitGameplayChange, CopyIssue, GetAppearance, SelectTheme };
+            CommitGameplayChange, CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage };
         // Movie-callable names and the dispatch id each one carries into Call.
         constexpr std::pair<const char*, Function> kMovieFunctions[]{
             { "getLocalization", Function::GetLocalization }, { "getRows", Function::GetRows },
             { "getAppearance", Function::GetAppearance }, { "selectTheme", Function::SelectTheme },
+            { "getLastPage", Function::GetLastPage }, { "setCurrentPage", Function::SetCurrentPage },
             { "getGameplaySources", Function::GetGameplaySources }, { "commitGameplayChange", Function::CommitGameplayChange },
             { "getIssues", Function::GetIssues }, { "openIssueModPage", Function::OpenIssueModPage }, { "copyIssue", Function::CopyIssue },
             { "invokeAction", Function::InvokeAction }, { "revision", Function::Revision },
@@ -73,6 +74,13 @@ namespace OSFSettings
         std::string ArgString(const RE::Scaleform::GFx::FunctionHandler::Params& params, std::uint32_t index)
         {
             return index < params.argCount && params.args[index].IsString() ? params.args[index].GetString() : "";
+        }
+
+        bool RememberLastPage()
+        {
+            const auto setting = SettingsService::Get().GetValue("osfsettings", "rememberLastPage");
+            const auto* enabled = setting ? std::get_if<bool>(&*setting) : nullptr;
+            return enabled && *enabled;
         }
 
         std::optional<std::int64_t> ParseInteger(std::string_view text)
@@ -221,6 +229,20 @@ namespace OSFSettings
             Text(*params.ret, "message", message);
             break;
         }
+        case Function::GetLastPage: {
+            if (RememberLastPage()) {
+                const auto location = LauncherService::Get().LastPage();
+                root->CreateObject(params.ret);
+                Text(*params.ret, "page", location.page);
+                Text(*params.ret, "section", location.section);
+            }
+            break;
+        }
+        case Function::SetCurrentPage:
+            if (params.argCount == 2 && params.args[0].IsString() && params.args[1].IsString()) {
+                m_currentPage = MenuPage{ ArgString(params, 0), ArgString(params, 1) };
+            }
+            break;
         case Function::GetAppearance: {
             const auto& themes = Runtime::Themes();
             const auto* active = themes.Active();
@@ -681,6 +703,7 @@ namespace OSFSettings
 
     void OSFSettingsMenu::OnRemovedFromMenuStack()
     {
+        if (m_currentPage) LauncherService::Get().RecordPage(RememberLastPage() ? *m_currentPage : MenuPage{});
         REX::INFO("LaunchTrace: Settings removed from menu stack (request={}, handoff={})", m_launch ? m_launch->requestId : 0, m_launch && m_launch->closing);
         ++*m_textRequests;
         m_textInputActive = false;

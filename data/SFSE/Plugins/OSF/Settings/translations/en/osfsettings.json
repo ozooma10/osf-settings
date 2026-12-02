@@ -6,6 +6,12 @@
       "label": "General"
     }
   },
+  "settings": {
+    "rememberLastPage": {
+      "label": "Remember last page",
+      "hint": "Reopen Mod Settings on the page and section you last visited."
+    }
+  },
   "hotkeys": {
     "openMenu": {
       "label": "Open mod settings"
@@ -174,6 +180,7 @@
     "bindings.saved": "Binding saved.",
     "bindings.numericUnavailable": "Numeric binding data unavailable.",
     "bindings.allSources": "All sources",
+    "bindings.allMods": "All Mods",
     "bindings.game": "Game",
     "bindings.mod": "Mod",
     "bindings.reservedSource": "Game - Reserved",

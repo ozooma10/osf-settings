@@ -36,6 +36,7 @@ package
         private var allRows:Array = [];
         private var issues:Array = [];
         private var rootPage:String = "mods";
+        private var pendingPage:Object;
         private var mods:Array = [];
         private var homePages:Array = [];
         private var groups:Array = [];
@@ -142,7 +143,7 @@ package
                 Localization.initialize(BGSCodeObj.getLocalization ? BGSCodeObj.getLocalization() : null);
                 if (BGSCodeObj.getAppearance) readAppearance();
                 menuStage = stage; buildMenu(); initialized = true;
-                // The menu opens in the sidebar, on Home.
+                if (BGSCodeObj.getLastPage) pendingPage = BGSCodeObj.getLastPage();
                 startupPhase = "populate settings"; refresh(false); focusNav(true);
                 startupPhase = "ready"; BGSCodeObj.startup(startupPhase);
             } catch (error:Error) {
@@ -414,11 +415,13 @@ package
             if (NavigationPane.key(nav.selected) != navSelection && nav.selected && nav.selected.kind != "section") {
                 navSelection = NavigationPane.key(nav.selected);
             }
+            if (BGSCodeObj.setCurrentPage) BGSCodeObj.setCurrentPage(modID ? "mod/" + modID : rootPage, groupID);
         }
         // Opening an entry changes the page at once; focus stays where it is.
         private function openEntry(item:Object):void
         {
             if (!item || item.kind == "heading") return;
+            pendingPage = null;
             clearValueEditing();
             launcher.releaseAccept();
             var mod:String = item.kind == "page" ? "" : item.kind == "mod" ? item.id : item.mod;
@@ -570,6 +573,7 @@ package
             if (appearance) definitions.push(appearanceRow());
             if (gameplayOptions) definitions = definitions.concat(gameplayOptions.rows);
             allRows = []; mods = [];
+            var builtInSettings:int = 0;
             var seen:Dictionary = new Dictionary(), bindingOwners:Dictionary = new Dictionary();
             for each (var row:Object in definitions) {
                 if (row.contextualAction) {
@@ -599,22 +603,45 @@ package
                     mod.interfaces++;
                 } else if (row.type == "hotkey") mod.hotkeys.push(row);
                 else if (row.type == "action") mod.actions++;
-                else mod.settings++;
+                else {
+                    mod.settings++;
+                    if (row.mod == KeybindingsData.SELF_MOD && (row.appearance || row.key == "rememberLastPage")) builtInSettings++;
+                }
             }
             for each (row in allRows) if (row.type == "launcher" && seen[pageOf(row)]) seen[pageOf(row)].interfaces++;
-            // A hotkey-only self page can occur with an older bridge. Built-in Appearance keeps
-            // the self page in the sidebar, but Home lists it only with other content.
+            // Keep framework preferences in the sidebar even when Home has no other mods.
             var hasContent:Function = function(builtIn:int):Function {
                 return function(item:Object, index:int, source:Array):Boolean {
                     return item.mod != KeybindingsData.SELF_MOD || item.settings > builtIn || item.actions > 0 || item.contributors.length > 0;
                 };
             };
             mods = mods.filter(hasContent(0));
-            homePages = mods.filter(hasContent(appearance ? 1 : 0));
+            homePages = mods.filter(hasContent(builtInSettings));
             for each (mod in mods) { mod.summary = summaryParts(mod).join("  |  "); mod.chips = summaryParts(mod, false); }
-            if (!seen[modID]) modID = "";
+            if (modID && !seen[modID]) {
+                rootPage = "mods"; modID = groupID = ""; navSelection = "page/mods";
+            }
+            if (pendingPage) restorePage(seen);
             buildTabs();
             populate(preserve); updateNav();
+        }
+        private function restorePage(seen:Dictionary):void
+        {
+            var page:String = String(pendingPage.page);
+            if (page.indexOf("mod/") == 0) {
+                var owner:String = page.substr(4);
+                if (seen[owner]) {
+                    modID = owner; groupID = String(pendingPage.section || "");
+                    navSelection = groupID ? "section/" + owner + "/" + groupID : page;
+                } else if (owner.indexOf("gameplay/") == 0 && gameplayOptions && !gameplayOptions.published) {
+                    // The engine can publish gameplay rows after the first menu frame.
+                    return;
+                }
+            } else if (page == "bindings" || page == "issues") {
+                rootPage = page; navSelection = "page/" + page;
+                if (bindingsPage()) keybindings.open();
+            }
+            pendingPage = null;
         }
         private function showSections():Boolean
         {

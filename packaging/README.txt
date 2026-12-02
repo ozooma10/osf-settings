@@ -9,6 +9,10 @@ directory: SFSE, Interface and Scripts belong directly under Data.
 Launch through SFSE, load a save, then choose MOD SETTINGS in Pause.
 The opening key defaults to F10. Rebind it in the KEYBINDINGS tab; saved custom
 bindings take precedence over the default.
+Mod Settings opens on Home by default. Enable Remember last page under
+OSF Settings > General to return to your last page and section.
+On the KEYBINDINGS page, choose All Mods in the source filter to see bindings
+from every mod together.
 When binding a controller button, any button you press (including B) is
 assigned. Press Escape on the keyboard to cancel instead.
 No ESM/ESP activation is required for the framework itself.
@@ -27,7 +31,7 @@ Choosing a palette repaints the menu immediately. Reset
 restores Default. The selected ID is saved in preferences/appearance.json under
 the Settings folder in Documents. A missing pack uses Default until it returns.
 
-ALL MODS lists supporting mods. Settings save automatically; individual reset
+HOME lists supporting mods. Settings save automatically; individual reset
 restores the mod author's default. Text drafts save with Enter/SAVE and can be
 cancelled. A setting marked as requiring a restart takes effect when its owning
 mod applies it after restarting Starfield.

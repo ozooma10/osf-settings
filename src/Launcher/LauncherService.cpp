@@ -98,6 +98,7 @@ namespace OSFSettings
         std::lock_guard lock(m_mutex);
         m_dataPath = directory / "internal.json";
         m_historyDirty = false;
+        m_lastPage = {};
         m_recent.clear();
         m_revision++;
         const auto warn = [&](std::string_view problem) { REX::WARN("Launcher history {}: {}", m_dataPath.string(), problem); };
@@ -109,6 +110,13 @@ namespace OSFSettings
         }
         const auto document = nlohmann::json::parse(input, nullptr, false);
         if (document.is_discarded()) return warn("invalid JSON");
+        const auto last = document.find("lastPage");
+        if (last != document.end() && last->is_object()) {
+            const auto page = last->find("page"), section = last->find("section");
+            if (page != last->end() && page->is_string() && section != last->end() && section->is_string()) {
+                m_lastPage = { page->get<std::string>(), section->get<std::string>() };
+            }
+        }
         const auto history = document.find("recentLaunchers");
         if (history == document.end() || !history->is_array() || history->size() > 256) return warn("invalid history format");
         std::vector<std::pair<std::string, std::string>> recent;
@@ -132,13 +140,30 @@ namespace OSFSettings
         for (const auto& [mod, id] : m_recent) {
             recent.push_back({{"mod", mod}, {"id", id}});
         }
-        const nlohmann::json document = {{"recentLaunchers", recent}};
+        nlohmann::json document = {{"recentLaunchers", recent}};
+        if (m_lastPage != MenuPage{}) document["lastPage"] = {{"page", m_lastPage.page}, {"section", m_lastPage.section}};
         std::string error;
         if (!Persistence::WriteAtomic(m_dataPath, document.dump(2) + '\n', error)) {
             REX::WARN("Launcher history {}: {}", m_dataPath.string(), error);
             return;
         }
         m_historyDirty = false;
+    }
+
+    MenuPage LauncherService::LastPage() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_lastPage;
+    }
+
+    void LauncherService::RecordPage(MenuPage page)
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_lastPage != page) {
+            m_lastPage = std::move(page);
+            m_historyDirty = true;
+        }
+        SaveHistory();
     }
 
     bool LauncherService::RecordOpened(std::string_view mod, std::string_view id)

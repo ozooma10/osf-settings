@@ -425,6 +425,10 @@ package
                 case 42:
                     findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 43:
+                    require(list.entryCount == 8 && Object(findNamed(menu,"keybindingsPage")).filtered().every(
+                        function(row:Object, index:int, rows:Array):Boolean { return Boolean(row.mod); }),
+                        "All Mods includes bindings from every registered mod and excludes game and reserved rows");
+                    findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
                     require(list.entryCount == 33,"Game source filter includes reserved bindings");
                     var mouse:TextField = searchField();
                     mouse.text = "mouse"; mouse.dispatchEvent(new Event(Event.CHANGE)); break;
@@ -454,6 +458,8 @@ package
                 case 49:
                     require(list.entryCount == 1 && list.selectedEntry.row.action == "preview/long","long labels remain selectable with both native slots");
                     capture("keybindings-long-label");
+                    findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    require(list.entryCount == 1 && list.selectedEntry.row.mod == "navigation", "All Mods combines with search");
                     findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
                     findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 50:
@@ -549,6 +555,8 @@ package
                     step = 310; break;
                 case 310:
                     require(list.entryCount == 3, "context actions use one row each");
+                    findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    require(list.entryCount == 3, "All Mods includes contextual actions");
                     list.selectedIndex = indexOf("speedUp"); break;
                 case 311:
                     var sceneRow:Object = list.selectedEntry.row;
@@ -824,8 +832,10 @@ package
                     require(!launcher.visible && list.visible && list.y == menu.loaderInfo.applicationDomain.getDefinition("MenuStyle").LIST_TOP && !list.disableInput, "no interfaces restores the full settings list");
                     capture("home-no-interfaces");
                     Object(menu).BGSCodeObj.getRows = function():Array {
-                        // OSF Settings' own hotkey alone leaves Home with nothing to list.
-                        return [{type:"hotkey", mod:"osfsettings", modTitle:"OSF Settings", modDescription:"", group:"general", groupTitle:"General",
+                        // The framework's own controls stay accessible from the sidebar.
+                        return [{type:"bool", mod:"osfsettings", modTitle:"OSF Settings", group:"General", groupTitle:"General",
+                            key:"rememberLastPage", title:"Remember last page", value:false, defaultValue:false, editable:true},
+                            {type:"hotkey", mod:"osfsettings", modTitle:"OSF Settings", modDescription:"", group:"General", groupTitle:"General",
                             key:"openMenu", action:"osfsettings/openMenu", registered:true, title:"Open mod settings", hint:"", defaultName:"Unbound"}];
                     };
                     Object(menu).BGSCodeObj.revision = function():String { return "empty"; }; break;
@@ -1066,6 +1076,7 @@ package
                     break;
                 case 84:
                     require(loadingCaptionVisible() && !launcher.mouseChildren, "Loading remains visible across closing frames");
+                    checkPageHistory();
                     menu.removeEventListener(Event.ENTER_FRAME, advance);
                     trace("[verify] PASS"); break;
                 }
@@ -1074,6 +1085,49 @@ package
             } catch (error:Error) {
                 menu.removeEventListener(Event.ENTER_FRAME, advance); trace("[verify] FAIL " + error);
             }
+        }
+        private function checkPageHistory():void
+        {
+            var movie:Class = menu.loaderInfo.applicationDomain.getDefinition("OSFSettingsMenu") as Class;
+            var bridge:Object = {};
+            for (var name:String in Object(menu).BGSCodeObj) bridge[name] = Object(menu).BGSCodeObj[name];
+            var saved:Object, current:Object;
+            bridge.getLastPage = function():Object { return saved; };
+            bridge.setCurrentPage = function(page:String, section:String):void { current = {page:page, section:section}; };
+            var reopen:Function = function():MovieClip {
+                var instance:MovieClip = new movie();
+                Object(instance).BGSCodeObj = bridge;
+                menu.parent.addChild(instance);
+                Object(instance).onCodeObjCreate();
+                return instance;
+            };
+            var instance:MovieClip = reopen();
+            require(current.page == "mods", "a fresh menu opens on Home by default");
+            instance.dispatchEvent(new Event(Event.ENTER_FRAME));
+            var modEntry:DisplayObject = findNamed(instance,"mod/design-preview");
+            require(modEntry != null, "the new menu lists the installed mod");
+            modEntry.dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+            require(findNamed(instance,"Camera") != null, "opening the mod exposes its Camera section");
+            findNamed(instance,"Camera").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+            saved = current;
+            instance.parent.removeChild(instance);
+            instance = reopen();
+            require(saved.page == "mod/design-preview" && saved.section == "Camera" && current.page == saved.page &&
+                current.section == saved.section && Object(findNamed(instance,"navigation")).selected.tab == "Camera",
+                "reopening restores the visited mod section in the sidebar");
+            instance.parent.removeChild(instance);
+            saved = {page:"mod/design-preview", section:"removed"};
+            instance = reopen();
+            require(current.page == saved.page && current.section == "", "a removed section opens its mod page");
+            instance.parent.removeChild(instance);
+            saved = {page:"mod/removed", section:"Camera"};
+            instance = reopen();
+            require(current.page == "mods", "a removed mod opens Home");
+            instance.parent.removeChild(instance);
+            saved = {page:"bindings", section:""};
+            instance = reopen();
+            require(current.page == "bindings" && findNamed(instance,"keybindingsPage").visible, "reopening Keybindings starts its page");
+            instance.parent.removeChild(instance);
         }
         private function readyForStep():Boolean
         {

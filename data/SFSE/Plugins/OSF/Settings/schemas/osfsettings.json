@@ -2,7 +2,17 @@
   "schemaVersion": 1,
   "title": "OSF Settings",
   "nexusModId": 18326,
-  "groups": {},
+  "groups": {
+    "General": [
+      {
+        "key": "rememberLastPage",
+        "type": "bool",
+        "label": "Remember last page",
+        "hint": "Reopen Mod Settings on the page and section you last visited.",
+        "default": false
+      }
+    ]
+  },
   "hotkeys": {
     "openMenu": {
       "label": "Open mod settings",

@@ -40,8 +40,13 @@ int main()
         checks += TestDependencyVersions();
         checks += TestExtensionPages();
         std::ifstream example("data/SFSE/Plugins/OSF/Settings/schemas/osfsettings.json");
-        const auto document = Json::parse(example);
+        const auto builtIn = Json::parse(example);
         std::string error;
+        const auto settings = SettingsJson::ParseSchema(builtIn, "osfsettings", error);
+        const auto* remember = settings ? settings->FindSetting("rememberLastPage") : nullptr;
+        const auto* toggle = remember ? std::get_if<BoolDefinition>(&remember->definition) : nullptr;
+        check(toggle && !toggle->defaultValue, "Remember last page is a boolean preference that defaults off");
+        const Json document = {{"groups", Json::object()}, {"hotkeys", builtIn.at("hotkeys")}};
         const auto parsed = SettingsJson::ParseSchema(document, "osfsettings", error);
         check(parsed && error.empty() && parsed->hotkeys.size() == 1, "example declaration loads");
         const auto& action = parsed->hotkeys.front();

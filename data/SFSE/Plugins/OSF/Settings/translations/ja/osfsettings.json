@@ -6,6 +6,12 @@
       "label": "一般"
     }
   },
+  "settings": {
+    "rememberLastPage": {
+      "label": "前回のページを記憶",
+      "hint": "MOD設定を開くと、前回表示していたページとセクションに戻ります。"
+    }
+  },
   "hotkeys": {
     "openMenu": {
       "label": "MOD設定を開く"
@@ -141,6 +147,7 @@
     "bindings.saved": "割り当てを保存しました。",
     "bindings.numericUnavailable": "キー割り当ての数値データを取得できません。",
     "bindings.allSources": "すべての登録元",
+    "bindings.allMods": "すべてのMOD",
     "bindings.game": "ゲーム",
     "bindings.mod": "MOD",
     "bindings.clearFilters": "絞り込みを解除",
