@@ -9,7 +9,9 @@ namespace OSFSettings
     SettingsError ContextHotkeys::SetEnabled(std::string_view mod, std::string_view id, bool enabled)
     {
         auto& service = SettingsService::Get();
-        if (!service.IsReady() || !m_routing.load()) return SettingsError::NotReady;
+        if (!service.IsReady()) return SettingsError::NotReady;
+        // The translation hook installs at plugin load, before the service is ready, or not at all.
+        if (!m_routing.load()) return SettingsError::Unavailable;
         const auto folded = FoldAscii(id);
         const auto binding = service.Inspect(mod, [&](const ModSettings* record) -> std::optional<std::pair<std::string, Active>> {
             if (!record || record->schema.hidden) return {};

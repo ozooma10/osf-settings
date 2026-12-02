@@ -1,7 +1,6 @@
 #include "Acceptance.h"
 #include "Harness/TestHarness.h"
 #include "../../sdk/OSFSettingsRegistry.h"
-#include "../../sdk/OSFSettings_ContextHotkeys.h"
 #include "../../sdk/OSFSettings_Diagnostics.h"
 #include "../../sdk/OSFSettings_Launcher.h"
 #include "Actions/ActionService.h"
@@ -130,9 +129,8 @@ namespace OSFSettings::TestHarness
             const auto operation = args.at("operation").get<std::string>();
             if (operation == "contextHotkeys") {
                 constexpr auto fixture = "osfcontexttest";
-                auto enable = reinterpret_cast<API::SetContextHotkeyEnabledFn>(
-                    GetProcAddress(GetModuleHandleW(L"OSFSettings.dll"), API::kSetContextHotkeyEnabledExport));
-                if (!enable) throw std::runtime_error("context-hotkey-export-unavailable");
+                if (!settings.Has(API::kContextHotkeysVersion)) throw std::runtime_error("context-hotkey-api-unavailable");
+                const auto enable = [&](const char* mod, const char* id, bool on) { return settings.SetContextHotkeyEnabled(mod, id, on); };
                 if (!contextListener) {
                     Require(settings.RegisterHotkey(fixture, "primary", OnContextPress, nullptr));
                     contextListener = true;

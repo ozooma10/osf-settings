@@ -1,3 +1,4 @@
+#include "API/SettingsApi.h"
 #include "Input/ContextHotkeys.h"
 #include "Input/KeyCapture.h"
 #include "Settings/Localization.h"
@@ -85,7 +86,15 @@ int main()
         const auto enable = [&](const char* id, bool on) {
             expect(context.SetEnabled("example", id, on) == SettingsError::None, "enable declared action");
         };
+        API::SettingsApi api(settings, input);
+        expect(api.SetContextHotkeyEnabled("example", "advance", true) == API::Status::Unavailable && !context.IsEnabled("example", "advance"),
+            "without the input hook, enabling reports Unavailable instead of NotReady");
+        expect(api.SetContextHotkeyEnabled(nullptr, "advance", true) == API::Status::InvalidArgument &&
+            api.SetContextHotkeyEnabled("example", "bad id", true) == API::Status::InvalidArgument, "the C++ interface validates its arguments");
         context.EnableRouting();
+        expect(api.SetContextHotkeyEnabled("example", "advance", true) == API::Status::Ok && context.IsEnabled("example", "advance") &&
+            api.SetContextHotkeyEnabled("example", "advance", false) == API::Status::Ok && !context.IsEnabled("example", "advance"),
+            "the C++ interface reaches the same contexts as Papyrus");
         const auto event = [&](std::uint32_t device, std::uint32_t instance, std::uint32_t key,
                                float value, float held, bool gameplay) {
             const auto name = context.Resolve(device, instance, key, value, held, gameplay);

@@ -77,7 +77,17 @@ OSF Settings stores the assignments as your mod's settings `hotkey.advance` and 
 
 To keep assignments players already saved in an existing key setting, name it with `key`, for example `"key": "keys.advance"`. That setting then holds the primary keyboard/mouse slot and supplies the default, `allowMouse` and group, so leave those off the hotkey. `alternateKey` does the same for the alternate slot. The controller slots add `.gamepad` to these names.
 
-Register a callback with `RegisterHotkey`, or use `RegisterHotkeyStatic` from Papyrus. Then call `OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)` when the player can act, and pass `false` when permission ends. Native clients can resolve the optional `OSFSettings_SetContextHotkeyEnabledV1` export using the signature in `sdk/OSFSettings_ContextHotkeys.h`. Activation starts off and clears on world replacement. Re-establish the applicable context after loading.
+Register a callback with `RegisterHotkey`, or use `RegisterHotkeyStatic` from Papyrus. Then turn the action on when the player can act, and off when permission ends:
+
+```cpp
+settings.SetContextHotkeyEnabled("yourMod", "advance", true);  // C++ client
+```
+
+```papyrus
+OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)
+```
+
+Activation starts off and clears on world replacement. Re-establish the applicable context after loading. The C++ call needs OSF Settings 1.2.0 (API 1.1); with an older OSF Settings, or if the input hook doesn't support the game version, it returns `Unavailable`.
 
 A fresh press with a single active action and a registered listener fires once. Settings claims its repeats and release through deactivation. Multiple active contextual actions on the same button leave the press to gameplay. Input capture and paused gameplay take precedence over new presses.
 

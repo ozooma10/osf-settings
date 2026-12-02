@@ -73,6 +73,7 @@ namespace OSFSettings::Papyrus
         case SettingsError::SaveFailed: return "SaveFailed";
         case SettingsError::UnknownSubscription: return "UnknownSubscription";
         case SettingsError::UnknownHotkey: return "UnknownHotkey";
+        case SettingsError::Unavailable: return "Unavailable";
         default: return "InternalError";
         }
     }

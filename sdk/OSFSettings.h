@@ -11,8 +11,10 @@ namespace OSFSettings::API
 {
     // Packed major.minor ABI versions, independent of the plugin release version.
     // The initial contract stays at 1.0 until launch. After launch, existing slots, signatures and status values are frozen; additions require a minor bump.
-    inline constexpr std::uint32_t kVersion = 0x00010000u;
+    inline constexpr std::uint32_t kVersion = 0x00010001u;
     inline constexpr std::uint32_t kBaseVersion = 0x00010000u;
+    // 1.1 adds SetContextHotkeyEnabled and Status::Unavailable.
+    inline constexpr std::uint32_t kContextHotkeysVersion = 0x00010001u;
     inline constexpr wchar_t kModuleName[] = L"OSFSettings.dll";
     inline constexpr char kRequestExportName[] = "OSFSettings_RequestAPI";
     inline constexpr std::uint32_t kUnboundKey = 0xFF; // Allowed only when the schema permits unbinding.
@@ -54,7 +56,8 @@ namespace OSFSettings::API
         AlreadyRegistered = 14,
         UnknownInvocation = 15,
         UnknownLauncher = 16,
-        UnknownLaunchRequest = 17
+        UnknownLaunchRequest = 17,
+        Unavailable = 18 // This installation cannot provide the feature; retrying will not help.
     };
 
     using Subscription = std::uint64_t; // Zero is never a valid subscription.
@@ -129,6 +132,11 @@ namespace OSFSettings::API
         virtual Status CompleteAction(Invocation invocation, bool succeeded, const char* message) noexcept = 0;
 
         virtual Status GetLanguage(char* out, std::uint32_t capacity, std::uint32_t* required) noexcept = 0;
+
+        // ABI 1.1. Turns a contextual hotkey (a hotkeys declaration with a context) on while the player can use it,
+        // and off when that ends. Register its callback with RegisterHotkey. Contexts start off and clear when a save
+        // loads. Unavailable: the input hook did not install on this game version.
+        virtual Status SetContextHotkeyEnabled(const char* mod, const char* id, bool enabled) noexcept = 0;
 
     protected:
         ~ISettings() = default;
@@ -262,6 +270,12 @@ namespace OSFSettings::API
         Status RegisterHotkey(const char* mod, const char* id, HotkeyFn callback, void* context) const noexcept
         {
             return m_api ? m_api->RegisterHotkey(mod, id, callback, context) : Status::NotReady;
+        }
+        // Unavailable when the loaded OSF Settings predates ABI 1.1.
+        Status SetContextHotkeyEnabled(const char* mod, const char* id, bool enabled) const noexcept
+        {
+            if (!m_api) return Status::NotReady;
+            return Has(kContextHotkeysVersion) ? m_api->SetContextHotkeyEnabled(mod, id, enabled) : Status::Unavailable;
         }
 
         Status ReadRegistry(const char* mod, RegistryFn callback, void* context) const noexcept
