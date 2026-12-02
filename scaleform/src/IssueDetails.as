@@ -33,6 +33,8 @@ package
         private var modPage:Sprite;
         private var modPageText:TextField;
         private var confirmHint:MovieClip;
+        // One native hint for the menu's lifetime, moved into each rebuilt button instead of creating another vanilla clip.
+        private var sharedHint:MovieClip;
         private var hovered:Boolean = false;
         private var mousePressed:Boolean = false;
         private var actionFocused:Boolean = false;
@@ -40,6 +42,8 @@ package
         private var releaseStage:Stage;
         // The hint geometry last laid out; null until the button is laid out once.
         private var hintBounds:Rectangle;
+        private var measuredWidth:Number;
+        private var measuredHeight:Number;
         private var hintFocused:Boolean;
         private var hintOffset:Number;
         // Label and value pairs for the selected report; open state lasts while browsing reports.
@@ -236,7 +240,9 @@ package
             button.buttonMode = true; button.mouseChildren = false; button.x = INSET; button.y = extent;
             modPageText = centered(tr("buttons.openModPage"), MenuStyle.VALUE_SIZE + 4, MenuPalette.active.ink, true);
             button.addChild(modPageText);
-            confirmHint = makeConfirmHint(); confirmHint.name = "issueConfirmHint";
+            if (!sharedHint) { sharedHint = makeConfirmHint(); sharedHint.name = "issueConfirmHint"; }
+            Object(sharedHint).ButtonColor = MenuPalette.active.ink; // Follows theme changes, which rebuild the button.
+            confirmHint = sharedHint;
             button.addChild(confirmHint);
             button.addEventListener(MouseEvent.ROLL_OVER, modPageHover);
             button.addEventListener(MouseEvent.ROLL_OUT, modPageHover);
@@ -300,8 +306,12 @@ package
         {
             if (!modPage || !confirmHint) return;
             confirmHint.visible = actionFocused;
-            var bounds:Rectangle = confirmHint.getBounds(confirmHint);
             var offset:Number = mousePressed && hovered || confirmHeld ? 2 : 0;
+            // This runs every frame. Reading width and height allocates nothing, so measure bounds only when they change.
+            if (hintBounds && hintFocused == actionFocused && hintOffset == offset &&
+                measuredWidth == confirmHint.width && measuredHeight == confirmHint.height) return;
+            var bounds:Rectangle = confirmHint.getBounds(confirmHint);
+            measuredWidth = confirmHint.width; measuredHeight = confirmHint.height;
             if (hintBounds && hintBounds.equals(bounds) && hintFocused == actionFocused && hintOffset == offset) return;
             hintBounds = bounds; hintFocused = actionFocused; hintOffset = offset;
             var hintWidth:Number = actionFocused ? bounds.width + 18 : 0;

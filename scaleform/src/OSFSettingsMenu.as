@@ -541,8 +541,7 @@ package
             // Display only: the existing footer owns Accept, so it can fire only once.
             hint.mouseEnabled = hint.mouseChildren = false;
             Object(hint).SetButtonData(new buttonDataClass("", new userEventClass("Accept")));
-            Object(hint).ButtonColor = MenuPalette.active.ink;
-            return hint;
+            return hint; // IssueDetails keeps this one clip and applies the theme's ink.
         }
         private function updateButton(name:String, text:String, visible:Boolean):Boolean
         {
