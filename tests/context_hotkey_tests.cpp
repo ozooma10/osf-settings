@@ -97,8 +97,9 @@ int main()
             "the C++ interface reaches the same contexts as Papyrus");
         const auto event = [&](std::uint32_t device, std::uint32_t instance, std::uint32_t key,
                                float value, float held, bool gameplay) {
-            const auto name = context.Resolve(device, instance, key, value, held, gameplay);
-            if (name.empty()) return false;
+            context.RefreshBindings(); // The dispatcher's per-frame refresh; input translation never reads settings.
+            std::string name;
+            if (!context.Resolve(device, instance, key, value, held, gameplay, name)) return false;
             const NativeHotkeys::Action action{name, "example", name.substr(name.find('/') + 1), {}, nullptr, true};
             input.ProcessButton(key, action, value, held, device, instance);
             return true;
@@ -154,6 +155,9 @@ int main()
         const auto r3 = [&] { return event(2, 0, 128, 1, 0, true); };
         expect(!middle(1) && !r3(), "inactive default mouse and controller presses pass through");
         enable("freecam", true);
+        std::string claimed;
+        expect(context.Resolve(1, 0, 2, 1, 0, true, claimed) && claimed.ends_with("freecam") &&
+            context.Resolve(1, 0, 2, 0, 1, true, claimed), "a newly enabled context is bound before the next refresh");
         expect(!event(0, 0, 4, 1, 0, true) && !event(1, 0, 0x800, 1, 0, true), "device and wheel cannot alias mouse button");
         expect(middle(1) && middle(1, 1) && middle(0, 2) && r3() && cameraCount == 2, "middle mouse and R3 each dispatch once");
         expect(settings.SetValue("example", "camera", KeyBinding{5}) == SettingsError::None &&
@@ -188,6 +192,9 @@ int main()
         context.ResetWorld();
         expect(!middle(1) && !r3(), "world reset revokes camera on both devices");
         expect(event(2, 3, 0x8000, 0, 1, true) && !event(2, 3, 0x8000, 1, 0, true), "world reset revokes permission");
+        expect(context.HasInput(), "unreleased claims keep routing their releases after a world reset");
+        context.ResetHeld();
+        expect(!context.HasInput(), "with nothing enabled or held, the input hook skips Resolve");
         std::filesystem::create_directories(root / "translations" / "en");
         std::ofstream(root / "translations" / "en" / "example.json") <<
             R"({"hotkeys":{"freecam":{"label":"Kamera","context":"Szene"}},"settings":{"camera":{"label":"Ignored"}}})";

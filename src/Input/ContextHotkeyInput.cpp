@@ -13,10 +13,21 @@ namespace OSFSettings::HotkeyInput
         using Translator = REL::THook<void(RE::ControlMap*, RE::InputEvent*)>;
         std::optional<Translator> translator;
 
+        // A held button is renamed every frame. Intern each event name once so that is a reference-count copy,
+        // not a string-pool lookup. Leaked like BlockingMenuOpen's names: they must outlive the pool at shutdown.
+        const RE::BSFixedString& Interned(const std::string& name)
+        {
+            thread_local auto* names = new std::map<std::string, RE::BSFixedString, std::less<>>;
+            auto found = names->find(name);
+            if (found == names->end()) found = names->emplace(name, RE::BSFixedString(name.c_str())).first;
+            return found->second;
+        }
+
         void Translate(RE::ControlMap* map, RE::InputEvent* event)
         {
             (*translator)(map, event);
             auto& contexts = ContextHotkeys::Get();
+            // HasInput is a lock-free check, so input costs nothing while no context is enabled or held.
             if (!event || event->eventType != RE::InputEvent::EventType::kButton ||
                 (event->deviceType != RE::InputEvent::DeviceType::kKeyboard && event->deviceType != RE::InputEvent::DeviceType::kMouse &&
                  event->deviceType != RE::InputEvent::DeviceType::kGamepad) ||
@@ -27,12 +38,12 @@ namespace OSFSettings::HotkeyInput
             const auto* ui = RE::UI::GetSingleton();
             const bool gameplay = button->value > 0 && button->heldDownSecs == 0 && ui && ui->pauseRequestCount == 0 &&
                 !NativeBindingEditor::IsActive() && !BlockingMenuOpen(*ui);
-            const auto name = contexts.Resolve(static_cast<std::uint32_t>(event->deviceType), event->deviceID,
-                button->idCode, button->value, button->heldDownSecs, gameplay);
-            if (name.empty()) return;
+            thread_local std::string name; // Reused, so held frames do not allocate.
+            if (!contexts.Resolve(static_cast<std::uint32_t>(event->deviceType), event->deviceID,
+                button->idCode, button->value, button->heldDownSecs, gameplay, name)) return;
 
             // Name only this queued event. MenuControls later delivers its callback outside the translation lock.
-            button->strUserEvent = name.c_str();
+            button->strUserEvent = Interned(name);
             button->disabled = false;
         }
 

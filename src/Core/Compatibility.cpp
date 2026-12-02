@@ -3,6 +3,7 @@
 #include "Settings/SettingsService.h"
 #include "SFSE/API.h"
 
+#include <atomic>
 #include <mutex>
 
 namespace OSFSettings
@@ -11,11 +12,13 @@ namespace OSFSettings
     {
         // Serialize startup/localization and dispatcher reports so an older snapshot cannot win.
         static std::mutex mutex;
-        static std::optional<std::uint64_t> reportedRevision;
-        std::lock_guard lock(mutex);
+        // No schema has the sentinel revision. The dispatcher calls this every frame, so check before locking.
+        static std::atomic_uint64_t reportedRevision{ ~std::uint64_t{} };
         auto& settings = SettingsService::Get();
+        if (reportedRevision.load() == settings.SchemaRevision()) return;
+        std::lock_guard lock(mutex);
         const auto revision = settings.SchemaRevision();
-        if (reportedRevision == revision) return;
+        if (reportedRevision.load() == revision) return;
         auto& diagnostics = DiagnosticsService::Get();
         auto mods = settings.Snapshot();
         auto extensions = ExtensionIssues(mods);

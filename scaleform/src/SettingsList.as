@@ -65,7 +65,8 @@ package
                         uType:types.SDT_LINK, sliderData:{fValue:0, sDisplayValue:""}, stepperData:{aStepperOptions:[], uIndex:0}, checkBoxData:{bChecked:false}});
                 }
                 var slider:Boolean = settings && NumericSetting.isSlider(row);
-                var text:String = String(row.title).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                // split/join, not RegExp: it runs per row on every search keystroke, and Scaleform's RegExp is slower and less reliable.
+                var text:String = String(row.title).split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;");
                 // The vanilla entry multiplies fValue by 100; our slider stores integer offsets.
                 data.push({row:row, sText:text, uID:data.length, bDisabled:false, bShowSpinner:false,
                     uCategory:0, bEnabled:!settings || row.editable, bSubSetting:false,
