@@ -91,13 +91,12 @@ namespace OSFSettings
         struct Consumer
         {
             std::string name;
-            SettingsVersion minimum;
-            bool optional{}; // Only an installed provider is checked against the minimum.
+            DependencyRequirement requirement;
         };
         std::map<std::string, std::vector<Consumer>> consumers;
         for (const auto& mod : settings) {
             for (const auto& [id, requirement] : mod.schema.dependencies) {
-                consumers[id].push_back({ DisplayName(mod.schema), requirement.minimum, requirement.optional });
+                consumers[id].push_back({ DisplayName(mod.schema), requirement });
             }
         }
         // Mods whose own settings file failed to load: installed, but with no manifest to compare.
@@ -109,7 +108,7 @@ namespace OSFSettings
             const auto stem = error.file.stem().u8string();
             broken.insert(FoldAscii({ reinterpret_cast<const char*>(stem.data()), stem.size() }));
             for (const auto& [id, requirement] : error.dependencies) {
-                consumers[id].push_back({ file, requirement.minimum, requirement.optional });
+                consumers[id].push_back({ file, requirement });
             }
         }
 
@@ -121,29 +120,34 @@ namespace OSFSettings
             if (installed && !provider->schema.version) continue;
             // A provider that failed to load is not missing; its schema failure is already reported.
             if (!installed && broken.contains(id)) continue;
-            std::optional<SettingsVersion> highest;
+            std::optional<SettingsVersion> highest; // Empty while every unmet consumer accepts any version.
             std::vector<std::string> affected;
-            for (const auto& [name, minimum, optional] : wanted) {
-                if (installed ? minimum <= *provider->schema.version : optional) continue;
-                highest = std::max(highest.value_or(minimum), minimum);
-                affected.push_back(name);
+            // The provider's own page wins; otherwise the first consumer that names one.
+            std::uint32_t nexusModId = installed ? provider->schema.nexusModId : 0;
+            for (const auto& [consumer, requirement] : wanted) {
+                if (!nexusModId) nexusModId = requirement.nexusModId;
+                const bool satisfied = installed ? !requirement.minimum || *requirement.minimum <= *provider->schema.version : requirement.optional;
+                if (satisfied) continue;
+                if (requirement.minimum) highest = std::max(highest.value_or(*requirement.minimum), *requirement.minimum);
+                affected.push_back(consumer);
             }
-            if (!highest) continue;
+            if (affected.empty()) continue;
             const auto name = installed ? DisplayName(provider->schema) : id;
+            const auto required = highest ? highest->String() : std::string();
             issues.push_back({
                 .modId = "osfsettings",
                 .id = "dependency:" + id,
                 .severity = IssueSeverity::Warning,
                 .title = tr(installed ? "issues.dependencyUpdate" : "issues.dependencyMissing", {{ "mod", name }}),
                 .impact = tr(installed ? "issues.dependencyUpdateImpact" : "issues.dependencyMissingImpact", {{ "mod", name }}),
-                .nextSteps = tr(installed ? "issues.dependencyUpdateSteps" : "issues.dependencyMissingSteps",
-                    {{ "mod", name }, { "version", highest->String() }}),
-                .nexusModId = installed ? provider->schema.nexusModId : 0,
+                .nextSteps = tr(installed ? "issues.dependencyUpdateSteps" : highest ? "issues.dependencyMissingSteps" : "issues.dependencyMissingStepsAny",
+                    {{ "mod", name }, { "version", required }}),
+                .nexusModId = nexusModId,
                 .reason = installed ? "" : tr("issues.dependencyMissingReason", {{ "mod", id }}),
                 .note = tr("issues.dependencyNote"),
                 .affectedMods = std::move(affected),
                 .installedVersion = installed ? provider->schema.version->String() : "",
-                .requiredVersion = highest->String()
+                .requiredVersion = required
             });
         }
         return issues;

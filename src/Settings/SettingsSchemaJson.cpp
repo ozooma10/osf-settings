@@ -187,10 +187,34 @@ namespace OSFSettings::SettingsJson
             DependencyVersions result;
             if (const auto dependencies = document.find("dependencies"); dependencies != document.end()) {
                 Require(dependencies->is_object(), "dependencies must be an object mapping settings mod ids to minimum versions");
-                for (const auto& [id, minimum] : dependencies->items()) {
+                for (const auto& [id, value] : dependencies->items()) {
                     Require(IsValidModId(id) && id != "internal", "dependency must name a settings mod id: " + id);
-                    result.emplace(id, DependencyRequirement{ ReadVersion(minimum, "dependency " + id) });
+                    const auto name = "dependency " + id;
+                    Require(value.is_string() || value.is_object(),
+                        name + " must be \"*\", a major.minor.patch version, or an object with version and nexusModId");
+                    DependencyRequirement requirement;
+                    // The object form adds the provider's Nexus page, so a missing provider can still be linked.
+                    const nlohmann::ordered_json* version = &value;
+                    if (value.is_object()) {
+                        for (const auto& [field, unused] : value.items()) {
+                            Require(field == "version" || field == "nexusModId", name + " has an unknown field: " + field);
+                        }
+                        const auto nexusModId = ReadInteger(value, "nexusModId").value_or(0);
+                        Require(nexusModId >= 0 && nexusModId <= UINT32_MAX, name + " nexusModId must be an unsigned 32-bit integer");
+                        requirement.nexusModId = static_cast<std::uint32_t>(nexusModId);
+                        const auto found = value.find("version");
+                        version = found != value.end() ? &*found : nullptr;
+                    }
+                    // "*" or an omitted object version accepts any installed release.
+                    if (version && !(version->is_string() && version->get_ref<const std::string&>() == "*")) {
+                        requirement.minimum = ReadVersion(*version, name);
+                    }
+                    result.emplace(id, requirement);
                 }
+            }
+            // OSF Settings 1.1 schemas declared their minimum here. An explicit dependency wins.
+            if (const auto legacy = document.find("expectedSettingsVersion"); legacy != document.end()) {
+                result.try_emplace("osfsettings", DependencyRequirement{ ReadVersion(*legacy, "expectedSettingsVersion") });
             }
             return result;
         }

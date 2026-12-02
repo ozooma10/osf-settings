@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "dependencies": {
     "osfsettings": "1.2.0",
-    "osfui": "2.1.0",
+    "osfui": { "version": "2.1.0", "nexusModId": 17711 },
     "osf.animation.engine": "1.5.0",
     "sample-pack": "1.2.0"
   },

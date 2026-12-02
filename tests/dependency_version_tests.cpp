@@ -45,7 +45,13 @@ int TestDependencyVersions()
     }
     auto legacy = minimal;
     legacy["expectedSettingsVersion"] = "9.9.9";
-    check(parse(legacy).has_value(), "the retired expectedSettingsVersion field is ignored");
+    const auto legacyParsed = parse(legacy);
+    check(legacyParsed && legacyParsed->dependencies.at("osfsettings").minimum == version("9.9.9"),
+        "a 1.1 expectedSettingsVersion is read as the osfsettings dependency");
+    legacy["dependencies"] = {{ "osfsettings", "1.2.0" }};
+    check(parse(legacy)->dependencies.at("osfsettings").minimum == version("1.2.0"), "an explicit osfsettings dependency wins");
+    legacy["expectedSettingsVersion"] = "1.2";
+    check(!parse(legacy) && has(error, "expectedSettingsVersion"), "a malformed expectedSettingsVersion still fails, as in 1.1");
 
     const Json document ={{ "title", "First mod" }, { "version", "1.0.0" }, { "nexusModId", 42 },
         { "dependencies", {{ "osfui", "2.1.0" }} }, { "groups", Json::object() }};
@@ -59,10 +65,42 @@ int TestDependencyVersions()
         invalid["dependencies"] = {{ id, "1.0.0" }};
         check(!parse(invalid), "invalid dependency mod IDs are rejected");
     }
-    for (const auto& bad : { Json("v2.1.0"), Json("2.1.0-beta"), Json("2.01.0"), Json(2), Json::object() }) {
+    for (const auto& bad : { Json("v2.1.0"), Json("2.1.0-beta"), Json("2.01.0"), Json(2), Json("**"), Json::array(),
+        Json{{ "version", "2.1" }}, Json{{ "nexusModId", -1 }}, Json{{ "nexusModId", "17711" }}, Json{{ "minimum", "2.0.0" }} }) {
         auto invalid = document;
         invalid["dependencies"]["osfui"] = bad;
         check(!parse(invalid), "invalid dependency versions are rejected");
+    }
+    auto forms = document;
+    forms["dependencies"] = {{ "anyversion", "*" }, { "linked", {{ "version", "2.0.0" }, { "nexusModId", 17711 }} },
+        { "linkedany", {{ "nexusModId", 5 }} }, { "empty", Json::object() }};
+    const auto formsParsed = parse(forms);
+    check(formsParsed && !formsParsed->dependencies.at("anyversion").minimum && !formsParsed->dependencies.at("empty").minimum &&
+        formsParsed->dependencies.at("linked").minimum == version("2.0.0") && formsParsed->dependencies.at("linked").nexusModId == 17711 &&
+        !formsParsed->dependencies.at("linkedany").minimum && formsParsed->dependencies.at("linkedany").nexusModId == 5,
+        "\"*\" and the object form load, with an optional version and Nexus ID");
+    {
+        ModSettings any{ .schema = *formsParsed };
+        any.schema.dependencies = {{ "anyversion", {} }, { "linked", { version("2.0.0"), false, 17711 } }};
+        std::vector<ModSettings> stackAny{ any };
+        auto found = DependencyIssues(stackAny);
+        const auto byId = [&](const char* id) { return std::ranges::find(found, std::string("dependency:") + id, &ModIssue::id); };
+        check(found.size() == 2 && byId("anyversion")->nextSteps == "Install anyversion." && byId("anyversion")->requiredVersion.empty() &&
+            byId("anyversion")->nexusModId == 0 && byId("linked")->nexusModId == 17711 && byId("linked")->requiredVersion == "2.0.0",
+            "a missing any-version dependency asks only for installation, and a consumer's Nexus ID links a missing provider");
+        ModSettings installed;
+        installed.schema.id = "anyversion";
+        installed.schema.version = version("0.1.0");
+        ModSettings linkedProvider;
+        linkedProvider.schema.id = linkedProvider.schema.title = "linked";
+        linkedProvider.schema.version = version("1.0.0");
+        stackAny.push_back(installed);
+        stackAny.push_back(linkedProvider);
+        found = DependencyIssues(stackAny);
+        check(found.size() == 1 && found[0].id == "dependency:linked" && found[0].nexusModId == 17711,
+            "any installed version satisfies \"*\", and an outdated provider without its own ID uses the consumer's");
+        stackAny.back().schema.nexusModId = 99;
+        check(DependencyIssues(stackAny)[0].nexusModId == 99, "a provider's own Nexus ID wins over a consumer's");
     }
     for (const auto& bad : { Json(-1), Json(1.5), Json(4294967296ULL) }) {
         auto invalid = document;

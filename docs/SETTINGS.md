@@ -207,14 +207,20 @@ own version and minimum dependency versions in the schema:
   "nexusModId": 12345,
   "dependencies": {
     "osfsettings": "1.2.0",
-    "basemod": "2.0.0"
+    "basemod": "2.0.0",
+    "sharedassets": "*",
+    "osfui": { "version": "2.0.0", "nexusModId": 17711 }
   },
   "groups": {}
 }
 ```
 
 - `version` and dependency versions are numeric `major.minor.patch` strings.
-  Prerelease labels and version ranges are not supported.
+  Prerelease labels and version ranges are not supported. Use `"*"` when any
+  installed version will do.
+- The object form adds the dependency's Nexus ID, so Mod Issues can link a
+  missing dependency to its download page. Its `version` is optional and means
+  any version when omitted.
 - Dependency keys are settings mod IDs (schema filenames), not DLL or plugin
   filenames. Only loaded schemas/runtime providers participate; this is not a
   scan of every installed mod. A metadata-only schema can use `"groups": {}`.
@@ -226,21 +232,19 @@ own version and minimum dependency versions in the schema:
   Reports refresh when runtime providers change. Valid dependency metadata can
   still appear in Mod Issues when the rest of a schema fails validation.
 - `nexusModId` is your mod's numeric Starfield Nexus ID (replace the example).
-  Omit it or use `0` if unavailable. Issue details can open the provider's Nexus
-  page when that provider's schema supplies an ID; a missing provider has no
-  metadata from which to obtain its link.
+  Omit it or use `0` if unavailable. Issue details open the dependency's own Nexus
+  page when its schema supplies an ID, and otherwise the ID a consumer gave in
+  the object form.
 
 See the [dependency examples](../examples/dependencies/osf-stack.json).
 
-### Migrating older version declarations
+### Older version declarations
 
-The former `expectedSettingsVersion` field is ignored in 1.2.0. Replace
-`"expectedSettingsVersion": "1.1.2"` with
-`"dependencies": { "osfsettings": "1.2.0" }` when adopting the new features.
-For a schema that still supports older OSF Settings releases, keep the old field
-alongside `dependencies` so those older releases retain their version warning.
-The new `version` field describes your own mod, not the required OSF Settings
-version. The former special-case OSF UI DLL version check has also been removed;
+An `expectedSettingsVersion` from OSF Settings 1.1 still works: it is read as
+`"dependencies": { "osfsettings": ... }` unless `dependencies` already names
+`osfsettings`. Keep it if your schema also supports 1.1, which only reads the old
+field. The `version` field describes your own mod, not the required OSF Settings
+version. The former special-case OSF UI DLL version check has been removed;
 declare an `osfui` dependency when your mod needs it, and have the provider publish
 its version through a schema or runtime registration.
 

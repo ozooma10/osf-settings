@@ -38,8 +38,8 @@ int TestExtensionPages()
     const auto extension = parse(joins, "basemod-combat");
     check(extension.extends == "basemod" && extension.page == "basemod-combat",
         "extends is parsed and the page starts out as the mod's own");
-    check(extension.dependencies.size() == 1 && extension.dependencies.at("basemod").minimum == SettingsVersion{},
-        "extending a page implies a dependency on the host");
+    check(extension.dependencies.size() == 1 && !extension.dependencies.at("basemod").minimum,
+        "extending a page implies a dependency on any version of the host");
     auto explicitFloor = joins;
     explicitFloor["dependencies"] = {{ "basemod", "2.0.0" }};
     check(parse(explicitFloor, "basemod-combat").dependencies.at("basemod").minimum == *SettingsVersion::Parse("2.0.0"),

@@ -103,6 +103,7 @@
     "issues.dependencyMissingImpact": "Mods that use {mod} cannot find it. Some of their features may not work until you install it.",
     "issues.dependencyUpdateSteps": "Update {mod} to {version} or later.",
     "issues.dependencyMissingSteps": "Install {mod} {version} or later.",
+    "issues.dependencyMissingStepsAny": "Install {mod}.",
     "issues.dependencyMissingReason": "No settings manifest named {mod}.json was found in the active installation.",
     "issues.dependencyNote": "This is an advisory check. Follow each mod's installation instructions for compatibility.",
     "issues.extensionUnresolved": "{mod} cannot join the page it extends",

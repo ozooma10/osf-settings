@@ -38,9 +38,34 @@
     },
     "dependencies": {
       "type": "object",
-      "description": "Minimum versions keyed by settings mod ID, not DLL filename.",
+      "description": "Required mods keyed by settings mod ID, not DLL filename. Each value is a minimum version, \"*\" for any version, or an object that also gives the mod's Nexus ID so a missing mod can be linked.",
       "propertyNames": { "$ref": "#/definitions/modId" },
-      "additionalProperties": { "$ref": "#/definitions/version" }
+      "additionalProperties": {
+        "oneOf": [
+          { "$ref": "#/definitions/version" },
+          { "const": "*" },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "oneOf": [{ "$ref": "#/definitions/version" }, { "const": "*" }],
+                "description": "Minimum version; omit or use \"*\" for any version."
+              },
+              "nexusModId": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The dependency's Nexus Mods ID, used when the dependency's own schema does not supply one."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expectedSettingsVersion": {
+      "$ref": "#/definitions/version",
+      "description": "Deprecated: read as dependencies.osfsettings when that entry is absent. Use dependencies instead."
     },
     "extends": {
       "description": "Settings mod ID whose page shows this mod's controls. Values, actions and hotkeys stay owned by this mod, and the host is treated as a dependency. Must not be this schema's own ID. The object form with optional: true instead hides this mod while the host is not installed, without reporting it.",

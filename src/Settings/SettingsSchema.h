@@ -124,8 +124,9 @@ namespace OSFSettings
 
     struct DependencyRequirement
     {
-        SettingsVersion minimum;
+        std::optional<SettingsVersion> minimum; // Empty: any installed version satisfies it.
         bool optional{}; // Check the minimum only when the provider is installed.
+        std::uint32_t nexusModId{}; // The consumer's link to the provider, used when the provider supplies none.
     };
     using DependencyVersions = std::map<std::string, DependencyRequirement>;
 
