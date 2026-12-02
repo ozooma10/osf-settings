@@ -114,7 +114,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $Harness 'build/bin/OSFTestHarness.dll') -Destination $plugins
     Write-JsonFile (Join-Path $plugins 'OSFSettingsTestHarness.json') @{valuesDir=(Join-Path $script:StateRoot 'settings-values')}
     Write-JsonFile (Join-Path $plugins 'OSF/Settings/schemas/osfcontexttest.json') @{
-        schemaVersion=1; title='Context test'; contextualHotkeys=@{primary='first'; secondary='second'}
+        schemaVersion=1; title='Context test'
+        hotkeys=@{primary=@{label='first'; context='Context test'; key='first'}; secondary=@{label='second'; context='Context test'; key='second'}}
         groups=@{Controls=@(@{key='first';type='key';default=87;allowMouse=$true},@{key='second';type='key';default=87;allowMouse=$true})}
     }
     $list = Join-Path $privateProfile 'modlist.txt'

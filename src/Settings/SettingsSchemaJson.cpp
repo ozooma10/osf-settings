@@ -2,6 +2,7 @@
 #include "Input/KeyNames.h"
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -49,6 +50,128 @@ namespace OSFSettings::SettingsJson
             if (field == object.end()) return fallback;
             Require(field->is_string(), std::string(key) + " must be a string");
             return field->get<std::string>();
+        }
+
+        // A hotkey with a context binds through four key settings: keyboard/mouse and controller, each with a
+        // primary and an alternate slot. OSF names them after the hotkey unless key/alternateKey adopt settings
+        // the author already declared, which keeps players' existing assignments.
+        void AddContextSlots(ModSchema& mod, HotkeyDefinition& hotkey, const nlohmann::ordered_json& source, std::set<std::string>& settingKeys)
+        {
+            const auto where = "hotkeys." + hotkey.id;
+            Require(!hotkey.menu, where + ": a hotkey with a context cannot open a menu");
+            hotkey.context = RequiredText(source, "context");
+            Require(IsValidString(hotkey.context, 256), where + ".context must be single-line UTF-8 within 256 bytes");
+            std::uint32_t padDefault = KeyBinding::Unbound;
+            if (source.contains("gamepadDefault")) {
+                const auto name = RequiredText(source, "gamepadDefault");
+                const auto code = GamepadButtonFromName(name);
+                Require(code.has_value(), where + ".gamepadDefault must be a controller button: A, B, X, Y, L1, R1, L2, R2, L3, R3, "
+                    "Start, Select, DPad_Up, DPad_Down, DPad_Left or DPad_Right: " + name);
+                padDefault = *code;
+            }
+            const auto claim = [&](const std::string& key) {
+                Require(settingKeys.insert(FoldAscii(key)).second,
+                    where + " stores a binding in setting " + key + ", which another setting already uses; rename that setting");
+            };
+            // Marks an authored key setting as one of this hotkey's keyboard/mouse slots and returns a copy.
+            const auto adopt = [&](const char* field, bool alternate) {
+                const auto key = RequiredText(source, field);
+                auto* setting = mod.FindSetting(key);
+                auto* binding = setting ? std::get_if<KeyDefinition>(&setting->definition) : nullptr;
+                Require(binding && binding->contextualAction.empty() && !binding->gamepad,
+                    where + "." + field + " must name a key setting that no other hotkey uses: " + key);
+                setting->label = hotkey.label;
+                binding->contextualAction = hotkey.id;
+                binding->alternate = alternate;
+                binding->contextLabel = hotkey.context;
+                return *setting;
+            };
+            const auto pad = [&](SettingDefinition slot, std::uint32_t code) {
+                slot.key = GamepadKey(slot.key);
+                claim(slot.key);
+                auto& binding = std::get<KeyDefinition>(slot.definition);
+                binding.gamepad = true;
+                binding.allowMouse = false;
+                binding.allowUnbound = true;
+                binding.defaultValue = KeyBinding{ code };
+                return slot;
+            };
+
+            const bool adoptPrimary = source.contains("key");
+            SettingDefinition primary;
+            if (adoptPrimary) {
+                Require(!source.contains("default") && !source.contains("allowMouse") && !source.contains("group"),
+                    where + ": the setting named by key supplies the default, allowMouse and group; remove them from the hotkey");
+                primary = adopt("key", false);
+            } else {
+                primary.key = "hotkey." + hotkey.id;
+                claim(primary.key);
+                primary.label = hotkey.label;
+                KeyDefinition binding;
+                binding.contextualAction = hotkey.id;
+                binding.contextLabel = hotkey.context;
+                if (const auto mouse = source.find("allowMouse"); mouse != source.end()) {
+                    Require(mouse->is_boolean(), where + ".allowMouse must be a boolean");
+                    binding.allowMouse = mouse->get<bool>();
+                }
+                primary.definition = binding;
+                if (hotkey.defaultKey) {
+                    const auto code = KeyCodeFromName(*hotkey.defaultKey);
+                    Require(code && IsValidValue(primary, KeyBinding{ *code }), where + ".default must be a keyboard key name such as Space or F6" +
+                        std::string(binding.allowMouse ? ", or Mouse1-Mouse5: " : " (mouse buttons need allowMouse): ") + *hotkey.defaultKey);
+                    std::get<KeyDefinition>(primary.definition).defaultValue = KeyBinding{ *code };
+                }
+            }
+            const bool adoptAlternate = source.contains("alternateKey");
+            SettingDefinition alternate;
+            if (adoptAlternate) {
+                alternate = adopt("alternateKey", true);
+            } else {
+                alternate = primary;
+                alternate.key = primary.key + ".alternate";
+                claim(alternate.key);
+                auto& binding = std::get<KeyDefinition>(alternate.definition);
+                binding.alternate = true;
+                binding.allowUnbound = true;
+                binding.defaultValue = KeyBinding{ KeyBinding::Unbound };
+            }
+            auto primaryPad = pad(primary, padDefault);
+            auto alternatePad = pad(alternate, KeyBinding::Unbound);
+            hotkey.bindingKey = primary.key;
+            hotkey.alternateKey = alternate.key;
+
+            // Generated slots follow the setting they pair with, or close the hotkey's group.
+            const auto insertAfter = [&](const std::string& key, std::vector<SettingDefinition> slots) {
+                for (auto& group : mod.groups) {
+                    const auto row = std::ranges::find_if(group.controls, [&](const auto& control) {
+                        const auto* setting = std::get_if<SettingDefinition>(&control);
+                        return setting && setting->key == key;
+                    });
+                    if (row == group.controls.end()) continue;
+                    group.controls.insert(row + 1, std::make_move_iterator(slots.begin()), std::make_move_iterator(slots.end()));
+                    return group.id;
+                }
+                throw std::logic_error("adopted setting has no group: " + key);
+            };
+            std::vector<SettingDefinition> slots;
+            if (!adoptPrimary) slots.push_back(std::move(primary));
+            slots.push_back(std::move(primaryPad));
+            if (!adoptAlternate) {
+                slots.push_back(std::move(alternate));
+                slots.push_back(std::move(alternatePad));
+            }
+            if (adoptPrimary) {
+                hotkey.group = insertAfter(hotkey.bindingKey, std::move(slots));
+            } else {
+                auto group = std::ranges::find(mod.groups, hotkey.group, &SettingsGroup::id);
+                // Only a schema without groups lacks the General group its hotkeys default to.
+                if (group == mod.groups.end()) {
+                    mod.groups.push_back(SettingsGroup{ hotkey.group, hotkey.group, {} });
+                    group = std::prev(mod.groups.end());
+                }
+                group->controls.insert(group->controls.end(), std::make_move_iterator(slots.begin()), std::make_move_iterator(slots.end()));
+            }
+            if (adoptAlternate) insertAfter(hotkey.alternateKey, { std::move(alternatePad) });
         }
 
         SettingsVersion ReadVersion(const nlohmann::ordered_json& value, const std::string& name)
@@ -333,87 +456,18 @@ namespace OSFSettings::SettingsJson
                     } else {
                         hotkey.group = mod.groups.empty() ? "General" : mod.groups.front().id;
                     }
+                    if (source.contains("context")) {
+                        AddContextSlots(mod, hotkey, source, settingKeys);
+                    } else {
+                        for (const char* field : { "gamepadDefault", "allowMouse", "key", "alternateKey" }) {
+                            Require(!source.contains(field), "hotkeys." + hotkey.id + "." + field + " applies only to a hotkey with a context");
+                        }
+                    }
                     mod.hotkeys.push_back(std::move(hotkey));
                 }
             }
-            if (const auto contextual = document.find("contextualHotkeys"); contextual != document.end()) {
-                Require(contextual->is_object(), "contextualHotkeys must map action IDs to key settings");
-                std::map<std::string, std::string> alternates;
-                std::set<std::string> ids;
-                for (const auto& hotkey : mod.hotkeys) ids.insert(FoldAscii(hotkey.id));
-                for (const auto& [id, source] : contextual->items()) {
-                    Require(ids.insert(FoldAscii(id)).second, "duplicate hotkey id: " + id);
-                    if (!source.contains("alternateOf")) continue;
-                    const auto owner = RequiredText(source, "alternateOf");
-                    Require(contextual->contains(owner) && !contextual->at(owner).contains("alternateOf"),
-                        "alternateOf must name a primary contextual action: " + id);
-                    Require(alternates.emplace(owner, RequiredText(source, "key")).second, "multiple alternate slots: " + owner);
-                }
-                for (const auto& [id, source] : contextual->items()) {
-                    Require(IsValidIdentifier(id) && (source.is_string() || source.is_object()), "invalid contextual hotkey declaration: " + id);
-                    const auto key = source.is_string() ? source.get<std::string>() : RequiredText(source, "key");
-                    const auto action = OptionalText(source, "alternateOf", id);
-                    const bool alternate = action != id;
-                    const auto contextLabel = OptionalText(contextual->at(action), "context");
-                    Require(IsValidString(contextLabel, 256), "context must be single-line UTF-8 within 256 bytes: " + action);
-                    const auto padDefault = ReadInteger(source, "gamepadDefault").value_or(KeyBinding::Unbound);
-                    Require(padDefault == KeyBinding::Unbound ||
-                        (padDefault > 0 && padDefault <= 0x8000 && IsGamepadButton(static_cast<std::uint32_t>(padDefault))),
-                        "invalid contextual gamepad default: " + id);
-                    auto* setting = mod.FindSetting(key);
-                    auto* binding = setting ? std::get_if<KeyDefinition>(&setting->definition) : nullptr;
-                    Require(binding && binding->contextualAction.empty() && !binding->gamepad,
-                        "contextual hotkey requires an unused keyboard setting: " + key);
-                    Require(settingKeys.insert(FoldAscii(GamepadKey(key))).second, "duplicate controller setting: " + key);
-                    binding->contextualAction = action;
-                    binding->alternate = alternate;
-                    binding->contextLabel = contextLabel;
-                    SettingDefinition pad = *setting;
-                    pad.key = GamepadKey(pad.key);
-                    auto& padBinding = std::get<KeyDefinition>(pad.definition);
-                    padBinding.gamepad = true;
-                    padBinding.allowMouse = false;
-                    padBinding.allowUnbound = true;
-                    padBinding.defaultValue = KeyBinding{ static_cast<std::uint32_t>(padDefault) };
-                    for (auto& group : mod.groups) {
-                        auto row = std::ranges::find_if(group.controls, [&](auto& control) {
-                            return std::get_if<SettingDefinition>(&control) == setting;
-                        });
-                        if (row == group.controls.end()) continue;
-                        if (alternate) {
-                            group.controls.insert(row + 1, std::move(pad));
-                            break;
-                        }
-                        const auto authored = alternates.find(id);
-                        const auto alternateKey = authored == alternates.end() ? key + ".alternate" : authored->second;
-                        if (authored == alternates.end()) {
-                            Require(!settingKeys.contains(FoldAscii(alternateKey)) && !settingKeys.contains(FoldAscii(GamepadKey(alternateKey))),
-                                "contextualHotkeys." + id + " generates setting " + alternateKey +
-                                ", which another setting already uses; rename that setting or declare the slot with alternateOf");
-                        }
-                        mod.hotkeys.push_back({ id, setting->label, {}, {}, group.id, key, alternateKey });
-                        if (authored != alternates.end()) {
-                            group.controls.insert(row + 1, std::move(pad));
-                            break;
-                        }
-                        settingKeys.insert(FoldAscii(alternateKey));
-                        settingKeys.insert(FoldAscii(GamepadKey(alternateKey)));
-                        SettingDefinition second = *setting;
-                        second.key = alternateKey;
-                        auto& secondBinding = std::get<KeyDefinition>(second.definition);
-                        secondBinding.alternate = true;
-                        secondBinding.allowUnbound = true;
-                        secondBinding.defaultValue = KeyBinding{KeyBinding::Unbound};
-                        SettingDefinition secondPad = pad;
-                        secondPad.key = GamepadKey(alternateKey);
-                        auto& secondPadBinding = std::get<KeyDefinition>(secondPad.definition);
-                        secondPadBinding.alternate = true;
-                        secondPadBinding.defaultValue = KeyBinding{KeyBinding::Unbound};
-                        group.controls.insert(row + 1, {std::move(pad), std::move(second), std::move(secondPad)});
-                        break;
-                    }
-                }
-            }
+            Require(!document.contains("contextualHotkeys"),
+                "contextualHotkeys is no longer supported; declare each action in hotkeys and add a context");
             if (const auto menus = document.find("menus"); menus != document.end()) {
                 Require(menus->is_object(), "menus must be an object keyed by id");
                 if (!menus->empty()) Require(IsValidString(mod.title, 256), "launcher owner title must be single-line UTF-8 within 256 bytes");

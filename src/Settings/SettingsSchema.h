@@ -71,7 +71,10 @@ namespace OSFSettings
         std::optional<std::string> defaultKey; // Native key name; omitted means unbound.
         std::optional<std::string> menu; // Registered native menu name to show on release.
         std::string group; // Resolved display group; omitted declarations use the first group.
-        std::string bindingKey; // Nonempty for contextual hotkeys.
+        // Contextual hotkeys only: the player-facing context name, and the key settings holding
+        // the keyboard/mouse primary and alternate slots (controller slots add ".gamepad").
+        std::string context;
+        std::string bindingKey;
         std::string alternateKey;
     };
 

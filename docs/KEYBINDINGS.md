@@ -52,33 +52,30 @@ See the [instance](../examples/papyrus/OSFSettingsExample.psc) and [Global](../e
 
 To open a native menu instead, add `"menu": "MyModMenu"` to the declaration. Your plugin must register that name with `RE::UI::RegisterMenu`. Menu hotkeys cannot also register callbacks.
 
-The menu must support a plain `kShow` message without additional initialization data. Use a callback with the destination owner's opening API otherwise; do not assume a registered built-in menu such as Inventory supports a generic open.
-
 ## Contextual actions
 
 Use a contextual action when a key should keep its ordinary gameplay behavior until your mod needs it. For example, Space can advance a scene while the player has permission to advance. Once the scene ends, Space can jump again.
 
+Declare it like any other hotkey and add a `context`:
+
 ```json
 {
   "schemaVersion": 1,
-  "contextualHotkeys": { "advance": { "key": "keys.advance", "context": "Scene playback" } },
-  "groups": {
-    "Playback": [
-      { "key": "keys.advance", "type": "key", "label": "Advance", "default": 32, "allowUnbound": true }
-    ]
+  "groups": {},
+  "hotkeys": {
+    "advance": { "label": "Advance", "default": "Space", "gamepadDefault": "A", "context": "Scene playback" }
   }
 }
 ```
 
-Players see one **Advance** row in **Keybindings**, with **Primary** and **Alternate** slots for the current device. Selecting a slot lets the player rebind, clear an optional assignment, or reset that slot to its default. Both slots invoke the same action ID, `advance`. While a controller slot waits for input, every controller button (B included) is bound when pressed. Only Escape on the keyboard cancels.
+- `context` is a short player-facing name for when the action applies, such as **Scene playback**. It appears beside the mod name and can be searched, and the details show whether your mod currently enables the action. Translate it with `hotkeys.advance.context` in the mod's catalog, next to `hotkeys.advance.label`.
+- `default` is a keyboard key name, as for other hotkeys. Add `"allowMouse": true` to let the keyboard slots also take `Mouse1` (left), `Mouse2` (right), `Mouse3` (middle), `Mouse4` or `Mouse5`.
+- `gamepadDefault` is a controller button: `A`, `B`, `X`, `Y`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `Start`, `Select`, `DPad_Up`, `DPad_Down`, `DPad_Left` or `DPad_Right`. Omit it, or `default`, to start that device unbound.
+- A contextual hotkey cannot also have a `menu`.
 
-Use a short player-facing context name such as **Scene playback**. It appears beside the mod name and can be searched. The details show whether the owner currently enables the action. Translate the name with `settings["keys.advance"].context` in the mod's catalog. The shorthand `"advance": "keys.advance"` still works and displays **Contextual**.
+OSF Settings stores the assignments as your mod's settings `hotkey.advance` and `hotkey.advance.alternate`, each with a `.gamepad` counterpart for the controller. A schema whose own settings already use one of these names fails to load; rename that setting.
 
-Keyboard/mouse assignments use `keys.advance` and `keys.advance.alternate`. Each has its own controller setting with the suffix `.gamepad`. Generated slots start unbound. A schema that already uses the generated alternate name for another setting fails to load: rename that setting, or declare the slot yourself with `alternateOf`.
-
-To supply an alternate default or retain players' existing assignments, declare a separate key setting with the desired default and point its declaration at the primary action, for example `"oldAdvanceAlt": {"key":"keys.oldAdvanceAlt","alternateOf":"advance"}`. This uses `keys.oldAdvanceAlt` and `keys.oldAdvanceAlt.gamepad` for the alternate slots. Register and enable the primary action once.
-
-To give an action a controller default, use an object such as `"freecam": {"key":"keys.freecam","gamepadDefault":128}`. The number is the native controller button mask (128 is right-stick click). Omitting it starts the controller assignment unbound. On a key setting with `"allowMouse":true`, the keyboard/mouse slot also accepts the five mouse buttons. Their stored codes are 1 (left), 2 (right), 4 (middle), 5 (X1), and 6 (X2).
+To keep assignments players already saved in an existing key setting, name it with `key`, for example `"key": "keys.advance"`. That setting then holds the primary keyboard/mouse slot and supplies the default, `allowMouse` and group, so leave those off the hotkey. `alternateKey` does the same for the alternate slot. The controller slots add `.gamepad` to these names.
 
 Register a callback with `RegisterHotkey`, or use `RegisterHotkeyStatic` from Papyrus. Then call `OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)` when the player can act, and pass `false` when permission ends. Native clients can resolve the optional `OSFSettings_SetContextHotkeyEnabledV1` export using the signature in `sdk/OSFSettings_ContextHotkeys.h`. Activation starts off and clears on world replacement. Re-establish the applicable context after loading.
 

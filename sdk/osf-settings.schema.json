@@ -73,27 +73,7 @@
         }
       }
     },
-    "contextualHotkeys": {
-      "type": "object",
-      "description": "Each action names a key setting and may specify a controller button default. The owner enables the action during gameplay.",
-      "propertyNames": { "$ref": "#/definitions/identifier" },
-      "additionalProperties": {
-        "oneOf": [
-          { "$ref": "#/definitions/nonEmptyText" },
-          {
-            "type": "object",
-            "required": ["key"],
-            "additionalProperties": false,
-            "properties": {
-              "key": { "$ref": "#/definitions/nonEmptyText" },
-              "context": { "type": "string", "maxLength": 256, "description": "Player-facing context name shown on this action's row, e.g. Scene playback." },
-              "alternateOf": { "$ref": "#/definitions/identifier", "description": "Use this key setting and its controller counterpart as the named action's alternate slots." },
-              "gamepadDefault": { "enum": [1, 2, 4, 8, 9, 10, 16, 32, 64, 128, 255, 256, 512, 4096, 8192, 16384, 32768] }
-            }
-          }
-        ]
-      }
-    },
+    "contextualHotkeys": false,
     "hotkeys": {
       "type": "object",
       "description": "Rebindable actions keyed by ID. IDs must be unique ignoring ASCII case.",
@@ -403,8 +383,39 @@
         "group": {
           "allOf": [{ "$ref": "#/definitions/nonEmptyText" }],
           "description": "Must match an existing group name. Omit to use the first group, or General when groups is empty."
+        },
+        "context": {
+          "allOf": [{ "$ref": "#/definitions/nonEmptyText" }, { "maxLength": 256 }],
+          "description": "Makes this a contextual hotkey: its keys keep their gameplay use until the owner enables the action. Player-facing name of when it applies, e.g. Scene playback.",
+          "examples": ["Scene playback"]
+        },
+        "gamepadDefault": {
+          "enum": ["A", "B", "X", "Y", "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "DPad_Up", "DPad_Down", "DPad_Left", "DPad_Right"],
+          "description": "Controller button for a contextual hotkey, matched without case sensitivity. Omit to start unbound."
+        },
+        "allowMouse": {
+          "type": "boolean",
+          "description": "Contextual hotkeys only: the keyboard slots also accept Mouse1-Mouse5."
+        },
+        "key": {
+          "allOf": [{ "$ref": "#/definitions/nonEmptyText" }],
+          "description": "Contextual hotkeys only: store the primary keyboard/mouse slot in this existing key setting, keeping players' saved assignments. The setting supplies the default, allowMouse and group."
+        },
+        "alternateKey": {
+          "allOf": [{ "$ref": "#/definitions/nonEmptyText" }],
+          "description": "Contextual hotkeys only: store the alternate keyboard/mouse slot in this existing key setting."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["context"] },
+          "then": {
+            "properties": { "menu": false },
+            "dependencies": { "key": { "properties": { "default": false, "allowMouse": false, "group": false } } }
+          },
+          "else": { "properties": { "gamepadDefault": false, "allowMouse": false, "key": false, "alternateKey": false } }
+        }
+      ]
     },
     "menu": {
       "type": "object",

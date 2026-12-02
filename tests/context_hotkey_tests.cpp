@@ -1,13 +1,16 @@
 #include "Input/ContextHotkeys.h"
 #include "Input/KeyCapture.h"
+#include "Settings/Localization.h"
 #include "Settings/SettingsJson.h"
 #include "Settings/SettingsService.h"
 
 #include <chrono>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 int main()
 {
@@ -25,10 +28,12 @@ int main()
         std::filesystem::create_directories(root / "schemas");
         std::filesystem::create_directories(root / "values");
         std::ofstream(root / "values" / "example.json") << R"({"formatVersion":1,"values":{"oldCamera":6,"oldCamera.gamepad":512}})";
+        // These actions adopt existing key settings, as a mod keeping players' saved assignments would.
         std::ofstream(root / "schemas" / "example.json") << R"({
-            "schemaVersion":1, "contextualHotkeys":{"advance":"play","inspect":"look",
-                "oldCameraAlt":{"key":"oldCamera","alternateOf":"freecam","gamepadDefault":4096},
-                "freecam":{"key":"camera","context":"Scene camera","gamepadDefault":128}},
+            "schemaVersion":1, "hotkeys":{
+                "advance":{"label":"Advance","context":"Scene playback","key":"play"},
+                "inspect":{"label":"Inspect","context":"Inspection","key":"look"},
+                "freecam":{"label":"Free camera","context":"Scene camera","key":"camera","alternateKey":"oldCamera","gamepadDefault":"R3"}},
             "groups":{"main":[{"type":"key","key":"play","default":32,"allowUnbound":true},
                               {"type":"key","key":"look","default":32},
                               {"type":"key","key":"camera","default":4,"allowMouse":true,"allowUnbound":true},
@@ -40,11 +45,38 @@ int main()
         expect(settings.Inspect("example", [](const ModSettings* mod) {
             return mod && std::get<KeyBinding>(*mod->GetValue("look.alternate")).keyCode == KeyBinding::Unbound;
         }), "a generated alternate slot starts unbound");
-        std::istringstream clash(R"({"contextualHotkeys":{"inspect":"look"},
+        std::istringstream clash(R"({"hotkeys":{"inspect":{"label":"Inspect","context":"Inspection","key":"look"}},
             "groups":{"main":[{"type":"key","key":"look","default":32},{"type":"bool","key":"look.alternate","default":true}]}})");
         std::string error;
         expect(!SettingsJson::ParseSchema(clash, "clash", error) && error.find("look.alternate") != std::string::npos,
             "a setting that takes a generated alternate slot's name fails the schema");
+
+        // The plain form: OSF names and owns every slot.
+        std::istringstream plain(R"({"groups":{},"hotkeys":{"go":{"label":"Go","default":"Mouse3","allowMouse":true,"gamepadDefault":"r3","context":"Travel"}}})");
+        const auto parsed = SettingsJson::ParseSchema(plain, "plain", error);
+        expect(parsed && parsed->groups.size() == 1 && parsed->groups[0].id == "General" && parsed->groups[0].controls.size() == 4 &&
+            parsed->hotkeys.size() == 1 && parsed->hotkeys[0].bindingKey == "hotkey.go" && parsed->hotkeys[0].alternateKey == "hotkey.go.alternate" &&
+            parsed->hotkeys[0].context == "Travel", "a hotkey with a context generates its four slots in General");
+        const ModSettings plainMod{ *parsed, {} };
+        const auto code = [&](const char* key) { return std::get<KeyBinding>(*plainMod.GetValue(key)).keyCode; };
+        expect(code("hotkey.go") == 4 && code("hotkey.go.gamepad") == 0x80 && code("hotkey.go.alternate") == KeyBinding::Unbound &&
+            code("hotkey.go.alternate.gamepad") == KeyBinding::Unbound, "named keyboard, mouse and controller defaults");
+        const auto* slot = plainMod.schema.FindSetting("hotkey.go.gamepad");
+        expect(slot && slot->label == "Go" && std::get<KeyDefinition>(slot->definition).contextLabel == "Travel" &&
+            std::get<KeyDefinition>(slot->definition).contextualAction == "go", "slots carry the hotkey's label and context");
+        for (const auto& [schema, part, description] : std::initializer_list<std::tuple<const char*, const char*, const char*>>{
+            { R"({"groups":{},"hotkeys":{"go":{"label":"Go","menu":"M","context":"Travel"}}})", "menu", "a contextual hotkey cannot open a menu" },
+            { R"({"groups":{},"hotkeys":{"go":{"label":"Go","gamepadDefault":"Z","context":"Travel"}}})", "gamepadDefault", "unknown controller button" },
+            { R"({"groups":{},"hotkeys":{"go":{"label":"Go","gamepadDefault":"A"}}})", "context", "controller default without a context" },
+            { R"({"groups":{},"hotkeys":{"go":{"label":"Go","default":"Mouse3","context":"Travel"}}})", "allowMouse", "mouse default without allowMouse" },
+            { R"({"groups":{"g":[{"type":"key","key":"k","default":32}]},"hotkeys":{"go":{"label":"Go","key":"k","default":"Mouse3","context":"Travel"}}})",
+                "supplies the default", "an adopted setting owns its default" },
+            { R"({"groups":{"g":[{"type":"bool","key":"hotkey.go","default":true}]},"hotkeys":{"go":{"label":"Go","context":"Travel"}}})",
+                "hotkey.go", "a setting that takes a generated slot's name" },
+            { R"({"groups":{},"contextualHotkeys":{"go":"k"}})", "contextualHotkeys", "the retired contextualHotkeys map" } }) {
+            std::istringstream input(schema);
+            expect(!SettingsJson::ParseSchema(input, "bad", error) && error.find(part) != std::string::npos, description);
+        }
         auto& context = ContextHotkeys::Get();
         auto& input = HotkeyInputState::Get();
         using Target = HotkeyInputState::Target;
@@ -124,8 +156,8 @@ int main()
         expect(settings.Reset("example", "camera") == SettingsError::None &&
             settings.Reset("example", "camera.gamepad") == SettingsError::None &&
             middle(1) && r3() && cameraCount == 5, "reset restores both schema defaults");
-        expect(context.SetEnabled("example", "oldCameraAlt", true) == SettingsError::UnknownHotkey,
-            "an authored alternate is storage for one callback");
+        expect(context.SetEnabled("example", "oldCamera", true) == SettingsError::UnknownHotkey,
+            "an adopted alternate setting is storage for the hotkey, not an action");
         expect(event(1, 0, 4, 1, 0, true) && event(1, 0, 4, 0, 1, true) &&
             event(2, 0, 512, 1, 0, true) && event(2, 0, 512, 0, 1, true) && cameraCount == 7,
             "legacy mouse and controller alternates use the primary callback");
@@ -147,7 +179,18 @@ int main()
         context.ResetWorld();
         expect(!middle(1) && !r3(), "world reset revokes camera on both devices");
         expect(event(2, 3, 0x8000, 0, 1, true) && !event(2, 3, 0x8000, 1, 0, true), "world reset revokes permission");
-        std::istringstream runtimeSchema(R"({"contextualHotkeys":{"go":"start"},
+        std::filesystem::create_directories(root / "translations" / "en");
+        std::ofstream(root / "translations" / "en" / "example.json") <<
+            R"({"hotkeys":{"freecam":{"label":"Kamera","context":"Szene"}},"settings":{"camera":{"label":"Ignored"}}})";
+        settings.Localize(root / "translations", "en");
+        const auto localized = settings.FindMod("example");
+        const auto* translated = localized ? localized->schema.FindSetting("camera.gamepad") : nullptr;
+        const auto* adopted = localized ? localized->schema.FindSetting("camera") : nullptr;
+        expect(translated && adopted && translated->label == "Kamera" && adopted->label == "Kamera" &&
+            std::get<KeyDefinition>(translated->definition).contextLabel == "Szene" &&
+            Localization::Get()->Errors().empty(), "hotkey translations reach every slot and win over setting labels");
+
+        std::istringstream runtimeSchema(R"({"hotkeys":{"go":{"label":"Go","context":"Travel","key":"start"}},
             "groups":{"main":[{"type":"key","key":"start","default":71}]}})");
         ModSettings runtime;
         runtime.schema = SettingsJson::ParseSchema(runtimeSchema, "runtime", error).value();

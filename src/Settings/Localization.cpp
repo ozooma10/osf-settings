@@ -116,12 +116,7 @@ namespace OSFSettings::Localization
                     const auto found = settings.find(id);
                     if (found == settings.end()) return false;
                     const auto* setting = found->second;
-                    Fields(entry, { "label", "hint", "optionLabels", "context" }, field);
-                    if (entry.contains("context")) {
-                        const auto* key = std::get_if<KeyDefinition>(&setting->definition);
-                        if (key && !key->contextualAction.empty()) Check(entry, "context", field);
-                        else Error(field + "context");
-                    }
+                    Fields(entry, { "label", "hint", "optionLabels" }, field);
                     Check(entry, "label", field);
                     Check(entry, "hint", field, true, true);
                     if (auto options = entry.find("optionLabels"); options != entry.end()) {
@@ -140,8 +135,12 @@ namespace OSFSettings::Localization
                 Entries(document, "hotkeys", "", [&](const auto& id, const auto& entry, const auto& field) {
                     auto hotkey = std::ranges::find(mod.hotkeys, id, &HotkeyDefinition::id);
                     if (hotkey == mod.hotkeys.end()) return false;
-                    Fields(entry, { "label" }, field);
+                    Fields(entry, { "label", "context" }, field);
                     Check(entry, "label", field);
+                    if (entry.contains("context")) {
+                        if (hotkey->context.empty()) Error(field + "context (hotkey has no context)");
+                        else Check(entry, "context", field);
+                    }
                     return true;
                 });
                 Entries(document, "actions", "", [&](const auto& id, const auto& entry, const auto& field) {
@@ -185,8 +184,6 @@ namespace OSFSettings::Localization
                             const auto* entry = object(settings, setting->key);
                             if (!entry) continue;
                             Text(*entry, "label", setting->label, "");
-                            if (auto* key = std::get_if<KeyDefinition>(&setting->definition); key && !key->contextualAction.empty())
-                                Text(*entry, "context", key->contextLabel, "");
                             Text(*entry, "hint", setting->hint, "", true, true);
                             const auto* labels = object(entry, "optionLabels");
                             auto* definition = std::get_if<EnumDefinition>(&setting->definition);
@@ -204,7 +201,21 @@ namespace OSFSettings::Localization
                     }
                 }
                 if (const auto* hotkeys = object(&document, "hotkeys")) for (auto& hotkey : mod.hotkeys) {
-                    if (const auto* entry = object(hotkeys, hotkey.id)) Text(*entry, "label", hotkey.label, "");
+                    const auto* entry = object(hotkeys, hotkey.id);
+                    if (!entry) continue;
+                    Text(*entry, "label", hotkey.label, "");
+                    if (!hotkey.context.empty()) Text(*entry, "context", hotkey.context, "");
+                }
+                // A contextual hotkey's slot settings show the hotkey's label and context.
+                if (std::ranges::none_of(mod.hotkeys, [](const HotkeyDefinition& hotkey) { return !hotkey.context.empty(); })) return;
+                for (auto& group : mod.groups) for (auto& control : group.controls) {
+                    auto* setting = std::get_if<SettingDefinition>(&control);
+                    auto* key = setting ? std::get_if<KeyDefinition>(&setting->definition) : nullptr;
+                    if (!key || key->contextualAction.empty()) continue;
+                    const auto hotkey = std::ranges::find(mod.hotkeys, key->contextualAction, &HotkeyDefinition::id);
+                    if (hotkey == mod.hotkeys.end()) continue;
+                    setting->label = hotkey->label;
+                    key->contextLabel = hotkey->context;
                 }
             }
 
