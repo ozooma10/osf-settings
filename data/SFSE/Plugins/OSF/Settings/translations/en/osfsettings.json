@@ -61,6 +61,7 @@
     "home.changeInKeybindings": "CHANGE IN KEYBINDINGS",
     "home.moreHotkeys": "+{count} MORE IN KEYBINDINGS",
     "menu.keybindings": "KEYBINDINGS",
+    "menu.keybindingsLink": "Keybindings",
     "keys.padA": "A / Cross",
     "keys.padB": "B / Circle",
     "keys.padX": "X / Square",

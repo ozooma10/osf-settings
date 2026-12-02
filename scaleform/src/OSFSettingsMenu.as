@@ -352,11 +352,14 @@ package
         }
         private function bindingsPage():Boolean { return !modID && rootPage == "bindings"; }
         private function homePage():Boolean { return !modID && rootPage == "mods"; }
-        private function launcherPage():Boolean { return homePage() && launcher && launcher.hasEntries && launcher.focused; }
+        // Home and a mod's full page show interface cards above their list.
+        private function shelfPage():Boolean { return homePage() || Boolean(modID) && !groupID; }
+        private function launcherPage():Boolean { return shelfPage() && launcher && launcher.hasEntries && launcher.focused; }
         private function homeEmptyState():Boolean { return homePage() && !homePages.length && launcher && !launcher.hasEntries; }
-        private function expandedLauncher():Boolean { return homePage() && launcher && launcher.expanded; }
+        private function expandedLauncher():Boolean { return shelfPage() && launcher && launcher.expanded; }
         private function focusLauncher(value:Boolean):void
         {
+            if (value) clearValueEditing();
             launcher.focused = value;
             if (value) nav.focused = false;
             launcher.releaseAccept();
@@ -452,12 +455,12 @@ package
             clearValueEditing();
             nav.focused = value; navAcceptHeld = false;
             if (value) { launcher.focused = false; launcher.releaseAccept(); }
-            else if (homePage() && launcher.hasEntries && (!options.entryCount || expandedLauncher())) launcher.focused = true;
+            else if (shelfPage() && launcher.hasEntries && (!options.entryCount || expandedLauncher())) launcher.focused = true;
             syncInput();
             menuStage.focus = focusTarget();
             decorate(); updateSelection();
         }
-        // Whichever of the sidebar, Home's interface shelf or the list owns keyboard focus.
+        // Whichever of the sidebar, the interface shelf or the list owns keyboard focus.
         private function focusTarget():InteractiveObject
         {
             return nav.focused ? nav : launcherPage() ? launcher : options as MovieClip;
@@ -492,7 +495,7 @@ package
         private function enterPage(editing:Boolean):void
         {
             if (homeEmptyState()) { openEntry({kind:"page", id:"bindings"}); return; }
-            if (options.entryCount || homePage() && launcher.hasEntries) focusNav(false);
+            if (options.entryCount || shelfPage() && launcher.hasEntries) focusNav(false);
             if (modID && !nav.focused) {
                 if (editing) beginValueEditing();
                 // The input that entered the panel must not also change its first value.
@@ -575,7 +578,13 @@ package
             allRows = []; mods = [];
             var builtInSettings:int = 0;
             var seen:Dictionary = new Dictionary(), bindingOwners:Dictionary = new Dictionary();
-            for each (var row:Object in definitions) {
+            // Each Keybindings link names how many contextual hotkeys it leads to; device slots repeat an action.
+            var contextActions:Dictionary = new Dictionary();
+            for each (var row:Object in definitions) if (row.contextualAction) {
+                if (!contextActions[row.mod]) contextActions[row.mod] = [];
+                if (contextActions[row.mod].indexOf(row.contextualAction) < 0) contextActions[row.mod].push(row.contextualAction);
+            }
+            for each (row in definitions) {
                 if (row.contextualAction) {
                     // Keybindings owns both device slots. Each owner gets one link on its mod page.
                     if (bindingOwners[row.mod]) continue;
@@ -595,11 +604,12 @@ package
                 if (row.mod == page) { if (!mod.hint) mod.hint = row.modDescription; }
                 else if (mod.contributors.indexOf(row.modTitle) < 0) mod.contributors.push(row.modTitle);
                 if (row.contextualAction) {
-                    var label:String = tr("menu.keybindings");
-                    if (row.mod != page) label = tr("menu.groupFrom", {group:label, mod:row.modTitle});
+                    // A contributor's card names its mod in the caption, like its interface cards.
+                    var count:int = contextActions[row.mod].length;
+                    var caption:String = count == 1 ? tr("summary.hotkey") : tr("summary.hotkeys", {count:count});
+                    if (row.mod != page) caption = row.modTitle + "  |  " + caption;
                     mod.bindingLinks.push({type:"action", bindingSource:row.mod, mod:row.mod, modTitle:row.modTitle,
-                        page:page, key:"@keybindings", title:label, editable:true, actionState:tr("buttons.open"),
-                        group:"@interfaces", groupTitle:tr("home.interfaces")});
+                        page:page, key:"@keybindings", title:tr("menu.keybindingsLink"), editable:true, caption:caption});
                     mod.interfaces++;
                 } else if (row.type == "hotkey") mod.hotkeys.push(row);
                 else if (row.type == "action") mod.actions++;
@@ -677,17 +687,16 @@ package
                 if (modID && navSelection.indexOf("section/") == 0) navSelection = "mod/" + modID;
             }
         }
-        // A mod's full page leads with its own interfaces as Open buttons, launched like Home's cards.
-        private function interfaceRows():Array
+        // A mod's full page leads with cards for its Keybindings and interfaces, launched like Home's.
+        // Captions name a contributed interface's mod; the details column labels them as actions.
+        private function shelfRows():Array
         {
             var rows:Array = [];
             if (!modID || groupID) return rows;
             for each (var mod:Object in mods) if (mod.mod == modID) rows = mod.bindingLinks.concat();
             for each (var row:Object in allRows) if (row.type == "launcher" && pageOf(row) == modID) {
-                rows.push({type:"action", launcher:row.key, mod:row.mod, modTitle:row.modTitle, page:pageOf(row),
-                    key:"@launcher/" + row.key, title:row.title, hint:row.hint,
-                    message:row.message, editable:row.editable, actionState:tr(row.editable ? "buttons.open" : "actions.stateUnavailable"),
-                    group:"@interfaces", groupTitle:tr("home.interfaces")});
+                rows.push({type:"action", mod:row.mod, modTitle:row.modTitle, page:pageOf(row), key:row.key, title:row.title,
+                    hint:row.hint, message:row.message, editable:row.editable, caption:row.mod != modID ? row.modTitle : ""});
             }
             return rows;
         }
@@ -710,18 +719,19 @@ package
             keybindings.visible = bindingsPage();
             // With no mod settings, interfaces fill Home as a grid that cannot collapse.
             if (homePage()) launcher.populate(allRows, preserve, !homePages.length);
-            launcher.visible = homePage() && launcher.hasEntries;
+            else launcher.show(shelfRows(), preserve);
+            launcher.visible = shelfPage() && launcher.hasEntries;
             launcher.mouseEnabled = launcher.mouseChildren = launcher.visible;
-            launcher.y = expandedLauncher() ? LauncherPage.GRID_TOP : MenuStyle.LIST_TOP;
+            launcher.y = expandedLauncher() ? LauncherPage.GRID_TOP : homePage() ? MenuStyle.LIST_TOP : MenuStyle.SECTION_TOP;
             MovieClip(options).visible = !expandedLauncher() && !homeEmptyState();
             homeEmpty.visible = homeEmptyState();
-            homeMods.visible = homeCount.visible = launcher.visible && !expandedLauncher();
+            homeMods.visible = homeCount.visible = homePage() && launcher.visible && !expandedLauncher();
             homeMods.y = launcher.y + launcher.shelfHeight + 18;
             homeCount.y = homeMods.y + 3;
             syncInput();
             // Mod pages start the list under the header; section headers name its parts.
             options.y = issuesPage() ? IssueStyle.TOP : bindingsPage() ? keybindings.listTop : homeMods.visible ? homeMods.y + MenuStyle.SECTION_SIZE + 20 :
-                modID ? MenuStyle.SECTION_TOP : MenuStyle.LIST_TOP;
+                modID ? (launcher.visible ? launcher.y + launcher.shelfHeight + 14 : MenuStyle.SECTION_TOP) : MenuStyle.LIST_TOP;
             var listWidth:Number = issuesPage() ? IssueStyle.LIST_WIDTH : MenuStyle.LIST_WIDTH;
             settingsList.resize(listWidth, rowHeight());
             empty.width = listWidth - 40;
@@ -734,7 +744,7 @@ package
             var selected:int = preserve ? options.selectedIndex : 0;
             var scroll:int = preserve ? options.scrollPosition : 0;
             var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || editingPanel) ? current() : null;
-            var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : modID ? interfaceRows().concat(allRows) : homePages;
+            var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : modID ? allRows : homePages;
             for each (var row:Object in source) {
                 if (row.type == "launcher") continue;
                 if (modID && !inPage(row)) continue;
@@ -770,7 +780,7 @@ package
                 options.scrollPosition = Math.min(scroll, options.maxScrollPosition);
             }
             syncValueEditing();
-            if (homePage() && launcher.hasEntries && !data.length && !nav.focused) launcher.focused = true;
+            if (shelfPage() && launcher.hasEntries && !data.length && !nav.focused) launcher.focused = true;
             syncInput();
             if (!searching()) menuStage.focus = focusTarget();
             empty.visible = !expandedLauncher() && !homeEmptyState();
@@ -781,7 +791,7 @@ package
             if (homePage() && !homeEmptyState() && openKey) summary = tr("home.opensMenuHint", {key:openKey});
             MenuStyle.fit(heading, title.toUpperCase());
             MenuStyle.fit(headerSummary, summary);
-            MenuStyle.setText(section, launcher.visible ? tr("home.interfaces") : issuesPage() ? tr("menu.reportedIssues") : homePage() ? tr("home.mods") : "");
+            MenuStyle.setText(section, homePage() && launcher.visible ? tr("home.interfaces") : issuesPage() ? tr("menu.reportedIssues") : homePage() ? tr("home.mods") : "");
             MenuStyle.setText(headerCount, String(launcher.visible ? launcher.count : data.length));
             headerCount.x = section.x + section.textWidth + 18;
             MenuStyle.setText(homeCount, String(data.length));
@@ -809,7 +819,7 @@ package
         private function editingValue():Boolean { return editingIndex >= 0 && editingIndex == options.selectedIndex && !nav.focused; }
         private function beginValueEditing():void
         {
-            if (!modID || nav.focused || !current()) return;
+            if (!modID || nav.focused || launcherPage() || !current()) return;
             editingPanel = true;
             syncValueEditing();
             decorate(); updateSelection();
@@ -851,7 +861,7 @@ package
             if (settingsDetails.visible) {
                 var hovered:Object = hoverIndex >= 0 ? options.GetDataForEntry(hoverIndex) : null;
                 var detailRow:Object = !modalBusy() && !editingValue() && hovered && hovered.row.type != "section" ? hovered.row : row;
-                settingsDetails.show(detailRow, options.y, editingString());
+                settingsDetails.show(detailRow, launcher.visible ? launcher.y : options.y, editingString());
                 stringEditor.y = settingsDetails.editorTop;
             }
             homeDetails.visible = homePage() && !homeEmptyState();
@@ -872,7 +882,7 @@ package
             if (inlineSetting(row) && !editingValue()) return tr("buttons.editSetting");
             if (inlineSetting(row) && NumericSetting.isSlider(row)) return tr("buttons.done");
             if (row) switch (row.type) {
-                case "action": return tr(row.launcher || row.bindingSource ? "buttons.open" : "buttons.runAction");
+                case "action": return tr("buttons.runAction");
                 case "string": return tr("buttons.editText");
                 case "key":
                 case "hotkey": return tr("buttons.changeBinding");
@@ -911,7 +921,7 @@ package
             if (editing) resetVisible = clearVisible = false;
             if (nav.focused && !captureRow && !busy) {
                 acceptText = tr("buttons.open"); backText = tr("buttons.back");
-                acceptVisible = homeEmptyState() || options.entryCount > 0 || homePage() && launcher.hasEntries;
+                acceptVisible = homeEmptyState() || options.entryCount > 0 || shelfPage() && launcher.hasEntries;
                 resetVisible = clearVisible = false;
             }
             // Compute final states first; each native button is updated at most once.
@@ -955,7 +965,7 @@ package
             // Mod page and copy feedback last until the next report; then the restart reminder returns.
             if (issuesPage()) setStatus(tr("menu.issuesHint"));
             // focusLauncher decorates and updates the selection itself.
-            if (!nav.focused && homePage() && !expandedLauncher()) focusLauncher(false);
+            if (!nav.focused && shelfPage() && !expandedLauncher()) focusLauncher(false);
             else { decorate(); updateSelection(); }
         }
         private function focusSound(event:Event):void { global.PlayMenuSound("UIMenuGeneralFocus"); }
@@ -972,7 +982,7 @@ package
         }
         private function accept():void
         {
-            if (confirmingAction() || (launcherPage() || launcherAction()) && launcher.acceptHeld) return;
+            if (confirmingAction() || launcherPage() && launcher.acceptHeld) return;
             if (editingString()) { stringEditor.save(frame); return; }
             if (bindingBusy() || searching() || inputCoolingDown()) return;
             if (captureRow) { confirmBinding(); return; }
@@ -986,7 +996,11 @@ package
             }
             if (inlineSetting(row) && NumericSetting.isSlider(row)) { finishValue(); return; }
             if (issuesPage()) { openIssueModPage(row); return; }
-            if (launcherPage()) { if (row.more) launcher.toggleExpanded(); else if (row.editable) launcher.launch(row); }
+            if (launcherPage()) {
+                if (row.more) launcher.toggleExpanded();
+                else if (row.bindingSource) openEntry({kind:"page", id:"bindings", bindingSource:row.bindingSource});
+                else if (row.editable) launcher.launch(row);
+            }
             else if (!modID && !bindingsPage()) { openEntry({kind:"mod", id:row.mod}); nav.focused = true; enterPage(true); }
             else if (row.type == "bool") options.OnEntryPressed();
             else if (row.type == "key" && row.editable) beginBinding(row);
@@ -1068,11 +1082,6 @@ package
             } else setStatus(result ? result.error : tr("errors.save"), true);
             requestedRefresh = true;
         }
-        private function launcherAction():Boolean
-        {
-            var row:Object = current();
-            return Boolean(modID && row && row.type == "action" && row.launcher);
-        }
         private function beginAction(row:Object):void
         {
             if (!row.confirmation) { invokeAction(row); return; }
@@ -1087,14 +1096,6 @@ package
         }
         private function invokeAction(row:Object):void
         {
-            if (row.bindingSource) {
-                openEntry({kind:"page", id:"bindings", bindingSource:row.bindingSource});
-                return;
-            }
-            if (row.launcher) {
-                launcher.launch({mod:row.mod, key:row.launcher, title:row.title});
-                syncInput(); return;
-            }
             var result:Object = BGSCodeObj.invokeAction(row.mod, row.key);
             // Refresh from the service, including handlers which completed immediately.
             refresh();
@@ -1223,9 +1224,9 @@ package
                 // Entering the page must not replace that focus with the results list.
                 if (bindingsPage() && target == keybindings.search) { menuStage.focus = keybindings.search; return; }
             }
-            if (homePage() && target && launcher.contains(target)) { focusLauncher(true); return; }
+            if (shelfPage() && target && launcher.contains(target)) { focusLauncher(true); return; }
             if (!target || !MovieClip(options).contains(target)) return;
-            if (homePage()) focusLauncher(false);
+            if (shelfPage()) focusLauncher(false);
             menuStage.focus = options as MovieClip; syncInput();
             if (entry) options.selectedIndex = Object(entry).itemIndex;
             if (event.type == MouseEvent.MOUSE_DOWN && mouseSelectOnly) event.stopImmediatePropagation();
@@ -1262,7 +1263,7 @@ package
             }
             if (modalBusy() || searching()) { modalInput(input, pressed, event); return; }
             if (!pressed) {
-                if (input == "Accept" && (nav.focused || launcherPage() || launcherAction())) {
+                if (input == "Accept" && (nav.focused || launcherPage())) {
                     routeNavigation(input, false); event.stopImmediatePropagation(); event.preventDefault(); return;
                 }
                 if (inputCoolingDown() || input == "Accept") event.stopImmediatePropagation();
@@ -1297,7 +1298,7 @@ package
         {
             if (!launcher || !launcher.acceptHeld) return false;
             if (initialized && !closing && !nav.focused && !modalBusy() && !searching() && !inputCoolingDown() &&
-                (launcherPage() || launcherAction())) launcher.accept(false);
+                launcherPage()) launcher.accept(false);
             else launcher.releaseAccept();
             return true;
         }
@@ -1310,16 +1311,22 @@ package
                 return true;
             }
             if (nav.focused) return navigate(name, pressed);
-            if (modID && (name == "Left" || name == "Right") && !editingPanel) {
+            // Left from a mod page's first card column returns to the sidebar, like its rows.
+            if (modID && launcherPage() && name == "Left" && launcher.selectedIndex % launcher.columns == 0) {
+                if (pressed) focusNav(true);
+                return true;
+            }
+            if (modID && !launcherPage() && (name == "Left" || name == "Right") && !editingPanel) {
                 // Binding slots are navigation too; Left from the first slot leaves the page.
                 var row:Object = current();
                 if (row && row.type == "hotkey" && (name == "Right" || nativeHotkeys.selectedSlot == 1)) return false;
                 if (pressed && name == "Left") focusNav(true);
                 return true;
             }
-            if ((launcherPage() || launcherAction()) && name == "Accept") { launcher.accept(pressed); return true; }
+            if (launcherPage() && name == "Accept") { launcher.accept(pressed); return true; }
             if (launcherPage() && navigateLauncher(name, pressed)) return true;
-            if (homePage() && launcher.hasEntries && name == "Up" && options.selectedIndex <= 0) {
+            // Up from the list's first row (past any section header) reaches the shelf.
+            if (shelfPage() && launcher.hasEntries && name == "Up" && settingToward(options.selectedIndex, -1) < 0) {
                 if (pressed && navigationFrame != frame) { navigationFrame = frame; focusLauncher(true); }
                 return true;
             }
@@ -1362,7 +1369,7 @@ package
                 navigationFrame = frame;
                 if (name == "Down" && !launcher.expanded && options.entryCount &&
                     launcher.onLastRow) {
-                    focusLauncher(false); options.selectedIndex = 0;
+                    focusLauncher(false); options.selectedIndex = Math.max(0, settingToward(-1, 1));
                 }
                 else launcher.navigate(name);
             }

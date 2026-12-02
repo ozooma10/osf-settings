@@ -1001,7 +1001,14 @@ package
                             {type:"launcher", mod:"design-addon", page:"design-preview", modTitle:"Animation Extras", key:"studio",
                                 title:"Open add-on studio", hint:"", recentOrder:0, editable:true, message:""},
                             {type:"launcher", mod:"design-preview", modTitle:"OSF Animation", key:"studio",
-                                title:"Open studio", hint:"", recentOrder:0, editable:true, message:""});
+                                title:"Open studio", hint:"", recentOrder:0, editable:true, message:""},
+                            // One contributed contextual hotkey, published for both device slots.
+                            {type:"key", mod:"design-addon", page:"design-preview", modTitle:"Animation Extras", title:"Pose",
+                                group:"Controls", groupTitle:"Controls", key:"pose", contextualAction:"pose", contextLabel:"Scene playback",
+                                contextEnabled:false, value:25, defaultValue:25, valueName:"P", defaultName:"P", editable:true, allowUnbound:true},
+                            {type:"key", mod:"design-addon", page:"design-preview", modTitle:"Animation Extras", title:"Pose",
+                                group:"Controls", groupTitle:"Controls", key:"pose.gamepad", contextualAction:"pose", contextLabel:"Scene playback",
+                                contextEnabled:false, value:255, defaultValue:255, valueName:"", defaultName:"", editable:true, allowUnbound:true, gamepad:true});
                     };
                     Object(menu).BGSCodeObj.revision = function():String { return "mod-interface"; };
                     step = 222; break;
@@ -1010,43 +1017,49 @@ package
                     list.selectedIndex = 0; userEvent("Accept"); break;
                 case 224:
                     var localization:Object = menu.loaderInfo.applicationDomain.getDefinition("Localization");
-                    require(list.entryCount == 22 && list.GetDataForEntry(0).row.title == localization.text("home.interfaces") &&
-                        list.GetDataForEntry(1).row.key == "@launcher/studio" && list.GetDataForEntry(1).row.mod == "design-addon" &&
-                        list.GetDataForEntry(1).row.actionState == localization.text("buttons.open") &&
-                        list.GetDataForEntry(2).row.key == "@launcher/studio" && list.GetDataForEntry(2).row.mod == "design-preview" &&
-                        list.GetDataForEntry(3).row.type == "section", "a shared page leads with contributed and host interfaces");
+                    var bindingCard:Object = findNamed(menu,"launcher_0");
+                    require(launcher.visible && launcher.count == 3 && bindingCard.row.key == "@keybindings" && bindingCard.row.bindingSource == "design-addon" &&
+                        bindingCard.row.title == localization.text("menu.keybindingsLink") &&
+                        bindingCard.row.caption == "Animation Extras  |  " + localization.text("summary.hotkey"),
+                        "a contributed Keybindings card names its mod and counts each contextual hotkey once");
+                    require(Object(findNamed(menu,"launcher_1")).row.mod == "design-addon" && Object(findNamed(menu,"launcher_1")).row.key == "studio" &&
+                        Object(findNamed(menu,"launcher_2")).row.mod == "design-preview" && Object(findNamed(menu,"launcher_2")).row.key == "studio" &&
+                        list.entryCount == 19 && list.GetDataForEntry(0).row.type == "section" && list.y >= launcher.y + launcher.shelfHeight,
+                        "a mod page leads with interface cards above its settings");
+                    capture("mod-page-interfaces");
                     Object(menu).BGSCodeObj.launch = function(mod:String, id:String):int { launchedInterface = mod + "/" + id; return 0; };
-                    list.selectedIndex = 1;
+                    list.selectedIndex = indexOf("autoAdvance");
+                    userEvent("Up"); break;
+                case 225:
+                    require(launcher.focused && launcher.selectedIndex == 0, "Up from the first setting reaches the interface cards");
+                    userEvent("Right"); step = 227; break;
+                case 227:
+                    require(launcher.selectedIndex == 1, "Right moves across the interface cards");
                     Object(menu).ProcessUserEvent("Accept", true);
                     require(launchedInterface == "", "a mod page interface waits for Accept release");
                     Object(menu).ProcessUserEvent("Accept", false); break;
-                case 225:
-                    require(launchedInterface == "design-addon/studio", "the contributed Open button dispatches to its owner");
-                    launchedInterface = "";
-                    list.selectedIndex = 2;
-                    Object(menu).ProcessUserEvent("Accept", true);
-                    key(Keyboard.DOWN);
-                    require(list.selectedEntry.row.key == "autoAdvance", "Down can leave a launcher while Accept is held");
-                    Object(menu).ProcessUserEvent("Accept", false);
-                    require(!launcher.acceptHeld && launchedInterface == "", "Accept release on a setting cancels the launcher press");
-                    list.selectedIndex = 2; step = 227; break;
-                case 227:
-                    var launchClip:DisplayObject = list.FindClipForEntry(2) as DisplayObject;
-                    launchClip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
-                    launchClip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
-                    launchClip.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true));
-                    require(launchedInterface == "design-preview/studio", "mouse launch still works after a cancelled held press");
-                    launchedInterface = "";
-                    key(Keyboard.ENTER); key(Keyboard.DOWN);
-                    list.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
-                    require(!launcher.acceptHeld && launchedInterface == "", "raw keyboard release also cancels a launcher press after moving");
-                    list.selectedIndex = 2; break;
                 case 228:
+                    require(launchedInterface == "design-addon/studio", "a contributed interface card dispatches to its owner");
+                    launchedInterface = "";
+                    userEvent("Down"); step = 229; break;
+                case 229:
+                    require(launcher.selectedIndex == 2, "Down moves to the next row of cards");
                     Object(menu).ProcessUserEvent("Accept", true);
-                    key(Keyboard.DOWN);
-                    list.selectedIndex = 2;
+                    userEvent("Down");
                     Object(menu).ProcessUserEvent("Accept", false);
-                    require(!launcher.acceptHeld && launchedInterface == "", "returning to the launcher cannot revive a cancelled press");
+                    require(!launcher.focused && list.selectedEntry.row.key == "autoAdvance" && !launcher.acceptHeld && launchedInterface == "",
+                        "Down from the last cards reaches the first setting and cancels a held launch");
+                    step = 234; break;
+                case 234:
+                    findNamed(menu,"launcher_2").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    require(launchedInterface == "design-preview/studio", "clicking a mod page card launches it");
+                    launchedInterface = ""; break;
+                case 235:
+                    findNamed(menu,"launcher_0").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
+                case 236:
+                    require(Object(findNamed(menu,"keybindingsPage")).filtered().every(
+                        function(row:Object, index:int, rows:Array):Boolean { return row.mod == "design-addon"; }),
+                        "the Keybindings card opens Keybindings for its mod");
                     Object(menu).BGSCodeObj.getRows = modPageRows;
                     Object(menu).BGSCodeObj.revision = function():String { return "mod-interface-removed"; };
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 226; break;
@@ -1160,7 +1173,8 @@ package
             if (step == 209) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 2;
             if (step == 211) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 3;
             if (step == 223) return launcher.count == 12;
-            if (step == 224) return list.entryCount == 22;
+            if (step == 224) return launcher.visible && launcher.count == 3 && list.entryCount == 19;
+            if (step == 236) return findNamed(menu,"keybindingsPage").visible && Object(findNamed(menu,"keybindingsPage")).filtered().length > 0;
             if (step == 226) return launcher.visible && launcher.count == 10;
             if (step == 212) return list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
                 list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";

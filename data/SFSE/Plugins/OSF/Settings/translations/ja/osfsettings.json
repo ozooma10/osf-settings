@@ -60,6 +60,7 @@
     "home.changeInKeybindings": "キー割り当てで変更",
     "home.moreHotkeys": "他{count}件はキー割り当てで確認",
     "menu.keybindings": "キー割り当て",
+    "menu.keybindingsLink": "キー割り当て",
     "menu.issues": "MODの問題",
     "menu.noIssues": "問題は報告されていません。",
     "menu.noSettings": "表示する項目がありません。",

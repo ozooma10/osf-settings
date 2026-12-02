@@ -28,15 +28,17 @@ package
             wasLoading = Boolean(row.loading);
             addEventListener(MouseEvent.ROLL_OVER, hover); addEventListener(MouseEvent.ROLL_OUT, hover);
             name = "launcher_" + position; mouseChildren = false; buttonMode = Boolean(row.editable);
-            diameter = CONFIG::largeText ? 82 : 70;
+            // Compact cards keep the badge inside their height.
+            diameter = Math.min(CONFIG::largeText ? 82 : 70, height - 24);
 
             badge = new Badge(row.more ? "" : Badge.initials(String(row.title)), diameter);
             badge.x = 20; badge.y = (height - diameter) / 2; addChild(badge);
             var size:Number = MenuStyle.BODY_SIZE;
             var left:Number = badge.x + diameter + 18;
             // Status takes the caption's place without changing the card's layout.
+            // A mod page names what an entry leads to; Home names the mod.
             var caption:String = row.more ? "" : !row.editable ? tr("home.unavailable") :
-                row.loading ? tr("home.loading") : String(row.modTitle || "");
+                row.loading ? tr("home.loading") : String(row.caption !== undefined ? row.caption : row.modTitle || "");
             var tagHeight:Number = caption ? MenuStyle.SMALL_SIZE + 13 : 0;
             title = field(String(row.title), left, 0, Math.min(size * 2 + 12, height - 28 - tagHeight), size);
             title.height = title.textHeight + 4;
@@ -48,7 +50,7 @@ package
         public function reuse(data:Object, position:int, width:Number, height:Number):Boolean
         {
             if (cardWidth != width || cardHeight != height || row.mod != data.mod || row.key != data.key ||
-                row.title != data.title || row.modTitle != data.modTitle || row.editable != data.editable ||
+                row.title != data.title || row.modTitle != data.modTitle || row.caption != data.caption || row.editable != data.editable ||
                 row.more != data.more || wasLoading != Boolean(data.loading)) return false;
             row = data; index = position; name = "launcher_" + position;
             return true;
