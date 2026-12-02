@@ -130,7 +130,7 @@ Preview, large-text and harness flags participate in movie fingerprints.
 
 `tools/test-smoke.ps1` runs every offline layer, and `-RunGame -Interactive` adds
 the harness's game suite. `tools/test-release.ps1` validates a committed release
-candidate. The [release validation guide](../docs/RELEASE_VALIDATION.md) owns both
+candidate. The [release validation guide](../packaging/RELEASE_VALIDATION.md) owns both
 runners: stages, the coverage map, reports, exit codes, the game-suite receipt
 contract, the runner contract tests and the remaining acceptance gaps.
 

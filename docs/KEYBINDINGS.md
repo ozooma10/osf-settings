@@ -71,11 +71,6 @@ Declare it like any other hotkey and add a `context`:
 - `context` is a short player-facing name for when the action applies, such as **Scene playback**. It appears beside the mod name and can be searched, and the details show whether your mod currently enables the action. Translate it with `hotkeys.advance.context` in the mod's catalog, next to `hotkeys.advance.label`.
 - `default` is a keyboard key name, as for other hotkeys. Add `"allowMouse": true` to let the keyboard slots also take `Mouse1` (left), `Mouse2` (right), `Mouse3` (middle), `Mouse4` or `Mouse5`.
 - `gamepadDefault` is a controller button: `A`, `B`, `X`, `Y`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `Start`, `Select`, `DPad_Up`, `DPad_Down`, `DPad_Left` or `DPad_Right`. Omit it, or `default`, to start that device unbound.
-- A contextual hotkey cannot also have a `menu`.
-
-OSF Settings stores the assignments as your mod's settings `hotkey.advance` and `hotkey.advance.alternate`, each with a `.gamepad` counterpart for the controller. A schema whose own settings already use one of these names fails to load; rename that setting.
-
-To keep assignments players already saved in an existing key setting, name it with `key`, for example `"key": "keys.advance"`. That setting then holds the primary keyboard/mouse slot and supplies the default, `allowMouse` and group, so leave those off the hotkey. `alternateKey` does the same for the alternate slot. The controller slots add `.gamepad` to these names.
 
 Register a callback with `RegisterHotkey`, or use `RegisterHotkeyStatic` from Papyrus. Then turn the action on when the player can act, and off when permission ends:
 
@@ -87,9 +82,7 @@ settings.SetContextHotkeyEnabled("yourMod", "advance", true);  // C++ client
 OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)
 ```
 
-Activation starts off and clears on world replacement. Re-establish the applicable context after loading. The C++ call needs OSF Settings 1.2.0 (API 1.1); with an older OSF Settings, or if the input hook doesn't support the game version, it returns `Unavailable`.
-
-A fresh press with a single active action and a registered listener fires once. Settings claims its repeats and release through deactivation. Multiple active contextual actions on the same button leave the press to gameplay. Input capture and paused gameplay take precedence over new presses.
+Activation starts off and clears on world replacement. Re-establish the applicable context after loading.
 
 ## Block hotkeys while capturing input
 

@@ -1,5 +1,5 @@
 #requires -Version 7.2
-# Release validation is the smoke bench in -Release mode; see docs/RELEASE_VALIDATION.md.
+# Release validation is the smoke bench in -Release mode; see packaging/RELEASE_VALIDATION.md.
 [CmdletBinding()]
 param(
     [switch]$RunGame,
