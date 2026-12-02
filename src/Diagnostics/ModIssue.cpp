@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <set>
 
 namespace OSFSettings
 {
@@ -99,10 +100,14 @@ namespace OSFSettings
                 consumers[id].push_back({ DisplayName(mod.schema), requirement.minimum, requirement.optional });
             }
         }
+        // Mods whose own settings file failed to load: installed, but with no manifest to compare.
+        std::set<std::string, std::less<>> broken;
         for (const auto& error : errors) {
             if (!error.schema) continue;
             const auto name = error.file.filename().u8string();
             const std::string file(reinterpret_cast<const char*>(name.data()), name.size());
+            const auto stem = error.file.stem().u8string();
+            broken.insert(FoldAscii({ reinterpret_cast<const char*>(stem.data()), stem.size() }));
             for (const auto& [id, requirement] : error.dependencies) {
                 consumers[id].push_back({ file, requirement.minimum, requirement.optional });
             }
@@ -114,6 +119,8 @@ namespace OSFSettings
             const bool installed = provider != settings.end();
             // An unversioned manifest cannot be compared, so stay quiet rather than guess.
             if (installed && !provider->schema.version) continue;
+            // A provider that failed to load is not missing; its schema failure is already reported.
+            if (!installed && broken.contains(id)) continue;
             std::optional<SettingsVersion> highest;
             std::vector<std::string> affected;
             for (const auto& [name, minimum, optional] : wanted) {

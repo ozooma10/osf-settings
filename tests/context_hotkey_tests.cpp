@@ -147,6 +147,19 @@ int main()
         context.ResetWorld();
         expect(!middle(1) && !r3(), "world reset revokes camera on both devices");
         expect(event(2, 3, 0x8000, 0, 1, true) && !event(2, 3, 0x8000, 1, 0, true), "world reset revokes permission");
+        std::istringstream runtimeSchema(R"({"contextualHotkeys":{"go":"start"},
+            "groups":{"main":[{"type":"key","key":"start","default":71}]}})");
+        ModSettings runtime;
+        runtime.schema = SettingsJson::ParseSchema(runtimeSchema, "runtime", error).value();
+        runtime.values = runtime.schema.DefaultValues();
+        std::uint64_t token{};
+        expect(settings.RegisterProvider(runtime, [](const auto&) { return true; }, token) == SettingsError::None &&
+            context.SetEnabled("runtime", "go", true) == SettingsError::None && context.IsEnabled("runtime", "go") &&
+            settings.UnregisterProvider(token) == SettingsError::None, "a runtime provider leaves with its context active");
+        expect(context.SetEnabled("runtime", "GO", false) == SettingsError::None && !context.IsEnabled("runtime", "go") &&
+            context.SetEnabled("runtime", "go", false) == SettingsError::UnknownHotkey &&
+            context.SetEnabled("runtime", "go", true) == SettingsError::UnknownHotkey,
+            "an owner can still end a context after its schema is gone");
         SettingsService reloaded;
         reloaded.Load(root / "schemas", root / "values");
         expect(reloaded.Inspect("example", [](const ModSettings* mod) {

@@ -171,6 +171,12 @@ int TestDependencyVersions()
     auto satisfied = failedStore.Mods();
     satisfied[0].schema.version = version("2.0.0");
     check(DependencyIssues(satisfied, failedStore.LoadErrors()).empty(), "failed consumers do not warn about satisfied dependencies");
+    ModSettings dependent;
+    dependent.schema.id = dependent.schema.title = "pack";
+    dependent.schema.dependencies["future"] = { version("1.0.0") };
+    satisfied.push_back(dependent);
+    check(DependencyIssues(satisfied).size() == 1 && DependencyIssues(satisfied, failedStore.LoadErrors()).empty(),
+        "a provider whose settings file failed to load is not reported as missing");
     { std::ofstream out(root / "schemas/future.json"); out << R"({"groups":{}})"; }
     failedStore.LoadAll(root / "schemas", root / "values");
     check(failedStore.LoadErrors().empty() && DependencyIssues(failedStore.Mods(), failedStore.LoadErrors()).empty(),

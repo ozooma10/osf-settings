@@ -19,8 +19,15 @@ namespace OSFSettings
             }
             return {};
         });
-        if (!binding) return SettingsError::UnknownHotkey;
         std::lock_guard lock(m_mutex);
+        if (!binding) {
+            if (enabled) return SettingsError::UnknownHotkey;
+            // The schema can be hidden or unregistered while its context is active. Its owner must still be able to end it.
+            const auto event = FoldAscii(NativeHotkeys::EventName(mod, id));
+            if (!std::erase_if(m_active, [&](const auto& active) { return FoldAscii(active.first) == event; })) return SettingsError::UnknownHotkey;
+            ++m_revision;
+            return SettingsError::None;
+        }
         const bool changed = enabled ? m_active.try_emplace(binding->first, binding->second).second : m_active.erase(binding->first) != 0;
         if (changed) {
             ++m_revision;

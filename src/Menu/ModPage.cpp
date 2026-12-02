@@ -2,6 +2,7 @@
 #include <Windows.h>
 #include <comdef.h>
 #include <exdisp.h>
+#include <shellapi.h>
 #include <shldisp.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -44,9 +45,17 @@ namespace OSFSettings
     std::int32_t OpenModPage(std::uint32_t nexusModId)
     {
         if (!nexusModId) return E_INVALIDARG;
+        const auto url = std::format(L"https://www.nexusmods.com/starfield/mods/{}", nexusModId);
         const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-        if (FAILED(init) && init != RPC_E_CHANGED_MODE) return init;
-        const auto result = ShellExecuteFromDesktop(std::format(L"https://www.nexusmods.com/starfield/mods/{}", nexusModId).c_str());
+        HRESULT result = FAILED(init) && init != RPC_E_CHANGED_MODE ? init : ShellExecuteFromDesktop(url.c_str());
+        if (FAILED(result)) {
+            // No desktop shell took the URL: Explorer is restarting, replaced by another shell, or absent under Wine.
+            // Opening the page directly, as 1.1 did, is better than not opening it.
+            const auto direct = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+            REX::WARN("Open mod page: desktop shell failed ({:08X}); direct launch {}", static_cast<std::uint32_t>(result),
+                direct > 32 ? "succeeded" : "failed");
+            if (direct > 32) result = S_FALSE;
+        }
         if (SUCCEEDED(init)) CoUninitialize();
         return result;
     }
