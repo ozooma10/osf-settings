@@ -929,14 +929,13 @@ package
                     require(list.selectedEntry.row.key == "panelEnum" && list.selectedEntry.row.value == "second" && panelWrites == 2,
                         "moving from a numeric row to an enum keeps editing active (key=" + list.selectedEntry.row.key +
                         ", value=" + list.selectedEntry.row.value + ", writes=" + panelWrites + ")");
-                    clickPanelLabel();
+                    clickAt(list.FindClipForEntry(list.selectedIndex), 24, 12);
                     require(panelWrites == 2 && list.selectedEntry.row.value == "second", "an active enum row label cannot change its value");
                     var previousEnum:MovieClip = list.FindClipForEntry(list.selectedIndex) as MovieClip;
                     Object(previousEnum).LargeStepper_mc.LeftCatcher_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_OVER, true));
                     key(Keyboard.DOWN);
                     require(list.selectedEntry.row.key == "panelKey", "Down leaves the enum while its arrow is hovered");
-                    // GFx retargets the stationary pointer to the old row when
-                    // leaving edit mode disables that clip's mouse children.
+                    // GFx can retarget a stationary pointer when the old control loses focus.
                     previousEnum.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_OVER, true));
                     require(list.selectedEntry.row.key == "panelKey" && panelWrites == 2,
                         "a stationary pointer retarget cannot undo keyboard navigation or save a value");
@@ -979,8 +978,44 @@ package
                     key(Keyboard.RIGHT); break;
                 case 210:
                     require(list.selectedEntry.row.value == "5" && panelWrites == 5, "reordered refresh preserves the panel edit session");
+                    userEvent("Cancel"); key(Keyboard.DOWN); userEvent("Left");
+                    require(navFocused() && list.selectedEntry.row.key == "debug", "sidebar owns input before clicking a different row's slider label");
+                    clickAt(list.FindClipForEntry(indexOf("panelNumber")), 24, 12);
+                    require(!navFocused() && list.selectedEntry.row.key == "panelNumber" && panelWrites == 5 && list.selectedEntry.row.value == "5",
+                        "clicking a slider label selects it without saving");
+                    key(Keyboard.RIGHT); step = 237; break;
+                case 237:
+                    require(panelWrites == 6 && list.selectedEntry.row.value == "6", "Right adjusts the clicked slider immediately");
+                    key(Keyboard.DOWN); key(Keyboard.LEFT); break;
+                case 238:
+                    require(list.selectedEntry.row.key == "debug" && !list.selectedEntry.row.value && panelWrites == 7,
+                        "Down then Left edits the next setting in the same mouse-started session");
+                    userEvent("Cancel");
+                    clickAt(list.FindClipForEntry(list.selectedIndex), 24, 12);
+                    require(!list.selectedEntry.row.value && panelWrites == 7, "clicking the selected toggle's label while browsing preserves its value");
+                    var enumClip:MovieClip = list.FindClipForEntry(indexOf("panelEnum"));
+                    var arrow:DisplayObject = Object(enumClip).LargeStepper_mc.LeftCatcher_mc;
+                    var hit:Rectangle = arrow.getBounds(arrow);
+                    clickAt(arrow, hit.x + hit.width / 2, hit.y + hit.height / 2); break;
+                case 239:
+                    require(list.selectedEntry.row.key == "panelEnum" && list.selectedEntry.row.value == "first" && panelWrites == 8,
+                        "the first click on another row's choice arrow changes it once");
+                    var toggleClip:MovieClip = list.FindClipForEntry(indexOf("debug"));
+                    var style:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
+                    clickAt(toggleClip, style.CONTROL_X + style.CONTROL_WIDTH / 2, 12); break;
+                case 240:
+                    require(list.selectedEntry.row.key == "debug" && list.selectedEntry.row.value && panelWrites == 9,
+                        "the first click on another row's toggle changes it once");
+                    var sliderClip:MovieClip = list.FindClipForEntry(indexOf("panelNumber"));
+                    var slider:Object = Object(sliderClip).Slider_mc;
+                    require(sliderClip.mouseChildren && !slider.sliderEnabled, "an unfocused slider allows a press but ignores wheel adjustments");
+                    slider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(list.selectedEntry.row.key == "panelNumber" && slider.dragging && panelWrites == 9, "the first press on another slider starts its drag");
+                    slider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    break;
+                case 241:
                     panelRows = panelRows.filter(function(row:Object, index:int, source:Array):Boolean { return row.key != "panelNumber"; });
-                    ++panelGeneration; break;
+                    ++panelGeneration; step = 211; break;
                 case 211:
                     require(indexOf("panelNumber") < 0, "selected setting removal is reflected by the next refresh");
                     panelBaseline = panelWrites;
@@ -1263,12 +1298,11 @@ package
             panelRows = panelRows.filter(function(item:Object, index:int, source:Array):Boolean { return item.key != "panelNumber"; });
             panelRows.unshift(number);
         }
-        private function clickPanelLabel():void
+        private function clickAt(clip:DisplayObject, x:Number, y:Number):void
         {
-            var clip:DisplayObject = list.FindClipForEntry(list.selectedIndex) as DisplayObject;
-            require(clip != null, "selected enum row has a rendered click target");
-            clip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true, false, 24, 12));
-            clip.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false, 24, 12));
+            clip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true, false, x, y));
+            clip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true, false, x, y));
+            clip.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false, x, y));
         }
         private function restorePanelFixture():void
         {

@@ -9,6 +9,7 @@ package
     import flash.events.FocusEvent;
     import flash.events.KeyboardEvent;
     import flash.events.MouseEvent;
+    import flash.geom.Point;
     import flash.geom.Rectangle;
     import flash.text.TextField;
     import flash.ui.Keyboard;
@@ -100,7 +101,7 @@ package
         // The list entry under the pointer, lit whichever side has focus.
         private var hoverIndex:int = -1;
         private var editingIndex:int = -1;
-        // Entering the settings panel starts one edit session across its rows.
+        // Confirm or a pointer press on an inline setting starts editing across rows.
         private var editingPanel:Boolean = false;
         private var mouseSelectOnly:Boolean = false;
         private var captureRow:Object;
@@ -1176,7 +1177,7 @@ package
             if (next != options.scrollPosition) { options.scrollPosition = next; decorate(); }
             event.stopPropagation();
         }
-        // Select before editing, and keep row-label clicks away from vanilla's next-value action.
+        // The press selected the row. Only a click on its value control should change it.
         private function clickSetting(event:MouseEvent):void
         {
             if (!modID || !initialized || closing || refreshing || requestedRefresh || settingsList.dragging || modalBusy()) return;
@@ -1186,10 +1187,11 @@ package
             if (!item || item.row.type == "section") return;
             if (mouseSelectOnly) { event.stopImmediatePropagation(); return; }
             if (!inlineSetting(item.row)) return;
-            if (!editingValue()) { event.stopImmediatePropagation(); accept(); return; }
+            if (!editingValue() || Object(entry).itemIndex != editingIndex) { event.stopImmediatePropagation(); return; }
             if (item.row.type == "bool") {
                 event.stopImmediatePropagation();
-                if (entry.mouseX >= MenuStyle.CONTROL_X) accept();
+                var x:Number = entry.globalToLocal(new Point(event.stageX, event.stageY)).x;
+                if (x >= MenuStyle.CONTROL_X && x <= MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH) accept();
                 return;
             }
             // Row labels only select. Only the active value control may change a value.
@@ -1198,7 +1200,7 @@ package
                 return;
             }
             var stepper:Object = Object(entry).LargeStepper_mc;
-            if (!item || item.row.type != "enum" || !item.row.editable || !stepper.visible) return;
+            if (!stepper.visible) { event.stopImmediatePropagation(); return; }
             var left:Rectangle = DisplayObject(stepper.LeftCatcher_mc).getBounds(menuStage);
             var right:Rectangle = DisplayObject(stepper.RightCatcher_mc).getBounds(menuStage);
             var code:uint = event.stageX >= left.left && event.stageX <= left.right ? Keyboard.LEFT :
@@ -1215,8 +1217,11 @@ package
             if (modalBusy() || !initialized || closing) return;
             var target:DisplayObject = event.target as DisplayObject;
             var entry:DisplayObject = entryOf(target);
+            var inlinePress:Boolean = false;
             if (event.type == MouseEvent.MOUSE_DOWN && target) {
-                mouseSelectOnly = Boolean(modID && entry && (nav.focused || options.selectedIndex != Object(entry).itemIndex));
+                var item:Object = modID && entry ? options.GetDataForEntry(Object(entry).itemIndex) : null;
+                inlinePress = item && item.row.editable && inlineSetting(item.row);
+                mouseSelectOnly = Boolean(item && !inlinePress && (nav.focused || options.selectedIndex != Object(entry).itemIndex));
                 // Pressing anywhere on the page moves focus there; the footer buttons act on either.
                 if (nav.contains(target)) { focusNav(true); return; }
                 if (nav.focused && !MovieClip(bar).contains(target)) focusNav(false);
@@ -1229,6 +1234,8 @@ package
             if (shelfPage()) focusLauncher(false);
             menuStage.focus = options as MovieClip; syncInput();
             if (entry) options.selectedIndex = Object(entry).itemIndex;
+            // Start editing before the slider receives this same mouse-down.
+            if (inlinePress && !editingValue()) beginValueEditing();
             if (event.type == MouseEvent.MOUSE_DOWN && mouseSelectOnly) event.stopImmediatePropagation();
         }
         // Named game events and raw keyboard events choose the same input owner.

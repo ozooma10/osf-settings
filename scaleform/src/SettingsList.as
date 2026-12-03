@@ -173,9 +173,11 @@ package
                             (showSlider && display == slider) || (showStepper && display == stepper);
                     }
                     clip.transform.colorTransform = NORMAL;
-                    clip.mouseChildren = editing && (showSlider || showStepper) || binding != null;
+                    clip.mouseChildren = showSlider || showStepper || binding != null;
                     clip.mouseEnabled = row.type != "section";
                     if (showSlider) {
+                        // An inactive slider can receive the first press, but wheel input still scrolls the list.
+                        slider.sliderEnabled = editing;
                         slider.width = MenuStyle.SLIDER_WIDTH;
                         MenuStyle.centerControl(slider as DisplayObject, MenuStyle.CONTROL_X, MenuStyle.SLIDER_WIDTH, height);
                         slider.maxValue = NumericSetting.steps(row);
@@ -184,6 +186,7 @@ package
                         slider.transform.colorTransform = selected ? selectedControl : normalControl;
                     }
                     if (showStepper) {
+                        stepper.stepperEnabled = editing;
                         stepper.textField.visible = false;
                         stepper.width = MenuStyle.CONTROL_WIDTH;
                         MenuStyle.centerControl(stepper as DisplayObject, MenuStyle.CONTROL_X, MenuStyle.CONTROL_WIDTH, height);
