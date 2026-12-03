@@ -236,6 +236,7 @@ Declare a `type: "action"` control inside a group in your `schemas/mymod.json` s
         "type": "action",
         "id": "rescan",
         "label": "Rescan animation files",
+        "button": "Rescan",
         "hint": "Reload the available animation list.",
         "confirmation": "Rescan animation files now?"
       }
@@ -244,7 +245,9 @@ Declare a `type: "action"` control inside a group in your `schemas/mymod.json` s
 }
 ```
 
-`type: "action"`, `id` and `label` are required. API calls use exact spelling. `hint` and `confirmation` are optional.
+`type: "action"`, `id` and `label` are required. API calls use exact spelling. `hint`, `confirmation` and `button` are optional.
+
+The row shows a button. `button` is the short verb on it, such as `Play` or `Rescan`, at most 64 bytes; without it the button says Run in the player's language. While the action runs, the button shows progress, and a check or cross beside it marks the last result.
 
 ### C++ action handlers
 

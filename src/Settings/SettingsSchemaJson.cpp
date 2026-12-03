@@ -365,6 +365,9 @@ namespace OSFSettings::SettingsJson
                         Require(IsValidString(action.label, 256) && IsValidString(action.hint, 4096) && IsValidString(action.confirmation, 4096),
                             "action text must be single-line UTF-8 (label: 256 bytes; hint/confirmation: 4096 bytes)");
                         if (sourceSetting.contains("confirmation")) Require(!action.confirmation.empty(), "confirmation must not be empty when present");
+                        action.button = OptionalText(sourceSetting, "button");
+                        Require(IsValidString(action.button, 64), "action button must be single-line UTF-8 within 64 bytes");
+                        if (sourceSetting.contains("button")) Require(!action.button.empty(), "button must not be empty when present");
                         Require(!sourceSetting.contains("group"), "actions use their containing group; remove the group field");
                         Require(!sourceSetting.contains("key"), "actions use id, not a setting key");
                         Require(!sourceSetting.contains("default") && !sourceSetting.contains("value"), "actions do not have a default or value");

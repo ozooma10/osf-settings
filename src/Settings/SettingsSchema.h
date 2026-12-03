@@ -84,6 +84,7 @@ namespace OSFSettings
         std::string label;
         std::string hint;
         std::string confirmation; // Empty means invoke without a confirmation dialog.
+        std::string button;       // Verb on the row's button. Empty means the localized "Run".
     };
 
     struct MenuDefinition

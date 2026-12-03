@@ -902,6 +902,9 @@ package
                     userEvent("Right"); list.selectedIndex = advanced + 1; step = 117; break;
                 case 117:
                     require(list.selectedEntry.row.actionState == "Run", "entering a panel leaves its selected action untouched");
+                    require(list.selectedEntry.row.button == "Rescan" && list.GetDataForEntry(indexOf("resetIndex")).row.button == "Run",
+                        "actions show their authored verb or the default Run");
+                    capture("action-ready");
                     userEvent("YButton");
                     require(list.selectedEntry.row.actionState == "Run", "reset leaves action controls unchanged");
                     userEvent("Accept"); step = 73; break;

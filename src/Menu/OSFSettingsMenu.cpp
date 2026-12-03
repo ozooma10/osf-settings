@@ -547,6 +547,10 @@ namespace OSFSettings
                             Text(row, "message", state.message);
                             Text(row, "actionState", state.state == ActionState::Running ? tr("actions.working") : !state.available ? tr("actions.stateUnavailable") :
                                 state.state == ActionState::Succeeded ? tr("actions.stateCompleted") : state.state == ActionState::Failed ? tr("actions.stateFailed") : tr("actions.stateRun"));
+                            // The row draws a button from these; actionState stays the readable status.
+                            Text(row, "actionStatus", state.state == ActionState::Running ? "running" : !state.available ? "unavailable" :
+                                state.state == ActionState::Succeeded ? "succeeded" : state.state == ActionState::Failed ? "failed" : "ready");
+                            Text(row, "button", action->button.empty() ? tr("actions.stateRun") : action->button);
                             row.SetMember("editable", RE::Scaleform::GFx::Value(state.available));
                             params.ret->PushBack(row);
                             continue;

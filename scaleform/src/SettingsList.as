@@ -197,6 +197,7 @@ package
                     if (border.height != height) { border.height = height; needsLayout = true; }
                     view.content.update(row, selected, modList, height, hovered);
                 }
+                if (view.content is SettingsRow) SettingsRow(view.content).animate();
                 // Vanilla repositions clips on scroll; write only when it has.
                 var top:Number = (index - list.scrollPosition) * (height + MenuStyle.ROW_GAP);
                 if (clip.x != 0) clip.x = 0;

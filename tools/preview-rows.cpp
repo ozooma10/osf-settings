@@ -73,7 +73,8 @@ int wmain(int argc, wchar_t** argv)
                         const auto& action = std::get<OSFSettings::ActionDefinition>(control);
                         row.update({ { "key", action.id }, { "title", action.label }, { "hint", action.hint },
                             { "confirmation", action.confirmation }, { "type", "action" },
-                            { "editable", true }, { "actionState", "Run" }, { "message", "Ready." } });
+                            { "editable", true }, { "actionState", "Run" }, { "actionStatus", "ready" },
+                            { "button", action.button.empty() ? "Run" : action.button }, { "message", "Ready." } });
                     }
                     output["rows"].push_back(std::move(row));
                 }

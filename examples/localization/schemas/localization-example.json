@@ -6,7 +6,7 @@
     "General": [
       { "key": "enabled", "type": "bool", "label": "Enable feature", "hint": "Turn this feature on.", "default": true },
       { "key": "mode", "type": "enum", "label": "Mode", "hint": "Choose how much information to show.", "default": "quiet", "options": { "quiet": "Quiet", "normal": "Normal" } },
-      { "type": "action", "id": "reset", "label": "Reset state", "hint": "Reset this mod's state.", "confirmation": "Reset the state?" }
+      { "type": "action", "id": "reset", "label": "Reset state", "hint": "Reset this mod's state.", "confirmation": "Reset the state?", "button": "Reset" }
     ]
   },
   "hotkeys": { "open": { "label": "Open example menu", "menu": "LocalizationExampleMenu" } }

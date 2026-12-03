@@ -115,6 +115,7 @@ package
                         group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
                         mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint), type:"action",
                         editable:true, confirmation:String(row.@confirmation), actionState:String(row.@actionState),
+                        actionStatus:String(row.@actionStatus) || "ready", button:String(row.@button) || "Run",
                         message:String(row.@message)});
                     continue;
                 }
@@ -378,7 +379,7 @@ package
         {
             for each (var row:Object in rows) {
                 if (row.mod == mod && row.key == key && row.type == "action") {
-                    row.actionState = "Completed";
+                    row.actionState = "Completed"; row.actionStatus = "succeeded";
                     row.message = "Preview action completed.";
                     return {ok:true};
                 }
