@@ -27,6 +27,10 @@ package
         private var setter:Function;
         private var bindingsOnly:Boolean;
         private var captures:Boolean;
+        private var requestedScreen:String;
+        private var screenCaptured:Boolean;
+        private var settleFrom:int;
+        private var settleFrames:Boolean;
         private var waitingSince:int;
         private var readyFrames:int = 0;
         private var launcher:Object;
@@ -39,6 +43,7 @@ package
         private var copiedIssues:Array = [];
         private var originalIssueCopier:Function;
         private var originalControlMap:Object;
+        private var countBeforeSceneBindings:String;
         private var issueButtonRestColor:uint;
         private var panelBridge:Object;
         private var panelRows:Array;
@@ -49,19 +54,37 @@ package
         private var modPageRows:Function;
         private var launchedInterface:String = "";
 
-        public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean)
+        public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean, screen:String)
         {
             bindingsOnly = bindings;
             captures = screenshots;
+            requestedScreen = screen;
             waitingSince = getTimer();
             menu = movie;
-            if (looseThemes) step = -10;
-            else if (!bindingsOnly) step = -5;
+            if (looseThemes && (!screen || screen.indexOf("appearance-") == 0)) step = -10;
+            else if (!looseThemes && !bindingsOnly) step = -5;
+            settleFrom = firstVisualStep(screen);
             for (var i:int = 0; i < menu.numChildren; ++i) {
                 var child:Object = menu.getChildAt(i);
                 if ("selectedIndex" in child && "InitializeEntries" in child) list = child;
             }
             menu.addEventListener(Event.ENTER_FRAME, advance);
+        }
+        // Seek through earlier pages at assertion speed. From entry to the requested
+        // page onward, use the same twelve-frame visual cadence as the full gallery.
+        // A new or unrecognized name conservatively uses that cadence from startup.
+        private function firstVisualStep(screen:String):int
+        {
+            if (screen.indexOf("keybindings") == 0) return 34;
+            if (screen == "rebind-confirmation") return 106;
+            if (screen == "contextual-bindings") return 310;
+            if (screen.indexOf("issue") == 0) return 53;
+            if (screen.indexOf("home") == 0) return 54;
+            if (screen == "action-confirmation" || screen == "mixed-controls") return 71;
+            if (screen == "native-controls") return 200;
+            if (screen == "mod-page-interfaces") return 222;
+            if (screen.indexOf("key-") == 0) return 10;
+            return step;
         }
         private function require(value:Boolean, message:String):void
         {
@@ -87,9 +110,8 @@ package
         }
         private function advance(event:Event):void
         {
-            // Capture mode keeps the original visual settling interval. Routine
-            // assertions advance on rendered frames and observable async results.
-            if (captures && ++tick % 12) return;
+            if (captures && step == settleFrom) settleFrames = true;
+            if (settleFrames && ++tick % 12) return;
             try {
                 if (!readyForStep()) {
                     if (getTimer() - waitingSince > 2000) throw new Error("step " + step + " did not become ready");
@@ -97,7 +119,7 @@ package
                 }
                 // Allow the menu's activation-frame guard and list rendering to
                 // finish before the next synthetic input event.
-                if (!captures && ++readyFrames < 2) return;
+                if (!settleFrames && ++readyFrames < 2) return;
                 readyFrames = 0;
                 switch (step++) {
                 case -10:
@@ -140,9 +162,7 @@ package
                     require(list.selectedEntry.row.value == "default" && livePalette.background == -1 &&
                         livePalette.badges[5] == 0xA3A8DC, "reset restores the game gradient and original badges");
                     capture("appearance-default");
-                    menu.removeEventListener(Event.ENTER_FRAME, advance);
-                    trace("[verify] PASS");
-                    break;
+                    finish(); return;
                 case -5:
                     findNamed(menu,"mod/osfsettings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
                     findNamed(menu,"Appearance").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
@@ -167,12 +187,12 @@ package
                     require(Object(menu).startupPhase == "ready" && list != null, "menu ready at root");
                     require(list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview", "Home opens with the settings list selected");
                     require(findNamed(menu, "mods") != null && findNamed(menu, "issues") != null, "both root tabs are reachable");
+                    require(navFocused(), "menu opens in the sidebar");
+                    if (bindingsOnly) { step = 34; break; }
                     checkLocalization();
                     PreviewGameplayChecks.run(menu, require);
-                    require(navFocused(), "menu opens in the sidebar");
                     capture("all-mods");
-                    if (bindingsOnly) step = 34;
-                    else { userEvent("Accept"); step = 233; }
+                    userEvent("Accept"); step = 233;
                     break;
                 case 233:
                     require(!navFocused() && !list.disableInput && menu.stage.focus == list, "Accept enters Home from the sidebar");
@@ -329,7 +349,8 @@ package
                     capture("key-fallback");
                     userEvent("Cancel"); break;
                 case 34:
-                    findNamed(menu,"bindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 230; break;
+                    findNamed(menu,"bindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    step = bindingsOnly ? 35 : 230; break;
                 case 230:
                     require(indexOf("preview/photo") >= 0, "registered optional hotkey appears in Keybindings");
                     var optionalSearch:TextField = searchField();
@@ -368,6 +389,7 @@ package
                     menu.stage.focus = firstSearch;
                     firstSearch.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN,true));
                     require(menu.stage.focus == firstSearch,"first search click retains input focus when leaving the sidebar");
+                    if (bindingsOnly) { finish(); return; }
                     firstSearch.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP,true,true,0,Keyboard.ENTER));
                     findNamed(menu,"key_77").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 36:
@@ -550,6 +572,8 @@ package
                     require(Object(primary).PCKey_mc.PCKey_tf.text.indexOf("F10") >= 0,
                         "native binding cell redraws the saved key without reopening the page");
                     Object(menu).BGSCodeObj.previewAllowNativeCapture(false);
+                    countBeforeSceneBindings = animationModCount();
+                    require(countBeforeSceneBindings != "", "the Animation mod count is visible before contextual bindings are added");
                     Object(menu).BGSCodeObj.previewSceneBindings(true);
                     searchField().text = "OSF Animation"; searchField().dispatchEvent(new Event(Event.CHANGE));
                     step = 310; break;
@@ -1125,14 +1149,20 @@ package
                 case 84:
                     require(loadingCaptionVisible() && !launcher.mouseChildren, "Loading remains visible across closing frames");
                     checkPageHistory();
-                    menu.removeEventListener(Event.ENTER_FRAME, advance);
-                    trace("[verify] PASS"); break;
+                    finish(); return;
                 }
+                if (screenCaptured) { finish(); return; }
                 // PNG encoding in this step does not consume the next step's readiness budget.
                 waitingSince = getTimer();
             } catch (error:Error) {
                 menu.removeEventListener(Event.ENTER_FRAME, advance); trace("[verify] FAIL " + error);
             }
+        }
+        private function finish():void
+        {
+            if (requestedScreen && !screenCaptured) throw new Error("Screen was not reached: " + requestedScreen);
+            menu.removeEventListener(Event.ENTER_FRAME, advance);
+            trace("[verify] PASS" + (requestedScreen ? " screen " + requestedScreen : ""));
         }
         private function checkPageHistory():void
         {
@@ -1177,8 +1207,23 @@ package
             require(current.page == "bindings" && findNamed(instance,"keybindingsPage").visible, "reopening Keybindings starts its page");
             instance.parent.removeChild(instance);
         }
+        private function animationModCount():String
+        {
+            var row:DisplayObjectContainer = findNamed(menu, "mod/design-preview") as DisplayObjectContainer;
+            if (row && row.visible) {
+                for (var i:int = 0; i < row.numChildren; ++i) {
+                    var field:TextField = row.getChildAt(i) as TextField;
+                    if (field && field.visible && /^\d+$/.test(field.text)) return field.text;
+                }
+            }
+            return "";
+        }
         private function readyForStep():Boolean
         {
+            // Removing the fixture and opening Issues happen together. The sidebar
+            // updates after the menu's next revision poll, separately from the list.
+            if (step == 53) return list.selectedEntry && list.selectedEntry.row.type == "issue" &&
+                animationModCount() == countBeforeSceneBindings;
             if (step == 310) return list.entryCount == 3;
             if (step == 313) return list.selectedEntry && list.selectedEntry.row.slots && list.selectedEntry.row.slots[1].value == 78;
             if (step == 316) return Object(findNamed(menu,"keybindingsPage")).gamepad;
@@ -1537,7 +1582,7 @@ package
                 require(!bounds.intersects(buttons.getBounds(menu)),
                     "footer status does not overlap button hints: " + name);
             }
-            if (!captures) return;
+            if (!captures || (requestedScreen && (requestedScreen != name || screenCaptured))) return;
             if (!area) area = new Rectangle(0,0,1920,1080);
             var width:int = Math.ceil(area.width * scale), height:int = Math.ceil(area.height * scale);
             var bitmap:BitmapData = new BitmapData(width, height, false, 0x08151C);
@@ -1560,6 +1605,7 @@ package
                     (i + 1 < png.length ? alphabet.charAt((bits >> 6) & 63) : "=") + (i + 2 < png.length ? alphabet.charAt(bits & 63) : "=");
             }
             trace("[preview-png:" + name + "] " + encoded);
+            if (requestedScreen) screenCaptured = true;
         }
         private function chunk(png:ByteArray, type:String, data:ByteArray):void
         {

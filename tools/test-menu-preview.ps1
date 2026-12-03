@@ -7,7 +7,12 @@ param(
     [switch]$Capture,
     [switch]$Force,
     [string]$ResultPath,
-    [string]$InterfaceArchive = 'C:/Program Files (x86)/Steam/steamapps/common/Starfield/Data/Starfield - Interface.ba2'
+    [string]$InterfaceArchive = 'C:/Program Files (x86)/Steam/steamapps/common/Starfield/Data/Starfield - Interface.ba2',
+    [ValidateLength(1, 80)]
+    [ValidatePattern('^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z')]
+    [string]$Screen,
+    [ValidateNotNullOrEmpty()]
+    [string]$ThemeId
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -15,21 +20,37 @@ $repo = Split-Path $PSScriptRoot -Parent
 $output = Join-Path $repo $(if ($LargeText) { 'build/preview/large' } else { 'build/preview/normal' })
 $ruffle = Join-Path $repo 'external/ruffle/ruffle.exe'
 if (-not (Test-Path -LiteralPath $ruffle)) { throw 'Run pwsh tools/setup.ps1 -Preview first.' }
+if ($Screen) {
+    $Screen = $Screen.ToLowerInvariant()
+    $Capture = $true
+}
+$themedScreen = $ThemeDirectory -and $Screen -and $Screen -notlike 'appearance-*'
+if ($ThemeId -and -not $themedScreen) { throw 'Use -ThemeId with -ThemeDirectory and a non-appearance -Screen.' }
 $themeArgs = @{}
-if ($ThemeDirectory) { $themeArgs.ThemeDirectory = $ThemeDirectory }
+if ($ThemeDirectory) { $themeArgs.ThemeDirectory = (Get-Item -LiteralPath $ThemeDirectory).FullName }
 & "$PSScriptRoot/preview-menu.ps1" -BuildOnly -Design -Issues -LargeText:$LargeText -InterfaceArchive $InterfaceArchive -Force:$Force @themeArgs
+[xml]$config = Get-Content -LiteralPath (Join-Path $output 'preview.xml') -Raw
+if ($themedScreen) {
+    $themeIds = @($config.SelectNodes('/preview/themes/theme') | ForEach-Object { $_.GetAttribute('id') })
+    if (-not $themeIds.Count) { throw "No installed theme found in $ThemeDirectory." }
+    if (-not $ThemeId -and $themeIds.Count -eq 1) { $ThemeId = $themeIds[0] }
+    if ($ThemeId -cnotin $themeIds) { throw "Select an installed theme with -ThemeId. Choices: $($themeIds -join ', ')." }
+}
 $name = if ($LargeText) { 'large' } else { 'normal' }
 $case = if ($Bindings) { 'bindings' } else { 'general' }
-$caseName = if ($ThemeDirectory) { 'appearance' } else { $case }
-$captureOutput = Join-Path $output $caseName
+if ($ThemeDirectory) {
+    $themeKey = Get-BuildFingerprint -Files @() -Values @($themeArgs.ThemeDirectory.ToUpperInvariant(), $ThemeId)
+    $case = "appearance/$($themeKey.Substring(0, 16))/$case"
+}
+$mode = if ($Screen) { "screen-$Screen" } elseif ($Capture) { 'captures' } else { 'checks' }
+$captureOutput = Join-Path $output "$case/$mode"
 [IO.Directory]::CreateDirectory($captureOutput) | Out-Null
-$stamp = Join-Path $output "$caseName.stamp"
+$stamp = Join-Path $captureOutput 'verification.stamp'
 # The receipt lists this case's outputs; the stamp covers it and them, so an edited capture reruns the checks.
 $receiptPath = Join-Path $captureOutput 'receipt.json'
-[xml]$config = Get-Content -LiteralPath (Join-Path $output 'preview.xml') -Raw
 $inputs = @($PSCommandPath, "$PSScriptRoot/BuildCache.ps1", "$output/PreviewHost.swf", "$output/menu.swf", "$output/preview.xml")
 $inputs += @($config.preview.libraries.library | ForEach-Object { Join-Path $output $_.url })
-$fingerprint = Get-BuildFingerprint -Files $inputs -MetadataFiles @($ruffle) -Values @([string]$LargeText, [string]$Bindings, [string]$Capture)
+$fingerprint = Get-BuildFingerprint -Files $inputs -MetadataFiles @($ruffle) -Values @([string]$LargeText, [string]$Bindings, $mode, $ThemeId)
 $receipt = $null
 if (-not $Force -and (Test-Path -LiteralPath $receiptPath)) {
     try {
@@ -46,7 +67,10 @@ else {
     $env:RUST_LOG = 'warn,avm_trace=info'
     $player = Start-Process -FilePath $ruffle -WorkingDirectory $output -WindowStyle Hidden -ArgumentList @(
         '-Pverify=true', "-PverifyBindings=$($Bindings.IsPresent.ToString().ToLowerInvariant())",
-        "-PverifyCaptures=$($Capture.IsPresent.ToString().ToLowerInvariant())", '--width', '1280', '--height', '720', '--storage', 'memory',
+        "-PverifyCaptures=$($Capture.IsPresent.ToString().ToLowerInvariant())"
+        if ($Screen) { "-PverifyScreen=$Screen" }
+        if ($ThemeId) { "-PverifyTheme=$ThemeId" }
+        '--width', '1280', '--height', '720', '--storage', 'memory',
         '--config', ('"' + (Join-Path $captureOutput 'config') + '"'), '--cache-directory', 'ruffle-cache',
         '--filesystem-access-mode', 'allow', '--dummy-external-interface',
         '--open-url-mode', 'deny', '--tcp-connections', 'deny', 'PreviewHost.swf'
@@ -70,13 +94,16 @@ else {
             $tail = $content.ToString([Math]::Max(0, $content.Length - 512), [Math]::Min(512, $content.Length))
         } while ((Get-Date) -lt $deadline -and -not $player.HasExited -and $tail -notmatch '\[verify\] (PASS|FAIL)')
         $content = $content.ToString()
-        foreach ($match in [regex]::Matches($content, '\[preview-png:([a-z-]+)\] ([A-Za-z0-9+/=]+)')) {
+        $images = [regex]::Matches($content, '\[preview-png:([a-z0-9-]+)\] ([A-Za-z0-9+/=]+)')
+        foreach ($match in $images) {
             $image = Join-Path $captureOutput "$name-$($match.Groups[1].Value).png"
             [IO.File]::WriteAllBytes($image, [Convert]::FromBase64String($match.Groups[2].Value))
         }
         foreach ($match in [regex]::Matches($content, '\[verify\][^\r\n]*')) { Write-Host $match.Value }
-        if ($content -notmatch '\[verify\] PASS') { throw "Preview checks failed or timed out. See $log" }
-        if ($Capture) { Write-Host "Rendered captures: $captureOutput/$name-*.png" }
+        if ($content -notmatch '\[verify\] PASS' -or $content -match '\[verify\] FAIL') { throw "Preview checks failed or timed out. See $log" }
+        if ($Screen -and ($images.Count -ne 1 -or $images[0].Groups[1].Value -cne $Screen)) {
+            throw "Expected exactly one capture named '$Screen'. See $log"
+        }
     } finally {
         if ($reader) { $reader.Dispose() }
         if (-not $player.HasExited) { $player.Kill() }
@@ -90,4 +117,6 @@ else {
     $receipt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $receiptPath -Encoding utf8NoBOM
     Save-BuildCache $stamp $fingerprint (@($receiptPath) + $receipt.outputs)
 }
+if ($Screen) { Write-Host "Screenshot: $(Join-Path $captureOutput "$name-$Screen.png")" }
+elseif ($Capture) { Write-Host "Rendered captures: $captureOutput" }
 if ($ResultPath) { $receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ResultPath -Encoding utf8NoBOM }

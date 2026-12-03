@@ -11,11 +11,14 @@ pwsh -NoProfile -File tools/test-smoke.ps1
 ```
 
 This accepts a dirty working tree, records its source-content identity, and runs
-coverage-map checks, the runner contract tests, native suites, four captured menu
-previews (the normal one also runs the preview exporter regressions) and a
+coverage-map checks, the runner contract tests, native suites, full menu previews
+and short direct-entry Keybindings previews at both text sizes, and a
 production build in private staging. It keeps going after a failed stage so one
 run collects all the evidence, and rejects source changes during the run. It does
 not package a release. Reports are in `build/smoke/<run>`.
+
+The normal general preview stage also runs the preview exporter regressions.
+For individual menu edits, use the [focused preview commands](../tests/README.md#menu-previews).
 
 `smoke-coverage.json` maps each feature area to its native suites, preview
 variants and game cases. The coverage stage rejects empty or duplicate entries,

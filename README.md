@@ -37,6 +37,9 @@ Build and run all standalone test suites:
 xmake test
 ```
 
+For menu changes, use the [focused Ruffle checks](tests/README.md#menu-previews)
+to exercise one text size or capture the screen you are editing.
+
 ## Release package
 
 ```powershell

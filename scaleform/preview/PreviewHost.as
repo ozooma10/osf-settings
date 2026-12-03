@@ -250,6 +250,15 @@ package
                 endNativeBinding:function(cancel:Boolean):void {}};
             var verify:Boolean = loaderInfo.parameters.verify == "true";
             var bindingsOnly:Boolean = loaderInfo.parameters.verifyBindings == "true";
+            var screen:String = loaderInfo.parameters.verifyScreen || "";
+            var theme:String = loaderInfo.parameters.verifyTheme || "";
+            if (verify && theme) {
+                if (!screen || screen.indexOf("appearance-") == 0 || !themeColors[theme]) {
+                    trace("[verify] FAIL Invalid theme for the requested screen: " + theme);
+                    return;
+                }
+                selectedTheme = theme;
+            }
             var preferenceError:Boolean = verify && !themeOptions && !bindingsOnly;
             menu.BGSCodeObj.getAppearance = function():Object {
                 return {selected:selectedTheme, preferred:selectedTheme, preferenceError:preferenceError, options:themeOptions || [],
@@ -267,7 +276,8 @@ package
             // Keep ordinary design pages unchanged until Keybindings is selected.
             setChildIndex(message, numChildren - 1);
             setChildIndex(caption, numChildren - 1);
-            if (verify) new PreviewChecks(menu as MovieClip, bindingsOnly, loaderInfo.parameters.verifyCaptures == "true", themeOptions != null);
+            if (verify) new PreviewChecks(menu as MovieClip, bindingsOnly, loaderInfo.parameters.verifyCaptures == "true",
+                themeOptions != null, screen);
         }
 
         private function getRows():Array

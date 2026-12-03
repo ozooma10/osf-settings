@@ -91,26 +91,38 @@ or duplicate empty values.
 The Papyrus suite also checks empty choices through getters, setters, invalid-write
 preservation and reload with a non-empty schema default.
 
-```powershell
-pwsh -NoProfile -File tools/test-menu-preview.ps1
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -LargeText
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -Bindings
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -LargeText -Bindings
+During editing, run the check that exercises the change. Add `-LargeText` to any
+command to select the accessibility layout.
 
-# Same checks, with rendered PNGs and the original visual settling interval.
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -Capture
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -LargeText -Capture
+```powershell
+# Menu interaction, including editing, search and device switching.
+./tools/test-menu-preview.ps1
+
+# Enter Keybindings directly from the sidebar and check its initial state.
+./tools/test-menu-preview.ps1 -Bindings
+
+# Render a single screen, then stop.
+./tools/test-menu-preview.ps1 -Screen mixed-controls
+./tools/test-menu-preview.ps1 -LargeText -Bindings -Screen keybindings
 ```
 
-Routine checks skip screenshot encoding, advance on rendered frames and expected
-asynchronous results, and fail a stalled step after two seconds. All behavioral
-assertions remain enabled. The runner reads appended log data every 50 ms.
-The overall timeout is 30 seconds, or 60 seconds when capturing the full sequence.
-Each run writes its log, and with `-Capture` its PNGs, to a case folder such as
-`build/preview/normal/general` or `build/preview/large/bindings`. When the movie,
-prepared assets, flags and that folder's outputs are unchanged since a pass, the
-checks are skipped and the earlier pass is reported; `-Force` reruns them. Do not
-run previews concurrently: they share prepared assets.
+Use `-Screen` with a capture name such as `default`, `keybindings-scroll`,
+`issues-long` or `mod-page-interfaces`. Names match the PNG filenames from
+a full pass, without the size prefix or file extension. A focused run checks
+the steps leading to the requested screen and writes one PNG. The general route
+covers the full Keybindings sequence. The direct-entry probe accepts
+`-Screen keybindings`, `keybindings-keyboard` or `keybindings-legend`.
+
+For final visual review, `./tools/test-smoke.ps1` collects both text sizes and
+their direct-entry views. To refresh just the full general screenshots, use
+`./tools/test-menu-preview.ps1 -Capture` for normal text and add `-LargeText`
+for large text.
+
+Checks, full captures and individual screens have independent receipts. For
+example, `build/preview/normal/general/screen-mixed-controls` holds the focused
+PNG and log. A matching pass is reused when its inputs and recorded outputs
+still match. `-Force` reruns the requested case. Run previews one at a time
+because they share prepared assets.
 The previews exercise settings-panel edit sessions and an isolated instance of
 the production `NativeGameplayOptions` bridge with synthetic native data. This
 does not establish registration or interaction with installed Gameplay Options mods.

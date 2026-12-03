@@ -74,12 +74,19 @@ To recolor mod and launcher badges, add `badges` inside `colors` with all six co
 
 ## Preview from the repository
 
-With the local preview tools and Starfield interface archive installed, run either command from the repository root. Replace the example directory with the folder containing your theme JSON files.
+With the local preview tools and Starfield interface archive installed, run these commands from the repository root. For interactive previews and single screenshots, point `-ThemeDirectory` at your own theme files.
 
 ```powershell
 # Choose a theme under Appearance and inspect it with large text.
 ./tools/preview-menu.ps1 -Design -ThemeDirectory "examples/themes/OSF Light/SFSE/Plugins/OSF/Settings/themes" -LargeText
 
-# Cycle through the themes, capture each one, and reset to Default.
+# Inspect the selected settings row under Solar with a single screenshot.
+./tools/test-menu-preview.ps1 -ThemeDirectory "examples/themes/OSF Solar/SFSE/Plugins/OSF/Settings/themes" -Screen default
+
+# Check the bundled Solar selector and its reset to Default.
 ./tools/test-menu-preview.ps1 -ThemeDirectory "examples/themes/OSF Solar/SFSE/Plugins/OSF/Settings/themes" -Capture
 ```
+
+When the directory contains several themes, add `-ThemeId` with the theme's
+JSON filename stem, such as `-ThemeId osf.solar`, to select a palette for
+a focused menu screenshot.
