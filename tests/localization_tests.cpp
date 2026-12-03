@@ -49,7 +49,7 @@ int main()
             .definition = EnumDefinition{ { "fast" }, {{ "slow", "Slow" }, { "fast", "Fast" }} } };
         mod.schema.groups = {{ "General / group", "General / group", {setting} }};
         mod.schema.hotkeys = {{ "open", "Open", "F10", "Menu", "General / group" }};
-        mod.schema.groups[0].controls.emplace_back(ActionDefinition{ "run", "Run", "Hint", "Really run?" });
+        mod.schema.groups[0].controls.emplace_back(ActionDefinition{ "run", "Run", "Hint", "Really run?", "Go" });
         mod.schema.groups[0].controls.emplace_back(ActionDefinition{ "quick", "Quick", "", "" });
         mod.values.emplace(setting.key, EnumValue{ "slow" });
         std::vector mods{mod};
@@ -66,7 +66,7 @@ int main()
             {"groups",{{"General / group",{{"label","Allgemein"}}}}},
             {"settings",{{setting.key,{{"label","Modus"},{"optionLabels",{{"slow","Langsam"},{"fast","Schnell"}}}}}}},
             {"hotkeys",{{"open",{{"label","Öffnen"}}}}},
-            {"actions",{{"run",{{"label","Ausführen"},{"confirmation","Wirklich ausführen?"}}}}}});
+            {"actions",{{"run",{{"label","Ausführen"},{"confirmation","Wirklich ausführen?"},{"button","Los"}}}}}});
         Localization::Catalog german(root, "DE", mods);
         translated = mod.schema;
         german.Apply(translated);
@@ -80,6 +80,7 @@ int main()
         check(IsValidValue(current, EnumValue{"slow"}) && !IsValidValue(current, EnumValue{"Langsam"}), "setters still validate stored enum values");
         check(translated.hotkeys[0].label == "Öffnen" && translated.hotkeys[0].defaultKey == "F10" && translated.hotkeys[0].menu == "Menu", "hotkey localization does not change registration");
         check(translated.FindAction("run")->confirmation == "Wirklich ausführen?" && translated.FindAction("quick")->confirmation.empty(), "confirmation translation preserves enabled state");
+        check(translated.FindAction("run")->button == "Los" && translated.FindAction("quick")->button.empty(), "button verb translates only where authored");
         auto registered = mod.schema;
         registered.description = "Registered again";
         registered.hotkeys[0].defaultKey = "F11";
@@ -120,14 +121,15 @@ int main()
 
         write("de", "example", {{"version",1},{"title",23},{"description",""},
             {"settings",{{setting.key,{{"hint","Mehrere\nZeilen"},{"label",std::string("bad\0label",9)},{"default","bad"}}},{"missing",{{"label","No"}}}}},
-            {"actions",{{"run",{{"confirmation",""}}},{"quick",{{"confirmation","Must not add a dialog"}}}}}});
+            {"actions",{{"run",{{"confirmation",""},{"button",""}}},{"quick",{{"confirmation","Must not add a dialog"},{"button","Must not add a verb"}}}}}});
         Localization::Catalog invalid(root, "de", mods);
         translated = mod.schema;
         invalid.Apply(translated);
-        check(invalid.Errors().size() == 6, "bad entries and unknown fields report diagnostics");
+        check(invalid.Errors().size() == 8, "bad entries and unknown fields report diagnostics");
         check(translated.title == "English title" && translated.description.empty(), "bad title falls back and optional text can be cleared");
         check(std::get<SettingDefinition>(translated.groups[0].controls[0]).label == "Mode" && std::get<SettingDefinition>(translated.groups[0].controls[0]).hint == "Mehrere\nZeilen", "invalid NUL rejected and valid multiline sibling retained");
         check(translated.FindAction("run")->confirmation == "Really run?" && translated.FindAction("quick")->confirmation.empty(), "catalog cannot remove or add confirmation requirement");
+        check(translated.FindAction("run")->button == "Go" && translated.FindAction("quick")->button.empty(), "catalog cannot clear or add a button verb");
         std::ofstream(root / "de/example.json") << R"({"version":1,"title":"first","title":"second"})";
         Localization::Catalog duplicate(root, "de", mods);
         translated = mod.schema;

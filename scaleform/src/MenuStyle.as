@@ -31,6 +31,9 @@ package
         public static const VALUE_WIDTH:Number = CONTROL_WIDTH - 2 * VALUE_INSET;
         public static const SLIDER_WIDTH:Number = 330;
         public static const SLIDER_VALUE_WIDTH:Number = 100;
+        // Action buttons grow with their verb, leaving room for the status mark beside them.
+        public static const ACTION_BUTTON_MIN:Number = CONFIG::largeText ? 220 : 190;
+        public static const ACTION_BUTTON_MAX:Number = VALUE_WIDTH - 60;
         public static const BINDING_GAP:Number = 24;
         public static const BINDING_WIDTH:Number = (CONTROL_WIDTH - BINDING_GAP) / 2;
         public static const LIST_HEIGHT:Number = LIST_BOTTOM - LIST_TOP;

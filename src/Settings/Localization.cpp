@@ -147,13 +147,19 @@ namespace OSFSettings::Localization
                     const auto found = actions.find(id);
                     if (found == actions.end()) return false;
                     const auto* action = found->second;
-                    Fields(entry, { "label", "hint", "confirmation" }, field);
+                    Fields(entry, { "label", "hint", "confirmation", "button" }, field);
                     Check(entry, "label", field);
                     Check(entry, "hint", field, true, true);
                     if (action->confirmation.empty()) {
                         if (entry.contains("confirmation")) Error(field + "confirmation (action has no confirmation)");
                     } else {
                         Check(entry, "confirmation", field, true);
+                    }
+                    // Without an authored verb the menu shows its own translated "Run".
+                    if (action->button.empty()) {
+                        if (entry.contains("button")) Error(field + "button (action has no button)");
+                    } else {
+                        Check(entry, "button", field);
                     }
                     return true;
                 });
@@ -197,6 +203,7 @@ namespace OSFSettings::Localization
                             Text(*entry, "label", action->label, "");
                             Text(*entry, "hint", action->hint, "", true, true);
                             if (!action->confirmation.empty()) Text(*entry, "confirmation", action->confirmation, "", true);
+                            if (!action->button.empty()) Text(*entry, "button", action->button, "");
                         }
                     }
                 }

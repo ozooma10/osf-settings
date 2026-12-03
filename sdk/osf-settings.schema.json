@@ -383,6 +383,13 @@
           ],
           "description": "Ask for confirmation before invoking. Omit to invoke immediately."
         },
+        "button": {
+          "allOf": [
+            { "$ref": "#/definitions/singleLineText" },
+            { "minLength": 1, "maxLength": 64 }
+          ],
+          "description": "Short verb shown on the row's button, such as Play or Rescan. At most 64 bytes. Omit to show the menu's translated Run."
+        },
         "group": false,
         "key": false,
         "default": false,

@@ -26,14 +26,14 @@ Data/SFSE/Plugins/OSF/Settings/translations/<language>/<modId>.json
   },
   "hotkeys": { "open": { "label": "Einstellungen öffnen" } },
   "actions": {
-    "reset": { "label": "Zurücksetzen", "hint": "Den Zustand zurücksetzen.", "confirmation": "Wirklich zurücksetzen?" }
+    "reset": { "label": "Zustand zurücksetzen", "hint": "Den Zustand zurücksetzen.", "confirmation": "Wirklich zurücksetzen?", "button": "Zurücksetzen" }
   }
 }
 ```
 
 - Entries are keyed by the schema's IDs: group names, setting keys, hotkey and action IDs, and enum option values. They are exact and case-sensitive. A group OSF creates automatically is `General`.
 - Actions go in `actions` no matter which group they appear in.
-- Labels must be nonempty and single-line. Hints, descriptions and confirmations may contain `\n`. A confirmation can only be translated if the schema has one, and it can't be empty.
+- Labels must be nonempty and single-line. Hints, descriptions and confirmations may contain `\n`. A confirmation or button can only be translated if the schema has one, and it can't be empty. Without one, the button uses OSF's own translated Run.
 
 An invalid entry falls back on its own. Invalid JSON or duplicate keys reject the whole file. Errors are logged to `OSF Settings.log` with the file and field.
 
