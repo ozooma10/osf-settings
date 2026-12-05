@@ -6,7 +6,6 @@ package
     import flash.events.KeyboardEvent;
     import flash.events.MouseEvent;
     import flash.text.TextField;
-    import flash.text.TextFormat;
     import flash.ui.Keyboard;
     import flash.utils.getTimer;
 
@@ -40,7 +39,8 @@ package
         private var changed:Function;
         private var leaveSearch:Function;
         private var definitions:Array = [];
-        private var sources:Array = [{id:"all",title:tr("bindings.allSources")},{id:"game",title:tr("bindings.game")}];
+        private var publishedRecords:Array;
+        private var sources:Array = defaultSources();
         private var generation:uint;
         private var revision:uint;
         private var requestedAt:int;
@@ -61,7 +61,7 @@ package
             // Filters share the right column so the results list can start under the keyboard.
             var left:Number = MenuStyle.DETAIL_X, column:Number = MenuStyle.DETAIL_WIDTH, top:Number = LIST_TOP;
             var size:Number = MenuStyle.VALUE_SIZE + 2, line:Number = size + 12, inset:Number = (BOX - line) / 2 + 2;
-            placeholder = field(tr("bindings.searchHint"),left + 12,top + inset,column - 24,line,size,MenuStyle.MUTED);
+            placeholder = field(tr("bindings.searchHint"),left + 12,top + inset,column - 24,line,size);
             search = field("",left + 12,top + inset,column - 24,line,size);
             nameField(search,"bindingSearch"); search.type = "input"; search.selectable = true; search.mouseEnabled = true;
             search.maxChars = 128;
@@ -73,26 +73,39 @@ package
             keyLabel = field("",left + 12,top + (BOX + 12) * 2 + inset,400,line,MenuStyle.VALUE_SIZE);
             keyChip = nameField(keyLabel,"bindingKeyFilter"); keyChip.addEventListener(MouseEvent.CLICK,clearKey);
             keyLabel.mouseEnabled = true;
-            clearLabel = field(tr("bindings.clearFilters"),MenuStyle.RIGHT - 300,top + (BOX + 12) * 2 + inset,300,line,MenuStyle.VALUE_SIZE,MenuStyle.MUTED);
+            clearLabel = field(tr("bindings.clearFilters"),MenuStyle.RIGHT - 300,top + (BOX + 12) * 2 + inset,300,line,MenuStyle.VALUE_SIZE);
             clearLabel.width = Math.min(364,clearLabel.textWidth + 8); clearLabel.x = MenuStyle.RIGHT - clearLabel.width;
             clear = nameField(clearLabel,"clearBindingFilters"); clear.addEventListener(MouseEvent.CLICK,clearFilters);
             clearLabel.mouseEnabled = true;
-            notice = field("",left,0,column,150,MenuStyle.SMALL_SIZE,MenuStyle.MUTED);
+            notice = field("",left,0,column,150,MenuStyle.SMALL_SIZE);
             notice.multiline = true; notice.wordWrap = true;
             // Headings and native cells share the same two centered columns.
             var bindingX:Number = MenuStyle.LEFT + MenuStyle.CONTROL_X;
             for each (var label:String in [tr("bindings.primary"), tr("bindings.alternate")]) {
-                var heading:TextField = field(label,bindingX,COLUMNS_TOP,MenuStyle.BINDING_WIDTH,MenuStyle.SMALL_SIZE + 12,MenuStyle.SMALL_SIZE,MenuStyle.MUTED);
-                var format:TextFormat = heading.defaultTextFormat; format.align = "center";
-                heading.defaultTextFormat = format; MenuStyle.fit(heading,label);
+                var heading:TextField = field(label,bindingX,COLUMNS_TOP,MenuStyle.BINDING_WIDTH,MenuStyle.SMALL_SIZE + 12,MenuStyle.SMALL_SIZE);
+                MenuStyle.align(heading,"center"); MenuStyle.fit(heading,label);
                 headings.push(heading);
                 bindingX += MenuStyle.BINDING_WIDTH + MenuStyle.BINDING_GAP;
             }
-            content.graphics.lineStyle(1,MenuStyle.LINE); content.graphics.drawRect(left,top,column,BOX);
-            content.graphics.drawRect(left,top + BOX + 12,column,BOX);
+            applyPalette();
             visible = false;
         }
-        private function field(text:String,x:Number,y:Number,w:Number,h:Number,size:Number,color:uint = 0xF1F2EC):TextField
+        private function paintFilters():void
+        {
+            var left:Number = MenuStyle.DETAIL_X, column:Number = MenuStyle.DETAIL_WIDTH, top:Number = LIST_TOP;
+            content.graphics.clear();
+            content.graphics.lineStyle(1,MenuPalette.active.line); content.graphics.drawRect(left,top,column,BOX);
+            content.graphics.drawRect(left,top + BOX + 12,column,BOX);
+        }
+        public function applyPalette():void
+        {
+            paintFilters();
+            search.textColor = sourceLabel.textColor = keyLabel.textColor = MenuPalette.active.text;
+            placeholder.textColor = clearLabel.textColor = notice.textColor = MenuPalette.active.muted;
+            for each (var heading:TextField in headings) heading.textColor = MenuPalette.active.muted;
+            keyboard.applyPalette();
+        }
+        private function field(text:String,x:Number,y:Number,w:Number,h:Number,size:Number,color:int = -1):TextField
         {
             var result:TextField = MenuStyle.field(text,x,y,w,h,size,color,true); content.addChild(result); return result;
         }
@@ -102,9 +115,53 @@ package
             content.addChild(wrapper); wrapper.addChild(field); return wrapper;
         }
         public function get searching():Boolean { return visible && stage && stage.focus == search; }
-        public function open(metadata:Array):void
+        // Filters wait while a refresh or native rebind owns the page.
+        private function get locked():Boolean { return frozen || editor.busy || editor.saving; }
+        private static function defaultSources():Array
         {
-            definitions = metadata; visible = true; rows = []; editor.open(); request();
+            return [{id:"all",title:tr("bindings.allSources")}, {id:KeybindingsData.ALL_MODS,title:tr("bindings.allMods")},
+                    {id:"game",title:tr("bindings.game")}];
+        }
+        public function updateDefinitions(metadata:Array):void
+        {
+            var previousDefinitions:Array = definitions;
+            var current:Array = metadata.filter(function(row:Object, index:int, source:Array):Boolean {
+                return row.contextualAction || row.type == "hotkey" && row.registered;
+            });
+            var different:Boolean = signature(current, true) != signature(definitions, true);
+            definitions = current;
+            if (!different) return;
+            // Only contextual rows changed: rejoin the last Controls publication instead of requesting a new one.
+            if (visible && state == "ready" && publishedRecords && signature(current, false) == signature(previousDefinitions, false)) {
+                publish(publishedRecords);
+                return;
+            }
+            // A removed extension may still be in the last Controls publication.
+            // Clear its joined rows and wait for both fresh Controls and numeric maps.
+            rows = [];
+            editor.refreshDefinitions();
+            if (visible) request();
+        }
+        // The fields that change a definition's joined row; contextual rows also carry their binding and state.
+        private static function signature(rows:Array, contextual:Boolean):String
+        {
+            var parts:Array = [];
+            for each (var row:Object in rows) {
+                if (row.contextualAction && !contextual) continue;
+                var fields:Array = [row.action, row.mod, row.key, row.title, row.modTitle];
+                if (row.contextualAction) fields.push(row.contextualAction, row.value, row.contextEnabled, row.contextLabel, row.hint, row.alternateSlot);
+                parts.push(fields.join("\u0001"));
+            }
+            return parts.join("\n");
+        }
+        public function open(bindingSource:String = null):void
+        {
+            if (bindingSource) {
+                source = bindingSource;
+                search.text = "";
+                selectedKey = -1;
+            }
+            visible = true; rows = []; editor.open(); request();
         }
         public function close():void
         {
@@ -117,39 +174,46 @@ package
             revision = editor.revision; state = "loading";
             generation = bridge.requestBindings(); requestedAt = getTimer(); nextPoll = 0;
         }
-        public function advance(metadata:Array, busy:Boolean):void
+        public function advance(busy:Boolean):void
         {
             if (!visible) return;
             frozen = busy; mouseChildren = !busy;
             if (busy) return;
-            definitions = metadata;
             if (revision != editor.revision) request();
             if (state != "loading" || getTimer() < nextPoll) return;
             nextPoll = getTimer() + 100;
             var snapshot:Object = bridge.pollBindings();
             if (snapshot && snapshot.generation == generation && snapshot.state != "loading") {
                 if (snapshot.state == "ready" && editor.ready) {
-                    rows = KeybindingsData.join(editor.bindings,definitions,snapshot.records,editor.title,editor.gamepad);
                     if (gamepad != editor.gamepad) selectedKey = -1;
                     gamepad = editor.gamepad;
                     keyboard.visible = !gamepad;
                     content.y = gamepad ? KEYBOARD_TOP - COLUMNS_TOP : 0;
-                    headings[0].width = editor.secondary ? MenuStyle.BINDING_WIDTH : MenuStyle.CONTROL_WIDTH;
-                    headings[1].visible = editor.secondary;
-                    state = "ready"; updateSources(); changed(); return;
+                    state = "ready"; publish(snapshot.records); changed(); return;
                 }
                 if (snapshot.state == "unavailable") { rows = []; state = "unavailable"; changed(); return; }
             }
             if (getTimer() - requestedAt > 5000) { rows = []; state = "unavailable"; changed(); }
         }
+        private function publish(records:Array):void
+        {
+            publishedRecords = records;
+            rows = KeybindingsData.join(editor.bindings,definitions,records,editor.title,editor.gamepad);
+            editor.pairedColumns = editor.secondary || rows.some(function(row:Object, index:int, source:Array):Boolean {
+                return row.slots && row.slots.length > 1;
+            });
+            headings[0].width = editor.pairedColumns ? MenuStyle.BINDING_WIDTH : MenuStyle.CONTROL_WIDTH;
+            headings[1].visible = editor.pairedColumns;
+            updateSources();
+        }
         private function updateSources():void
         {
-            sources = [{id:"all",title:tr("bindings.allSources")},{id:"game",title:tr("bindings.game")}];
+            sources = defaultSources();
             var seen:Object = {};
             for each (var row:Object in rows) if (row.mod && !seen[row.mod]) {
                 sources.push({id:row.mod,title:row.source}); seen[row.mod] = true;
             }
-            if (source != "all" && source != "game" && !seen[source]) source = "all";
+            if (source != "all" && source != "game" && source != KeybindingsData.ALL_MODS && !seen[source]) source = "all";
         }
         public function filtered():Array
         {
@@ -178,7 +242,7 @@ package
                 var chipWidth:Number = Math.min(400, clearLabel.x - MenuStyle.DETAIL_X - 36);
                 keyLabel.width = chipWidth; MenuStyle.fit(keyLabel,tr("bindings.keyFilter", {key:KeyboardMap.keyName(selectedKey,gamepad ? 2 : 0)}));
                 keyLabel.width = Math.min(chipWidth,keyLabel.textWidth + 8);
-                keyChip.graphics.clear(); keyChip.graphics.lineStyle(2,MenuStyle.WHITE); keyChip.graphics.beginFill(MenuStyle.INK,0);
+                keyChip.graphics.clear(); keyChip.graphics.lineStyle(2,MenuPalette.active.text); keyChip.graphics.beginFill(MenuPalette.active.ink,0);
                 keyChip.graphics.drawRect(MenuStyle.DETAIL_X,LIST_TOP + (BOX + 12) * 2,keyLabel.width + 24,BOX); keyChip.graphics.endFill();
             }
             clear.visible = Boolean(search.text) || source != "all" || selectedKey >= 0;
@@ -187,6 +251,13 @@ package
         }
         private function showNotice():void
         {
+            if (selection && selection.contextualAction) {
+                var details:Array = [selection.contextLabel, tr(selection.contextEnabled ? "bindings.contextActive" : "bindings.contextInactive", {mod:selection.modTitle})];
+                if (selection.contextConflict) details.push(tr("bindings.contextConflict"));
+                if (selection.hint) details.push(selection.hint);
+                MenuStyle.setText(notice, details.join("\n"));
+                return;
+            }
             if (selection && selection.reserved) {
                 MenuStyle.setText(notice,selection.title + "\n" + tr("bindings.reservedHint"));
                 return;
@@ -200,27 +271,27 @@ package
         }
         private function selectKey(key:int):void
         {
-            if (frozen || editor.busy || editor.saving) return;
+            if (locked) return;
             selectedKey = selectedKey == key ? -1 : key; changed();
         }
         private function clearKey(event:MouseEvent):void
         {
-            if (frozen || editor.busy || editor.saving) return;
+            if (locked) return;
             selectedKey = -1; changed();
         }
         private function nextSource(event:MouseEvent):void
         {
-            if (frozen || editor.busy || editor.saving) return;
+            if (locked) return;
             for (var i:int = 0; i < sources.length; ++i) if (sources[i].id == source) {
                 source = sources[(i + 1) % sources.length].id; changed(); return;
             }
         }
         private function clearFilters(event:MouseEvent = null):void
         {
-            if (frozen || editor.busy || editor.saving) return;
+            if (locked) return;
             search.text = ""; source = "all"; selectedKey = -1; changed();
         }
-        private function filtersChanged(event:Event):void { if (!frozen && !editor.busy && !editor.saving) changed(); }
+        private function filtersChanged(event:Event):void { if (!locked) changed(); }
         private function focusChanged(event:FocusEvent):void
         {
             var active:Boolean = searching;

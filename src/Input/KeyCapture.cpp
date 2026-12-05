@@ -6,11 +6,12 @@ namespace OSFSettings
 {
     bool KeyCapture::IsActive() const { return m_state != State::Idle; }
 
-    void KeyCapture::BeginCapture(bool allowMouse)
+    void KeyCapture::BeginCapture(bool allowMouse, bool gamepad)
     {
         std::lock_guard lock(m_mutex);
         m_state = State::WaitingForKey;
         m_allowMouse = allowMouse;
+        m_gamepad = gamepad;
         m_selectedKeyCode = KeyBinding::Unbound;
         m_selectedKeyReleased = false;
     }
@@ -26,7 +27,8 @@ namespace OSFSettings
     {
         std::lock_guard lock(m_mutex);
         m_state = State::Idle;
-        m_heldKeys.reset(); // A closed menu will not receive the remaining key releases.
+        m_heldKeys.clear(); // A closed menu will not receive the remaining key releases.
+        m_heldButtons.clear();
     }
 
     void KeyCapture::RequestCancel()
@@ -41,46 +43,48 @@ namespace OSFSettings
         if (m_state == State::ConfirmationRequested) m_state = State::KeySelected;
     }
 
-    bool KeyCapture::ShouldConsumeKey(std::uint32_t keyCode) const
+    bool KeyCapture::Consumes(Device device, std::uint32_t code) const
     {
-        std::lock_guard lock(m_mutex);
-        return IsActive() || (keyCode < m_heldKeys.size() && m_heldKeys[keyCode]);
+        switch (device) {
+        case Device::Keyboard: return IsActive() || m_heldKeys.contains(code);
+        // Mouse buttons stay with the menu unless a mouse-enabled capture is waiting for one.
+        case Device::Mouse: return IsMouseKey(code) && ((m_allowMouse && m_state == State::WaitingForKey) || m_heldKeys.contains(code));
+        case Device::Gamepad: return (IsActive() && m_gamepad) || m_heldButtons.contains(code);
+        }
+        return false;
     }
 
-    bool KeyCapture::ShouldConsumeMouse(std::uint32_t keyCode) const
+    bool KeyCapture::ShouldConsume(Device device, std::uint32_t code) const
     {
         std::lock_guard lock(m_mutex);
-        return IsMouseKey(keyCode) && ((m_allowMouse && m_state == State::WaitingForKey) || m_heldKeys[keyCode]);
+        return Consumes(device, code);
     }
 
-    bool KeyCapture::HandleKeyEvent(std::uint32_t keyCode, bool isDown, bool isRepeat)
+    bool KeyCapture::Handle(Device device, std::uint32_t code, bool down, bool repeat)
     {
         std::lock_guard lock(m_mutex);
-        const bool wasHeld = keyCode < m_heldKeys.size() && m_heldKeys[keyCode];
-        if (!IsActive() && !wasHeld) {
-            return false;
-        }
-        if (keyCode < m_heldKeys.size()) {
-            m_heldKeys[keyCode] = isDown;
-        }
-        if (!isDown) {
-            if (keyCode == m_selectedKeyCode) {
-                m_selectedKeyReleased = true;
-            }
+        if (device == Device::Mouse && !Consumes(device, code)) return false;
+        const bool gamepad = device == Device::Gamepad;
+        auto& held = gamepad ? m_heldButtons : m_heldKeys;
+        const bool wasHeld = held.contains(code);
+        if (gamepad && !m_gamepad && !wasHeld) return false;
+        if (!IsActive() && !wasHeld) return false;
+        if (down) held.insert(code);
+        else held.erase(code);
+        if (!down) {
+            if (gamepad == m_gamepad && code == m_selectedKeyCode) m_selectedKeyReleased = true;
             return true;
         }
-        if (isRepeat || wasHeld) {
-            return true;
-        }
-        if (keyCode == REX::W32::VK_ESCAPE) {
+        if (repeat || wasHeld) return true;
+        if (!gamepad && code == REX::W32::VK_ESCAPE) {
             m_state = State::Cancelled;
         } else if (m_state == State::WaitingForKey) {
-            if (IsBindableKey(keyCode) || (m_allowMouse && IsMouseKey(keyCode))) {
-                m_selectedKeyCode = keyCode;
+            if (gamepad == m_gamepad && (gamepad ? IsGamepadButton(code) : IsBindableKey(code) || (m_allowMouse && IsMouseKey(code)))) {
+                m_selectedKeyCode = code;
                 m_selectedKeyReleased = false;
                 m_state = State::KeySelected;
             }
-        } else if (m_state == State::KeySelected && m_selectedKeyReleased && keyCode == REX::W32::VK_RETURN) {
+        } else if (m_state == State::KeySelected && m_selectedKeyReleased && !gamepad && code == REX::W32::VK_RETURN) {
             m_state = State::ConfirmationRequested;
         }
         return true;

@@ -6,6 +6,7 @@
 #include "Actions/ActionService.h"
 #include "Launcher/LauncherService.h"
 #include "Settings/SettingsService.h"
+#include "RE/U/UIMessageQueue.h"
 #include "RE/B/BSScriptUtil.h"
 #include "RE/V/VirtualMachine.h"
 #include "RE/E/Events.h"
@@ -31,6 +32,10 @@ namespace OSFSettings::TestHarness
         API::HotkeyBlock block{};
         bool nativeRegistered{};
         bool featuresRegistered{};
+        bool contextListener{};
+        bool secondaryListener{};
+        std::atomic_bool simulateRightStick{};
+        std::atomic_bool openOnContextPress{};
         std::atomic<std::uint64_t> pendingAction{};
         std::atomic<std::uint64_t> pendingLaunch{};
 
@@ -73,6 +78,15 @@ namespace OSFSettings::TestHarness
             try { Record("native", "hotkey", key, "", true); } catch (...) {}
         }
 
+        void OnContextPress(const char* mod, const char* key, void* data) noexcept
+        {
+            OnNativeHotkey(mod, key, data);
+            if (openOnContextPress.load()) {
+                if (auto* queue = RE::UIMessageQueue::GetSingleton())
+                    queue->AddMessage(RE::BSFixedString("OSFSettingsMenu"), RE::UI_MESSAGE_TYPE::kShow);
+            }
+        }
+
         void Require(API::Status status)
         {
             if (status != API::Status::Ok) throw std::runtime_error("public API status " + std::to_string(static_cast<unsigned>(status)));
@@ -113,7 +127,32 @@ namespace OSFSettings::TestHarness
             API::Client settings;
             if (!settings.Init() || !settings.IsReady()) throw std::runtime_error("settings-not-ready");
             const auto operation = args.at("operation").get<std::string>();
-            if (operation.starts_with("provider")) {
+            if (operation == "contextHotkeys") {
+                constexpr auto fixture = "osfcontexttest";
+                if (!settings.Has(API::kContextHotkeysVersion)) throw std::runtime_error("context-hotkey-api-unavailable");
+                const auto enable = [&](const char* mod, const char* id, bool on) { return settings.SetContextHotkeyEnabled(mod, id, on); };
+                if (!contextListener) {
+                    Require(settings.RegisterHotkey(fixture, "primary", OnContextPress, nullptr));
+                    contextListener = true;
+                }
+                if (args.value("listenToSecondary", false) && !secondaryListener) {
+                    Require(settings.RegisterHotkey(fixture, "secondary", OnNativeHotkey, nullptr));
+                    secondaryListener = true;
+                }
+                const auto key = args.at("key").get<std::uint32_t>();
+                const bool gamepad = args.value("gamepad", false);
+                Require(settings.SetKey(fixture, gamepad ? "first.gamepad" : "first", key));
+                Require(settings.SetKey(fixture, gamepad ? "second.gamepad" : "second", key));
+                Require(enable(fixture, "primary", args.at("primary").get<bool>()));
+                Require(enable(fixture, "secondary", args.at("secondary").get<bool>()));
+                openOnContextPress.store(args.at("openMenu").get<bool>());
+                simulateRightStick.store(gamepad && args.value("simulateRightStick", false));
+            } else if (operation == "performanceMenu") {
+                auto* queue = RE::UIMessageQueue::GetSingleton();
+                if (!queue) throw std::runtime_error("menu-queue-unavailable");
+                queue->AddMessage(RE::BSFixedString("OSFSettingsMenu"), args.at("open").get<bool>() ?
+                    RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide);
+            } else if (operation.starts_with("provider")) {
                 ProviderCommand(args);
             } else if (operation == "registry") {
                 struct Copy { std::string caption; bool valid{}; } copy;
@@ -223,6 +262,19 @@ namespace OSFSettings::TestHarness
             } else throw std::runtime_error("unknown-acceptance-operation");
             return {{"submitted", true}, {"operation", operation}};
         }
+    }
+
+    void ApplySimulatedGamepad(RE::InputEvent* event) noexcept
+    {
+        if (!simulateRightStick.load() || !event || event->deviceType != RE::InputEvent::DeviceType::kKeyboard ||
+            event->eventType != RE::InputEvent::EventType::kButton) return;
+        auto* button = static_cast<RE::ButtonEvent*>(event);
+        if (button->idCode != 'W') return;
+        // The fixture supplies device identity only. Starfield resolves the native
+        // action, and Settings sees the same button queue on down, hold and release.
+        button->deviceType = RE::InputEvent::DeviceType::kGamepad;
+        button->deviceID = 0;
+        button->idCode = XINPUT_GAMEPAD_RIGHT_THUMB;
     }
 
     void BindPapyrus(VM& vm)

@@ -10,6 +10,7 @@ package
             if (TOKENS[code]) return tokenName(TOKENS[code]);
             return tr("keys.code", {code:code});
         }
+        public static function glyphToken(code:uint):String { return TOKENS[code] ? "Xenon_" + TOKENS[code] : ""; }
         public static function tokenName(token:String):String
         {
             token = token.replace(/^(Xenon_|PSN_)/, "");

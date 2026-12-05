@@ -55,6 +55,15 @@ namespace REL
     }
 }
 
+namespace OSFSettings::NativeHotkeys
+{
+    const Action* FindAction(std::string_view event)
+    {
+        static const Action dormant{ "dormant/action", "dormant", "action", {}, [](std::string_view) { return false; } };
+        return event == dormant.event ? &dormant : nullptr;
+    }
+}
+
 int main()
 {
     using namespace OSFSettings;
@@ -113,6 +122,12 @@ int main()
             check(records.size() == 3 && records[0].device == 0 && records[1].device == 1 && records[2].device == 2 &&
                 records[2].key == 0x8000 && records[2].modifier == 0x100,
                 "snapshot preserves all device namespaces and both controller chord members");
+            mappings[1].eventID = "dormant/action";
+            mappings[1].visibleInControls = false;
+            RequestBindingSnapshot(mailbox); Drain();
+            const auto visible = mailbox->Read().records;
+            check(visible.size() == 2 && visible[0].device == 0 && visible[1].device == 2,
+                "a hidden optional mouse binding is omitted from the reserved controls list");
             map.inputContexts[0] = &context;
         }
         inlineFallback = true;

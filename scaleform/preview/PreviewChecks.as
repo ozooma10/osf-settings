@@ -27,6 +27,10 @@ package
         private var setter:Function;
         private var bindingsOnly:Boolean;
         private var captures:Boolean;
+        private var requestedScreen:String;
+        private var screenCaptured:Boolean;
+        private var settleFrom:int;
+        private var settleFrames:Boolean;
         private var waitingSince:int;
         private var readyFrames:int = 0;
         private var launcher:Object;
@@ -36,24 +40,51 @@ package
         private var issueOpenCount:int = 0;
         private var issueOpenResult:Boolean = true;
         private var openedIssue:String = "";
+        private var copiedIssues:Array = [];
+        private var originalIssueCopier:Function;
+        private var originalControlMap:Object;
+        private var countBeforeSceneBindings:String;
+        private var issueButtonRestColor:uint;
         private var panelBridge:Object;
         private var panelRows:Array;
         private var panelGeneration:int = 0;
         private var panelWrites:int = 0;
         private var panelActions:int = 0;
         private var panelBaseline:int = 0;
+        private var modPageRows:Function;
+        private var launchedInterface:String = "";
 
-        public function PreviewChecks(movie:MovieClip, bindings:Boolean = false, screenshots:Boolean = false)
+        public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean, screen:String)
         {
             bindingsOnly = bindings;
             captures = screenshots;
+            requestedScreen = screen;
             waitingSince = getTimer();
             menu = movie;
+            if (looseThemes && (!screen || screen.indexOf("appearance-") == 0)) step = -10;
+            else if (!looseThemes && !bindingsOnly) step = -5;
+            settleFrom = firstVisualStep(screen);
             for (var i:int = 0; i < menu.numChildren; ++i) {
                 var child:Object = menu.getChildAt(i);
                 if ("selectedIndex" in child && "InitializeEntries" in child) list = child;
             }
             menu.addEventListener(Event.ENTER_FRAME, advance);
+        }
+        // Seek through earlier pages at assertion speed. From entry to the requested
+        // page onward, use the same twelve-frame visual cadence as the full gallery.
+        // A new or unrecognized name conservatively uses that cadence from startup.
+        private function firstVisualStep(screen:String):int
+        {
+            if (screen.indexOf("keybindings") == 0) return 34;
+            if (screen == "rebind-confirmation") return 106;
+            if (screen == "contextual-bindings") return 310;
+            if (screen.indexOf("issue") == 0) return 53;
+            if (screen.indexOf("home") == 0) return 54;
+            if (screen == "action-confirmation" || screen == "mixed-controls") return 71;
+            if (screen == "native-controls") return 200;
+            if (screen == "mod-page-interfaces") return 222;
+            if (screen.indexOf("key-") == 0) return 10;
+            return step;
         }
         private function require(value:Boolean, message:String):void
         {
@@ -79,34 +110,108 @@ package
         }
         private function advance(event:Event):void
         {
-            // Capture mode keeps the original visual settling interval. Routine
-            // assertions advance on rendered frames and observable async results.
-            if (captures && ++tick % 12) return;
+            if (captures && step == settleFrom) settleFrames = true;
+            if (settleFrames && ++tick % 12) return;
             try {
-                if (getTimer() - waitingSince > 2000) throw new Error("step " + step + " did not become ready");
-                if (!readyForStep()) { readyFrames = 0; return; }
+                if (!readyForStep()) {
+                    if (getTimer() - waitingSince > 2000) throw new Error("step " + step + " did not become ready");
+                    readyFrames = 0; return;
+                }
                 // Allow the menu's activation-frame guard and list rendering to
                 // finish before the next synthetic input event.
-                if (!captures && ++readyFrames < 2) return;
+                if (!settleFrames && ++readyFrames < 2) return;
                 readyFrames = 0;
-                waitingSince = getTimer();
                 switch (step++) {
+                case -10:
+                    findNamed(menu,"mod/osfsettings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    break;
+                case -9:
+                    var appearanceGroup:DisplayObject = findNamed(menu,"Appearance");
+                    require(appearanceGroup != null, "OSF Settings exposes the Appearance group");
+                    appearanceGroup.dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    list.selectedIndex = indexOf("@theme");
+                    require(list.selectedEntry.row.value == "default" && list.selectedEntry.row.options[0].value == "default",
+                        "loose theme installation leaves Default selected and first");
+                    userEvent("Accept");
+                    break;
+                case -8:
+                    require(!navFocused(), "Theme stepper owns focus");
+                    key(Keyboard.RIGHT);
+                    break;
+                case -7:
+                    var livePalette:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette").active;
+                    if (list.selectedEntry.row.options[1].value == "osf.light") {
+                        require(list.selectedEntry.row.value == "osf.light" && !navFocused() &&
+                            livePalette.background == 0xF5F4EB && livePalette.selectionFill == 0x214F60 &&
+                            livePalette.nativeBacking == 0x263B44, "choosing bundled Light repaints the menu and native hint backing");
+                        capture("appearance-light");
+                        key(Keyboard.RIGHT); step = 301; break;
+                    }
+                    // A standalone Solar install goes directly from Default to Solar.
+                case 301:
+                    livePalette = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette").active;
+                    require(list.selectedEntry.row.value == "osf.solar" && !navFocused() &&
+                        livePalette.selectionFill == 0xFFD258 && livePalette.selectionAccent == 0x824414 &&
+                        livePalette.badges[5] == 0xE79979 && livePalette.nativeBacking == -1,
+                        "choosing Solar repaints from the loaded file and keeps focus");
+                    capture("appearance-solar");
+                    userEvent("YButton"); step = -6;
+                    break;
+                case -6:
+                    livePalette = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette").active;
+                    require(list.selectedEntry.row.value == "default" && livePalette.background == -1 &&
+                        livePalette.badges[5] == 0xA3A8DC, "reset restores the game gradient and original badges");
+                    capture("appearance-default");
+                    finish(); return;
+                case -5:
+                    findNamed(menu,"mod/osfsettings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    findNamed(menu,"Appearance").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    break;
+                case -4:
+                    require(list.selectedEntry.row.key == "@theme" && list.selectedEntry.row.options.length == 1 &&
+                        list.selectedEntry.row.editable && Object(menu).BGSCodeObj.getAppearance().preferenceError,
+                        "the sidebar exposes Reset for corrupt preferences with zero installed themes");
+                    userEvent("Right"); break;
+                case -3:
+                    userEvent("YButton"); break;
+                case -2:
+                    require(!Object(menu).BGSCodeObj.getAppearance().preferenceError && !list.selectedEntry.row.editable,
+                        "Reset repairs preferences and returns the stock-only selector to read-only");
+                    var paletteType:Class = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette") as Class;
+                    var expectedPalette:Object = new paletteType();
+                    var resetPalette:Object = Object(paletteType).active;
+                    require(resetPalette.background == expectedPalette.background && resetPalette.selectionFill == expectedPalette.selectionFill &&
+                        resetPalette.nativeBacking == expectedPalette.nativeBacking, "repairing preferences keeps the stock palette");
+                    findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case -1:
                     require(Object(menu).startupPhase == "ready" && list != null, "menu ready at root");
                     require(list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview", "Home opens with the settings list selected");
                     require(findNamed(menu, "mods") != null && findNamed(menu, "issues") != null, "both root tabs are reachable");
+                    require(navFocused(), "menu opens in the sidebar");
+                    if (bindingsOnly) { step = 34; break; }
                     checkLocalization();
                     PreviewGameplayChecks.run(menu, require);
-                    require(navFocused(), "menu opens in the sidebar");
                     capture("all-mods");
-                    if (bindingsOnly) step = 34;
-                    else { userEvent("Accept"); require(!navFocused(), "Accept enters Home from the sidebar"); userEvent("Accept"); }
+                    userEvent("Accept"); step = 233;
                     break;
+                case 233:
+                    require(!navFocused() && !list.disableInput && menu.stage.focus == list, "Accept enters Home from the sidebar");
+                    userEvent("Accept"); step = 0; break;
                 case 0:
                     require(Object(menu).startupPhase == "ready" && list != null, "menu ready");
                     requireGlyphs("SELECTED SETTING");
                     requireGlyphs("Auto-advance stages");
                     require(list.entryCount == 19 && list.GetDataForEntry(0).row.type == "section", "the mod's four groups share one list under headers");
+                    var contributed:Object = list.GetDataForEntry(indexOf("restoreView")).row;
+                    require(contributed.mod == "design-addon" && contributed.page == "design-preview" && contributed.pageTitle == "OSF Animation" &&
+                        indexOf("restoreView") == indexOf("smoothTransitions") + 1 &&
+                        list.GetDataForEntry(indexOf("restoreView") + 1).row.group == "Camera",
+                        "the exported extension control joins its host group before the next heading");
+                    var contributedAction:Object = list.GetDataForEntry(indexOf("rescan")).row;
+                    require(contributedAction.mod == "design-addon" && contributedAction.page == "design-preview" &&
+                        contributedAction.pageTitle == "OSF Animation" && contributedAction.groupSource == "Animation Extras" &&
+                        list.GetDataForEntry(indexOf("debug") - 1).row.title == "Advanced (Animation Extras)",
+                        "the exported extension action retains its host page and attributed section");
                     require(list.selectedEntry.row.key == "autoAdvance", "first setting selected");
                     require(findInput(menu) == null, "menu has no text input");
                     key(Keyboard.F);
@@ -151,9 +256,10 @@ package
                     userEvent("Cancel"); step = 115; break;
                 case 115:
                     require(navFocused() && list.selectedEntry.row.key == "autoAdvance", "Back returns to the sidebar and keeps the page");
-                    userEvent("Right"); list.selectedIndex = indexOf("restoreView"); step = 10; break;
+                    userEvent("Accept"); list.selectedIndex = indexOf("restoreView"); step = 10; break;
                 case 10:
                     require(list.selectedEntry.row.key == "restoreView", "last row reachable");
+                    checkPaletteSwitch();
                     capture("last-row");
                     setter = Object(menu).BGSCodeObj.setBool;
                     Object(menu).BGSCodeObj.setBool = function(mod:String, key:String, value:Boolean):Object {
@@ -243,7 +349,32 @@ package
                     capture("key-fallback");
                     userEvent("Cancel"); break;
                 case 34:
-                    findNamed(menu,"bindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
+                    findNamed(menu,"bindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    step = bindingsOnly ? 35 : 230; break;
+                case 230:
+                    require(indexOf("preview/photo") >= 0, "registered optional hotkey appears in Keybindings");
+                    var optionalSearch:TextField = searchField();
+                    menu.stage.focus = optionalSearch;
+                    optionalSearch.text = "photo capture";
+                    optionalSearch.dispatchEvent(new Event(Event.CHANGE));
+                    require(list.entryCount == 1 && list.selectedEntry.row.action == "preview/photo", "search isolates the optional hotkey");
+                    Object(menu).BGSCodeObj.previewOptionalHost(false); break;
+                case 231:
+                    require(list.entryCount == 0 && indexOf("preview/photo") < 0 && menu.stage.focus == searchField() &&
+                        searchField().text == "photo capture", "removing the optional host clears search results without interrupting typing");
+                    var joinedBindings:Array = Object(findNamed(menu,"keybindingsPage")).rows;
+                    require(joinedBindings.length == 40 && !joinedBindings.some(function(row:Object, index:int, source:Array):Boolean {
+                        return row.action == "preview/photo";
+                    }), "an open Keybindings page drops the dormant hotkey from all sources");
+                    Object(menu).BGSCodeObj.previewOptionalHost(true); break;
+                case 232:
+                    require(list.entryCount == 1 && list.GetDataForEntry(indexOf("preview/photo")).row.mod == "camera" &&
+                        menu.stage.focus == searchField() && searchField().text == "photo capture",
+                        "registering the optional host restores its search result and owner without losing the query or focus");
+                    searchField().text = ""; searchField().dispatchEvent(new Event(Event.CHANGE));
+                    searchField().dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    findNamed(menu,"bindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    step = 35; break;
                 case 35:
                     require(list.entryCount == 41,"MainGameplay rows include both sources, unbound actions and hidden reservations");
                     require(list.selectedEntry.row.action == "Jump","binding results start at the first native action");
@@ -258,6 +389,7 @@ package
                     menu.stage.focus = firstSearch;
                     firstSearch.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN,true));
                     require(menu.stage.focus == firstSearch,"first search click retains input focus when leaving the sidebar");
+                    if (bindingsOnly) { finish(); return; }
                     firstSearch.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP,true,true,0,Keyboard.ENTER));
                     findNamed(menu,"key_77").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 36:
@@ -315,6 +447,10 @@ package
                 case 42:
                     findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 43:
+                    require(list.entryCount == 8 && Object(findNamed(menu,"keybindingsPage")).filtered().every(
+                        function(row:Object, index:int, rows:Array):Boolean { return Boolean(row.mod); }),
+                        "All Mods includes bindings from every registered mod and excludes game and reserved rows");
+                    findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
                     require(list.entryCount == 33,"Game source filter includes reserved bindings");
                     var mouse:TextField = searchField();
                     mouse.text = "mouse"; mouse.dispatchEvent(new Event(Event.CHANGE)); break;
@@ -344,6 +480,8 @@ package
                 case 49:
                     require(list.entryCount == 1 && list.selectedEntry.row.action == "preview/long","long labels remain selectable with both native slots");
                     capture("keybindings-long-label");
+                    findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    require(list.entryCount == 1 && list.selectedEntry.row.mod == "navigation", "All Mods combines with search");
                     findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
                     findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 50:
@@ -402,7 +540,23 @@ package
                 case 106:
                     require(Object(findNamed(menu,"keybindingsPage")).gamepad && list.disableInput,
                         "device publication is deferred while native capture owns input");
-                    Object(menu).BGSCodeObj.previewRebind("Jump", 121, "F10"); break;
+                    // Publish a real confirmation payload while the native remap receiver owns input.
+                    var manager:Object = menu.loaderInfo.applicationDomain.getDefinition("Shared.AS3.Data.BSUIDataManager");
+                    var confirmation:Object = manager.GetDataFromClient("RemapConfirmationData");
+                    confirmation.data.sContextName = "MainGameplay";
+                    confirmation.data.sUserEvent = "Jump";
+                    confirmation.data.InUseBinding = {aPCKeyName:["F10"], aButtonName:[]};
+                    confirmation.SetReady(true); confirmation.DispatchChange();
+                    step = 300; break;
+                case 300:
+                    var dialog:Object = null;
+                    for (var i:int = 0; i < menu.numChildren; ++i) {
+                        var child:Object = menu.getChildAt(i);
+                        if ("ControlInfo_mc" in child && "PopulateButtonBar" in child) dialog = child;
+                    }
+                    require(dialog && dialog.visible && dialog.active, "native rebind confirmation is visible");
+                    capture("rebind-confirmation");
+                    Object(menu).BGSCodeObj.previewRebind("Jump", 121, "F10"); step = 107; break;
                 case 107:
                     require(Object(findNamed(menu,"keybindingsPage")).gamepad && list.disableInput,
                         "device publication remains deferred until native save completes");
@@ -418,11 +572,59 @@ package
                     require(Object(primary).PCKey_mc.PCKey_tf.text.indexOf("F10") >= 0,
                         "native binding cell redraws the saved key without reopening the page");
                     Object(menu).BGSCodeObj.previewAllowNativeCapture(false);
+                    countBeforeSceneBindings = animationModCount();
+                    require(countBeforeSceneBindings != "", "the Animation mod count is visible before contextual bindings are added");
+                    Object(menu).BGSCodeObj.previewSceneBindings(true);
+                    searchField().text = "OSF Animation"; searchField().dispatchEvent(new Event(Event.CHANGE));
+                    step = 310; break;
+                case 310:
+                    require(list.entryCount == 3, "context actions use one row each");
+                    findNamed(menu,"bindingSource").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    require(list.entryCount == 3, "All Mods includes contextual actions");
+                    list.selectedIndex = indexOf("speedUp"); break;
+                case 311:
+                    var sceneRow:Object = list.selectedEntry.row;
+                    require(sceneRow.records.length == 2 && sceneRow.sourceLine == "OSF Animation · Scene playback" &&
+                        sceneRow.alternate == "=", "speed row pairs saved keys and names its context");
+                    var sceneHost:DisplayObjectContainer = list.FindClipForEntry(list.selectedIndex) as DisplayObjectContainer;
+                    var altCell:DisplayObject = findNamed(sceneHost,"AltBinding_mc");
+                    require(altCell.visible, "context alternate is visible");
+                    capture("contextual-bindings");
+                    altCell.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true)); break;
+                case 312:
+                    require(Object(menu).BGSCodeObj.pollKeyCapture().state == "waiting", "alternate click opens contextual capture");
+                    Object(menu).BGSCodeObj.previewKey(78,true); Object(menu).BGSCodeObj.previewKey(78,false); break;
+                case 313:
+                    require(list.selectedEntry.row.slots[1].value == 78 && list.selectedEntry.row.slots[0].value == 107,
+                        "captured alternate changes independently and keeps the selected action");
+                    key(Keyboard.X); break;
+                case 314:
+                    require(list.selectedEntry.row.slots[1].value == 255 && list.selectedEntry.row.value == 107, "clear targets the selected slot");
+                    key(Keyboard.B); break;
+                case 315:
+                    require(list.selectedEntry.row.slots[1].value == 187, "reset restores the alternate default");
+                    Object(menu).BGSCodeObj.previewGamepad(true); break;
+                case 316:
+                    var padHost:DisplayObjectContainer = list.FindClipForEntry(list.selectedIndex) as DisplayObjectContainer;
+                    require(list.selectedEntry.row.slots[1].value == 128 && findNamed(padHost,"AltBinding_mc").visible,
+                        "controller contextual alternate remains available on a single-slot native page");
+                    userEvent("Right"); userEvent("Accept"); break;
+                case 317:
+                    require(Object(menu).BGSCodeObj.pollKeyCapture().state == "waiting" &&
+                        Object(menu).BGSCodeObj.pollKeyCapture().setting == "speedUp.alternate.gamepad",
+                        "controller navigation can select and edit a contextual alternate");
+                    Object(menu).BGSCodeObj.previewKey(27,true); Object(menu).BGSCodeObj.previewKey(27,false); break;
+                case 318:
+                    Object(menu).BGSCodeObj.previewSceneBindings(false);
+                    Object(menu).BGSCodeObj.previewGamepad(false);
                     findNamed(menu,"issues").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 53; break;
                 case 53:
                     var issueCount:int = Object(menu).BGSCodeObj.getIssues().length;
                     require(issueCount > 0 && list.entryCount == issueCount, "all fixture reports appear on the issues page");
-                    requireGlyphs("Issues: " + issueCount);
+                    checkIssueVersions();
+                    var errorCount:int = 0;
+                    for each (var report:Object in Object(menu).BGSCodeObj.getIssues()) if (report.severity == "ERROR") ++errorCount;
+                    requireGlyphs(menu.loaderInfo.applicationDomain.getDefinition("Localization").text("issues.error") + "  " + errorCount);
                     userEvent("Right");
                     capture("issues");
                     originalIssueOpener = Object(menu).BGSCodeObj.openIssueModPage;
@@ -430,14 +632,53 @@ package
                         ++issueOpenCount; openedIssue = mod + "/" + id; return issueOpenResult;
                     };
                     for (var issueIndex:int = 0; issueIndex < list.entryCount; ++issueIndex)
-                        if (list.GetDataForEntry(issueIndex).row.id == "osfui-update-required") list.selectedIndex = issueIndex;
-                    require(list.selectedEntry.row.nexusModId == 17711, "compatibility warning retains its mod page destination");
+                        if (list.GetDataForEntry(issueIndex).row.id == "dependency:osfui") list.selectedIndex = issueIndex;
+                    require(list.selectedEntry.row.nexusModId == 17711, "dependency warning retains its mod page destination");
                     step = 109; break;
                 case 109:
-                    require(issueOpenCount == 0, "selecting a compatibility warning does not open the browser");
-                    userEvent("Accept"); break;
+                    require(issueOpenCount == 0, "selecting a dependency warning does not open the browser");
+                    require(findNamed(menu,"issueModPage") != null &&
+                        findText(menu, menu.loaderInfo.applicationDomain.getDefinition("Localization").text("issues.installedVersion") + "  2.0.0") != null &&
+                        findText(menu, "OSF Animation, Navigation Tools") != null,
+                        "a version gap with a mod page names the affected mods, the installed version and a prominent mod page button");
+                    var issueButton:DisplayObject = findNamed(menu,"issueModPage");
+                    var issueHint:Object = findNamed(menu,"issueConfirmHint");
+                    require(issueHint.visible && issueHint.PCButton_mc.ButtonInstance_mc.PCButton_tf.text == "E",
+                        "detail button shows the native keyboard Accept binding");
+                    issueButtonRestColor = buttonFill(issueButton);
+                    issueButton.dispatchEvent(new MouseEvent(MouseEvent.ROLL_OVER));
+                    require(buttonFill(issueButton) != issueButtonRestColor, "detail button has visible hover feedback");
+                    capture("issue-mod-page-hover");
+                    issueButton.dispatchEvent(new MouseEvent(MouseEvent.ROLL_OUT));
+                    require(buttonFill(issueButton) == issueButtonRestColor, "hover feedback clears when the pointer leaves");
+                    userEvent("Cancel");
+                    require(!issueHint.visible, "detail Accept hint hides while the sidebar owns confirmation");
+                    userEvent("Right");
+                    require(issueHint.visible && issueOpenCount == 0, "entering the issue shows its hint without opening a page");
+                    issueControlMap(1,"Xenon_A"); step = 120; break;
+                case 120:
+                    issueHint = findNamed(menu,"issueConfirmHint");
+                    var expectedGlyph:String = Object(menu.loaderInfo.applicationDomain.getDefinition("Shared.GlobalFunc")).NameToTextMap["Xenon_A"];
+                    require(issueHint.ConsoleButton_mc.ButtonInstance_mc.visible &&
+                        issueHint.ConsoleButton_mc.ButtonInstance_mc.ConsoleButton_tf.text == expectedGlyph &&
+                        !issueHint.PCButton_mc.ButtonInstance_mc.visible,
+                        "detail button follows the native controller Accept glyph on device switch");
+                    capture("issue-mod-page-controller");
+                    Object(menu).ProcessUserEvent("Accept",true); break;
+                case 121:
+                    require(issueOpenCount == 0 && buttonFill(findNamed(menu,"issueModPage")) != issueButtonRestColor,
+                        "holding controller Accept shows pressed feedback without an early browser launch");
+                    capture("issue-mod-page-pressed");
+                    Object(menu).ProcessUserEvent("Accept",false);
+                    issueControlMap(0,"F8"); break;
+                case 122:
+                    issueHint = findNamed(menu,"issueConfirmHint");
+                    require(issueHint.PCButton_mc.ButtonInstance_mc.visible &&
+                        issueHint.PCButton_mc.ButtonInstance_mc.PCButton_tf.text == "F8",
+                        "detail button follows a rebound keyboard Accept key");
+                    issueControlMap(-1,""); step = 110; break;
                 case 110:
-                    require(issueOpenCount == 1 && openedIssue == "osfsettings/osfui-update-required",
+                    require(issueOpenCount == 1 && openedIssue == "osfsettings/dependency:osfui",
                         "Open mod page sends the selected issue identity exactly once");
                     require(findText(menu, menu.loaderInfo.applicationDomain.getDefinition("Localization").text("issues.modPageOpened")) != null,
                         "successful mod page opening displays feedback");
@@ -447,15 +688,67 @@ package
                     require(issueOpenCount == 2 && findText(menu, menu.loaderInfo.applicationDomain.getDefinition("Localization").text("errors.openModPage")) != null,
                         "failed mod page opening displays an error and permits retry");
                     capture("issue-mod-page-failed");
+                    issueOpenResult = true;
+                    var modPage:DisplayObject = findNamed(menu,"issueModPage");
+                    modPage.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(issueOpenCount == 3 && openedIssue == "osfsettings/dependency:osfui",
+                        "the detail mod page button opens on press even when GFx drops the click");
+                    modPage.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    modPage.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true));
+                    require(issueOpenCount == 3, "a full detail button click does not open a second browser page");
+                    modPage.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(issueOpenCount == 4, "a new detail button press can open the page again");
+                    modPage.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    modPage.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true));
+                    require(issueOpenCount == 4, "the repeated detail button click opens only once");
                     for (issueIndex = 0; issueIndex < list.entryCount; ++issueIndex)
-                        if (list.GetDataForEntry(issueIndex).row.id == "long-description") list.selectedIndex = issueIndex;
+                        if (list.GetDataForEntry(issueIndex).row.id == "dependency:sample-pack") list.selectedIndex = issueIndex;
                     break;
                 case 112:
-                    require(!list.selectedEntry.row.nexusModId, "ordinary issue has no external destination");
+                    require(!list.selectedEntry.row.nexusModId && findNamed(menu,"issueModPage") == null &&
+                        findText(menu, menu.loaderInfo.applicationDomain.getDefinition("Localization").text("issues.notInstalled")) != null,
+                        "a missing dependency without a mod page shows the gap but no button");
+                    capture("issue-dependency-missing");
                     userEvent("Accept"); break;
                 case 113:
-                    require(issueOpenCount == 2, "accepting an issue without a mod page never opens the browser");
+                    require(issueOpenCount == 4, "accepting an issue without a mod page never opens the browser");
+                    var issuePanel:Object = findNamed(menu,"issueDetails");
+                    var reason:String = list.selectedEntry.row.reason;
+                    require(!issuePanel.detailsExpanded && findNamed(menu,"issueDetailsToggle") != null && findText(menu, reason) == null,
+                        "reference details start folded");
+                    userEvent("YButton");
+                    require(issuePanel.detailsExpanded && findText(menu, reason) != null && findText(menu, list.selectedEntry.row.note) != null,
+                        "the Details control shows the reason and note");
+                    step = 130; break;
+                case 130:
+                    // Native footer labels redraw on the frame after RefreshButtons.
+                    require(findText(menu, menu.loaderInfo.applicationDomain.getDefinition("Localization").text("buttons.hideDetails")) != null,
+                        "the footer offers to hide open details");
+                    var strings:Object = menu.loaderInfo.applicationDomain.getDefinition("Localization");
+                    require(footerShows(strings.text("buttons.copyDetails")) && findNamed(menu,"issueCopyDetails") != null,
+                        "open details that fit offer Copy details in the footer and the pane");
+                    var copied:Array = [];
+                    var originalCopy:Function = Object(menu).BGSCodeObj.copyIssue;
+                    Object(menu).BGSCodeObj.copyIssue = function(mod:String, id:String):Boolean { copied.push(mod + "/" + id); return true; };
+                    userEvent("XButton");
+                    findNamed(menu,"issueCopyDetails").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(copied.length == 2 && copied[0] == "osfsettings/dependency:sample-pack" && copied[1] == copied[0] &&
+                        findText(menu, strings.text("issues.copied")) != null, "X and the Copy button copy the selected issue once each");
+                    capture("issue-details");
+                    Object(menu).BGSCodeObj.copyIssue = function(mod:String, id:String):Boolean { return false; };
+                    userEvent("XButton");
+                    require(findText(menu, strings.text("errors.copyIssue")) != null, "a refused copy reports the failure");
+                    Object(menu).BGSCodeObj.copyIssue = originalCopy;
+                    issuePanel = findNamed(menu,"issueDetails");
+                    reason = list.selectedEntry.row.reason;
+                    findNamed(menu,"issueDetailsToggle").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(!issuePanel.detailsExpanded && findText(menu, reason) == null, "pressing the Details heading folds them again");
+                    for (issueIndex = 0; issueIndex < list.entryCount; ++issueIndex)
+                        if (list.GetDataForEntry(issueIndex).row.id == "long-description") list.selectedIndex = issueIndex;
                     Object(menu).BGSCodeObj.openIssueModPage = originalIssueOpener;
+                    step = 118; break;
+                case 118:
+                    // One more frame so the long report repaints before it is scrolled.
                     step = 78; break;
                 case 78:
                     // Let the selected row repaint before capturing the scrolled report.
@@ -463,7 +756,35 @@ package
                     require(issuePane.scrollable, "long reports scroll within the wider details pane");
                     issuePane.scroll(10000);
                     require(list.selectedEntry.row.id == "long-description", "scrolling report details preserves issue selection");
+                    require(findText(menu, menu.loaderInfo.applicationDomain.getDefinition("Localization").text("menu.issuesHint")) != null,
+                        "selecting another report restores the restart reminder");
                     capture("issues-long");
+                    userEvent("YButton");
+                    issuePane.scroll(-100000);
+                    require(issuePane.detailsExpanded && !issuePane.atEnd, "open details on a long report start above the end");
+                    copiedIssues = [];
+                    originalIssueCopier = Object(menu).BGSCodeObj.copyIssue;
+                    Object(menu).BGSCodeObj.copyIssue = function(mod:String, id:String):Boolean { copiedIssues.push(mod + "/" + id); return true; };
+                    step = 131; break;
+                case 131:
+                    issuePane = findNamed(menu,"issueDetails");
+                    strings = menu.loaderInfo.applicationDomain.getDefinition("Localization");
+                    require(footerShows(strings.text("buttons.scroll")) && !footerShows(strings.text("buttons.copyDetails")),
+                        "the footer offers Scroll while open details continue below the pane");
+                    for (var press:int = 0; press < 50 && !issuePane.atEnd; ++press) userEvent("XButton");
+                    require(issuePane.atEnd && copiedIssues.length == 0, "X scrolls open details to their end without copying");
+                    step = 132; break;
+                case 132:
+                    issuePane = findNamed(menu,"issueDetails");
+                    strings = menu.loaderInfo.applicationDomain.getDefinition("Localization");
+                    require(footerShows(strings.text("buttons.copyDetails")) && !footerShows(strings.text("buttons.scroll")),
+                        "the footer offers Copy details once open details reach their end");
+                    capture("issues-long-details-end");
+                    userEvent("XButton");
+                    require(copiedIssues.length == 1 && copiedIssues[0] == "example-mod/long-description", "X copies at the end of open details");
+                    userEvent("YButton");
+                    require(!issuePane.detailsExpanded && !issuePane.atEnd, "closing details returns to the top of the report");
+                    Object(menu).BGSCodeObj.copyIssue = originalIssueCopier;
                     step = 54;
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 54:
@@ -483,9 +804,9 @@ package
                     requireGlyphs("INTERFACES"); requireGlyphs("MODS");
                     list.selectedIndex = 0;
                     require(list.selectedEntry.row.mod == "design-preview", "select the first mod before navigating to the shelf");
-                    require(list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS" && list.GetDataForEntry(1).row.summary == "4 HOTKEYS",
+                    require(list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION" && list.GetDataForEntry(1).row.summary == "4 HOTKEYS",
                         "mod rows summarize settings, actions and hotkeys");
-                    require(homeDetail().title == "OSF Animation" && homeDetail().chips.join() == "13 SETTINGS,2 ACTIONS", "detail card describes the selected mod");
+                    require(homeDetail().title == "OSF Animation" && homeDetail().chips.join() == "13 SETTINGS,2 ACTIONS,1 EXTENSION", "detail card describes the selected mod");
                     userEvent("Right");
                     require(!navFocused(), "Right enters Home from the sidebar");
                     capture("home"); userEvent("Up"); break;
@@ -535,14 +856,17 @@ package
                     require(!launcher.visible && list.visible && list.y == menu.loaderInfo.applicationDomain.getDefinition("MenuStyle").LIST_TOP && !list.disableInput, "no interfaces restores the full settings list");
                     capture("home-no-interfaces");
                     Object(menu).BGSCodeObj.getRows = function():Array {
-                        // OSF Settings' own hotkey alone leaves Home with nothing to list.
-                        return [{type:"hotkey", mod:"osfsettings", modTitle:"OSF Settings", modDescription:"", group:"general", groupTitle:"General",
+                        // The framework's own controls stay accessible from the sidebar.
+                        return [{type:"bool", mod:"osfsettings", modTitle:"OSF Settings", group:"General", groupTitle:"General",
+                            key:"rememberLastPage", title:"Remember last page", value:false, defaultValue:false, editable:true},
+                            {type:"hotkey", mod:"osfsettings", modTitle:"OSF Settings", modDescription:"", group:"General", groupTitle:"General",
                             key:"openMenu", action:"osfsettings/openMenu", registered:true, title:"Open mod settings", hint:"", defaultName:"Unbound"}];
                     };
                     Object(menu).BGSCodeObj.revision = function():String { return "empty"; }; break;
                 case 64: break;
                 case 65:
-                    require(findNamed(menu,"homeEmpty").visible && !list.visible && !launcher.visible, "OSF Settings alone shows the empty state");
+                    require(findNamed(menu,"homeEmpty").visible && !list.visible && !launcher.visible && findNamed(menu,"mod/osfsettings"),
+                        "OSF Settings alone shows the empty state and keeps its Appearance page in the sidebar");
                     capture("home-empty");
                     findNamed(menu,"homeKeybindings").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 66:
@@ -555,7 +879,7 @@ package
                 case 67: break;
                 case 68:
                     userEvent("Right");
-                    require(launcher.visible && launcher.expanded && launcher.locked && launcher.focused && !list.visible && !findNamed(menu,"homeEmpty").visible,
+                    require(launcher.visible && launcher.expanded && launcher.locked && launcher.focused && !list.visible && !findNamed(menu,"homeEmpty").visible && findNamed(menu,"mod/osfsettings"),
                         "interfaces without mod settings fill Home");
                     require(TextField(DisplayObjectContainer(findNamed(menu,"mods")).getChildAt(0)).text == "HOME", "interfaces-only Home keeps its tab");
                     capture("home-interfaces-only");
@@ -578,6 +902,9 @@ package
                     userEvent("Right"); list.selectedIndex = advanced + 1; step = 117; break;
                 case 117:
                     require(list.selectedEntry.row.actionState == "Run", "entering a panel leaves its selected action untouched");
+                    require(list.selectedEntry.row.button == "Rescan" && list.GetDataForEntry(indexOf("resetIndex")).row.button == "Run",
+                        "actions show their authored verb or the default Run");
+                    capture("action-ready");
                     userEvent("YButton");
                     require(list.selectedEntry.row.actionState == "Run", "reset leaves action controls unchanged");
                     userEvent("Accept"); step = 73; break;
@@ -586,6 +913,7 @@ package
                     list.selectedIndex = indexOf("resetIndex"); userEvent("Accept"); break;
                 case 74:
                     require(list.disableInput, "inline confirmation blocks the underlying list");
+                    capture("action-confirmation");
                     userEvent("Accept"); break;
                 case 75:
                     require(!list.disableInput && list.selectedEntry.row.actionState == "Run", "confirmation defaults to Cancel without invoking");
@@ -618,6 +946,7 @@ package
                     require(list.selectedEntry.row.actionState == "Completed" && panelActions == 0, "passing an action does not invoke it again");
                     list.selectedIndex = indexOf("panelNumber"); key(Keyboard.RIGHT); break;
                 case 203:
+                    capture("native-controls");
                     require(list.selectedEntry.row.key == "panelNumber" && list.selectedEntry.row.value == "3" && panelWrites == 1,
                         "panel editing survives disabled, text, key and action rows and adjusts the next numeric row");
                     list.selectedIndex = indexOf("panelEnum"); step = 218; break;
@@ -627,14 +956,13 @@ package
                     require(list.selectedEntry.row.key == "panelEnum" && list.selectedEntry.row.value == "second" && panelWrites == 2,
                         "moving from a numeric row to an enum keeps editing active (key=" + list.selectedEntry.row.key +
                         ", value=" + list.selectedEntry.row.value + ", writes=" + panelWrites + ")");
-                    clickPanelLabel();
+                    clickAt(list.FindClipForEntry(list.selectedIndex), 24, 12);
                     require(panelWrites == 2 && list.selectedEntry.row.value == "second", "an active enum row label cannot change its value");
                     var previousEnum:MovieClip = list.FindClipForEntry(list.selectedIndex) as MovieClip;
                     Object(previousEnum).LargeStepper_mc.LeftCatcher_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_OVER, true));
                     key(Keyboard.DOWN);
                     require(list.selectedEntry.row.key == "panelKey", "Down leaves the enum while its arrow is hovered");
-                    // GFx retargets the stationary pointer to the old row when
-                    // leaving edit mode disables that clip's mouse children.
+                    // GFx can retarget a stationary pointer when the old control loses focus.
                     previousEnum.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_OVER, true));
                     require(list.selectedEntry.row.key == "panelKey" && panelWrites == 2,
                         "a stationary pointer retarget cannot undo keyboard navigation or save a value");
@@ -650,12 +978,26 @@ package
                     userEvent("Cancel");
                     require(navFocused() && list.selectedEntry.row.key == "panelNumber", "a second Back returns to the sidebar and retains selection");
                     userEvent("Right");
-                    require(!navFocused() && panelWrites == 3 && list.selectedEntry.row.value == "3", "Right reenters editing without stepping the selected numeric value"); break;
+                    require(!navFocused() && panelWrites == 3 && list.selectedEntry.row.value == "3", "Right enters navigation without stepping the selected numeric value"); break;
                 case 207:
-                    key(Keyboard.RIGHT); break;
+                    key(Keyboard.RIGHT);
+                    require(!navFocused() && panelWrites == 3 && list.selectedEntry.row.value == "3", "repeated Right while browsing cannot change a setting");
+                    userEvent("Left");
+                    require(navFocused() && panelWrites == 3 && list.selectedEntry.row.value == "3", "Left after Right-entry returns to the sidebar without saving");
+                    key(Keyboard.RIGHT); step = 219; break;
+                case 219:
+                    key(Keyboard.LEFT);
+                    require(navFocused() && panelWrites == 3 && list.selectedEntry.row.value == "3", "raw arrow navigation also returns to the sidebar without saving");
+                    userEvent("Right"); step = 220; break;
+                case 220:
+                    userEvent("Accept"); userEvent("Accept");
+                    require(!navFocused() && panelWrites == 3 && list.selectedEntry.row.value == "3", "Confirm explicitly starts editing after Right-entry without changing the value");
+                    step = 221; break;
+                case 221:
+                    key(Keyboard.RIGHT); step = 208; break;
                 case 208:
                     require(list.selectedEntry.row.key == "panelNumber" && list.selectedEntry.row.value == "4" && panelWrites == 4,
-                        "Right-entry enables the next deliberate edit");
+                        "Confirm after Right-entry enables the next deliberate edit");
                     movePanelNumberFirst(); ++panelGeneration; step = 209; break;
                 case 209:
                     require(list.selectedIndex == 0 && list.selectedEntry.row.key == "panelNumber" && list.selectedEntry.row.value == "4",
@@ -663,8 +1005,44 @@ package
                     key(Keyboard.RIGHT); break;
                 case 210:
                     require(list.selectedEntry.row.value == "5" && panelWrites == 5, "reordered refresh preserves the panel edit session");
+                    userEvent("Cancel"); key(Keyboard.DOWN); userEvent("Left");
+                    require(navFocused() && list.selectedEntry.row.key == "debug", "sidebar owns input before clicking a different row's slider label");
+                    clickAt(list.FindClipForEntry(indexOf("panelNumber")), 24, 12);
+                    require(!navFocused() && list.selectedEntry.row.key == "panelNumber" && panelWrites == 5 && list.selectedEntry.row.value == "5",
+                        "clicking a slider label selects it without saving");
+                    key(Keyboard.RIGHT); step = 237; break;
+                case 237:
+                    require(panelWrites == 6 && list.selectedEntry.row.value == "6", "Right adjusts the clicked slider immediately");
+                    key(Keyboard.DOWN); key(Keyboard.LEFT); break;
+                case 238:
+                    require(list.selectedEntry.row.key == "debug" && !list.selectedEntry.row.value && panelWrites == 7,
+                        "Down then Left edits the next setting in the same mouse-started session");
+                    userEvent("Cancel");
+                    clickAt(list.FindClipForEntry(list.selectedIndex), 24, 12);
+                    require(!list.selectedEntry.row.value && panelWrites == 7, "clicking the selected toggle's label while browsing preserves its value");
+                    var enumClip:MovieClip = list.FindClipForEntry(indexOf("panelEnum"));
+                    var arrow:DisplayObject = Object(enumClip).LargeStepper_mc.LeftCatcher_mc;
+                    var hit:Rectangle = arrow.getBounds(arrow);
+                    clickAt(arrow, hit.x + hit.width / 2, hit.y + hit.height / 2); break;
+                case 239:
+                    require(list.selectedEntry.row.key == "panelEnum" && list.selectedEntry.row.value == "first" && panelWrites == 8,
+                        "the first click on another row's choice arrow changes it once");
+                    var toggleClip:MovieClip = list.FindClipForEntry(indexOf("debug"));
+                    var style:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
+                    clickAt(toggleClip, style.CONTROL_X + style.CONTROL_WIDTH / 2, 12); break;
+                case 240:
+                    require(list.selectedEntry.row.key == "debug" && list.selectedEntry.row.value && panelWrites == 9,
+                        "the first click on another row's toggle changes it once");
+                    var sliderClip:MovieClip = list.FindClipForEntry(indexOf("panelNumber"));
+                    var slider:Object = Object(sliderClip).Slider_mc;
+                    require(sliderClip.mouseChildren && !slider.sliderEnabled, "an unfocused slider allows a press but ignores wheel adjustments");
+                    slider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(list.selectedEntry.row.key == "panelNumber" && slider.dragging && panelWrites == 9, "the first press on another slider starts its drag");
+                    slider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    break;
+                case 241:
                     panelRows = panelRows.filter(function(row:Object, index:int, source:Array):Boolean { return row.key != "panelNumber"; });
-                    ++panelGeneration; break;
+                    ++panelGeneration; step = 211; break;
                 case 211:
                     require(indexOf("panelNumber") < 0, "selected setting removal is reflected by the next refresh");
                     panelBaseline = panelWrites;
@@ -674,11 +1052,81 @@ package
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
                 case 212:
                     require(list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
-                        list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS", "panel fixture restores the original Home rows");
+                        list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION", "panel fixture restores the original Home rows");
                     userEvent("Right");
                     MovieClip(list.FindClipForEntry(1)).dispatchEvent(new MouseEvent(MouseEvent.MOUSE_OVER, true));
                     require(list.selectedIndex == 1, "pooled rows restore vanilla hover selection on Home");
-                    list.selectedIndex = 0; step = 79; break;
+                    list.selectedIndex = 0;
+                    modPageRows = Object(menu).BGSCodeObj.getRows;
+                    Object(menu).BGSCodeObj.getRows = function():Array {
+                        return modPageRows().concat(
+                            {type:"launcher", mod:"design-addon", page:"design-preview", modTitle:"Animation Extras", key:"studio",
+                                title:"Open add-on studio", hint:"", recentOrder:0, editable:true, message:""},
+                            {type:"launcher", mod:"design-preview", modTitle:"OSF Animation", key:"studio",
+                                title:"Open studio", hint:"", recentOrder:0, editable:true, message:""},
+                            // One contributed contextual hotkey, published for both device slots.
+                            {type:"key", mod:"design-addon", page:"design-preview", modTitle:"Animation Extras", title:"Pose",
+                                group:"Controls", groupTitle:"Controls", key:"pose", contextualAction:"pose", contextLabel:"Scene playback",
+                                contextEnabled:false, value:25, defaultValue:25, valueName:"P", defaultName:"P", editable:true, allowUnbound:true},
+                            {type:"key", mod:"design-addon", page:"design-preview", modTitle:"Animation Extras", title:"Pose",
+                                group:"Controls", groupTitle:"Controls", key:"pose.gamepad", contextualAction:"pose", contextLabel:"Scene playback",
+                                contextEnabled:false, value:255, defaultValue:255, valueName:"", defaultName:"", editable:true, allowUnbound:true, gamepad:true});
+                    };
+                    Object(menu).BGSCodeObj.revision = function():String { return "mod-interface"; };
+                    step = 222; break;
+                case 222: break;
+                case 223:
+                    list.selectedIndex = 0; userEvent("Accept"); break;
+                case 224:
+                    var localization:Object = menu.loaderInfo.applicationDomain.getDefinition("Localization");
+                    var bindingCard:Object = findNamed(menu,"launcher_0");
+                    require(launcher.visible && launcher.count == 3 && bindingCard.row.key == "@keybindings" && bindingCard.row.bindingSource == "design-addon" &&
+                        bindingCard.row.title == localization.text("menu.keybindingsLink") &&
+                        bindingCard.row.caption == "Animation Extras  |  " + localization.text("summary.hotkey"),
+                        "a contributed Keybindings card names its mod and counts each contextual hotkey once");
+                    require(Object(findNamed(menu,"launcher_1")).row.mod == "design-addon" && Object(findNamed(menu,"launcher_1")).row.key == "studio" &&
+                        Object(findNamed(menu,"launcher_2")).row.mod == "design-preview" && Object(findNamed(menu,"launcher_2")).row.key == "studio" &&
+                        list.entryCount == 19 && list.GetDataForEntry(0).row.type == "section" && list.y >= launcher.y + launcher.shelfHeight,
+                        "a mod page leads with interface cards above its settings");
+                    capture("mod-page-interfaces");
+                    Object(menu).BGSCodeObj.launch = function(mod:String, id:String):int { launchedInterface = mod + "/" + id; return 0; };
+                    list.selectedIndex = indexOf("autoAdvance");
+                    userEvent("Up"); break;
+                case 225:
+                    require(launcher.focused && launcher.selectedIndex == 0, "Up from the first setting reaches the interface cards");
+                    userEvent("Right"); step = 227; break;
+                case 227:
+                    require(launcher.selectedIndex == 1, "Right moves across the interface cards");
+                    Object(menu).ProcessUserEvent("Accept", true);
+                    require(launchedInterface == "", "a mod page interface waits for Accept release");
+                    Object(menu).ProcessUserEvent("Accept", false); break;
+                case 228:
+                    require(launchedInterface == "design-addon/studio", "a contributed interface card dispatches to its owner");
+                    launchedInterface = "";
+                    userEvent("Down"); step = 229; break;
+                case 229:
+                    require(launcher.selectedIndex == 2, "Down moves to the next row of cards");
+                    Object(menu).ProcessUserEvent("Accept", true);
+                    userEvent("Down");
+                    Object(menu).ProcessUserEvent("Accept", false);
+                    require(!launcher.focused && list.selectedEntry.row.key == "autoAdvance" && !launcher.acceptHeld && launchedInterface == "",
+                        "Down from the last cards reaches the first setting and cancels a held launch");
+                    step = 234; break;
+                case 234:
+                    findNamed(menu,"launcher_2").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    require(launchedInterface == "design-preview/studio", "clicking a mod page card launches it");
+                    launchedInterface = ""; break;
+                case 235:
+                    findNamed(menu,"launcher_0").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
+                case 236:
+                    require(Object(findNamed(menu,"keybindingsPage")).filtered().every(
+                        function(row:Object, index:int, rows:Array):Boolean { return row.mod == "design-addon"; }),
+                        "the Keybindings card opens Keybindings for its mod");
+                    Object(menu).BGSCodeObj.getRows = modPageRows;
+                    Object(menu).BGSCodeObj.revision = function():String { return "mod-interface-removed"; };
+                    findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 226; break;
+                case 226:
+                    userEvent("Right"); list.selectedIndex = 0; step = 79; break;
                 case 79:
                     Object(menu).BGSCodeObj.launch = function(mod:String, id:String):int { return 2; };
                     Object(menu).BGSCodeObj.pollLaunch = function():Object { return {state:launchState, message:"Preview launch failed"}; };
@@ -703,19 +1151,98 @@ package
                     break;
                 case 84:
                     require(loadingCaptionVisible() && !launcher.mouseChildren, "Loading remains visible across closing frames");
-                    menu.removeEventListener(Event.ENTER_FRAME, advance);
-                    trace("[verify] PASS"); break;
+                    checkPageHistory();
+                    finish(); return;
                 }
+                if (screenCaptured) { finish(); return; }
+                // PNG encoding in this step does not consume the next step's readiness budget.
+                waitingSince = getTimer();
             } catch (error:Error) {
                 menu.removeEventListener(Event.ENTER_FRAME, advance); trace("[verify] FAIL " + error);
             }
         }
+        private function finish():void
+        {
+            if (requestedScreen && !screenCaptured) throw new Error("Screen was not reached: " + requestedScreen);
+            menu.removeEventListener(Event.ENTER_FRAME, advance);
+            trace("[verify] PASS" + (requestedScreen ? " screen " + requestedScreen : ""));
+        }
+        private function checkPageHistory():void
+        {
+            var movie:Class = menu.loaderInfo.applicationDomain.getDefinition("OSFSettingsMenu") as Class;
+            var bridge:Object = {};
+            for (var name:String in Object(menu).BGSCodeObj) bridge[name] = Object(menu).BGSCodeObj[name];
+            var saved:Object, current:Object;
+            bridge.getLastPage = function():Object { return saved; };
+            bridge.setCurrentPage = function(page:String, section:String):void { current = {page:page, section:section}; };
+            var reopen:Function = function():MovieClip {
+                var instance:MovieClip = new movie();
+                Object(instance).BGSCodeObj = bridge;
+                menu.parent.addChild(instance);
+                Object(instance).onCodeObjCreate();
+                return instance;
+            };
+            var instance:MovieClip = reopen();
+            require(current.page == "mods", "a fresh menu opens on Home by default");
+            instance.dispatchEvent(new Event(Event.ENTER_FRAME));
+            var modEntry:DisplayObject = findNamed(instance,"mod/design-preview");
+            require(modEntry != null, "the new menu lists the installed mod");
+            modEntry.dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+            require(findNamed(instance,"Camera") != null, "opening the mod exposes its Camera section");
+            findNamed(instance,"Camera").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+            saved = current;
+            instance.parent.removeChild(instance);
+            instance = reopen();
+            require(saved.page == "mod/design-preview" && saved.section == "Camera" && current.page == saved.page &&
+                current.section == saved.section && Object(findNamed(instance,"navigation")).selected.tab == "Camera",
+                "reopening restores the visited mod section in the sidebar");
+            instance.parent.removeChild(instance);
+            saved = {page:"mod/design-preview", section:"removed"};
+            instance = reopen();
+            require(current.page == saved.page && current.section == "", "a removed section opens its mod page");
+            instance.parent.removeChild(instance);
+            saved = {page:"mod/removed", section:"Camera"};
+            instance = reopen();
+            require(current.page == "mods", "a removed mod opens Home");
+            instance.parent.removeChild(instance);
+            saved = {page:"bindings", section:""};
+            instance = reopen();
+            require(current.page == "bindings" && findNamed(instance,"keybindingsPage").visible, "reopening Keybindings starts its page");
+            instance.parent.removeChild(instance);
+        }
+        private function animationModCount():String
+        {
+            var row:DisplayObjectContainer = findNamed(menu, "mod/design-preview") as DisplayObjectContainer;
+            if (row && row.visible) {
+                for (var i:int = 0; i < row.numChildren; ++i) {
+                    var field:TextField = row.getChildAt(i) as TextField;
+                    if (field && field.visible && /^\d+$/.test(field.text)) return field.text;
+                }
+            }
+            return "";
+        }
         private function readyForStep():Boolean
         {
-            if (step == -1) return Object(menu).startupPhase == "ready" && list != null;
-            if (step == 35 || step == 48) return list.entryCount == 41;
+            // Removing the fixture and opening Issues happen together. The sidebar
+            // updates after the menu's next revision poll, separately from the list.
+            if (step == 53) return list.selectedEntry && list.selectedEntry.row.type == "issue" &&
+                animationModCount() == countBeforeSceneBindings;
+            if (step == 310) return list.entryCount == 3;
+            if (step == 313) return list.selectedEntry && list.selectedEntry.row.slots && list.selectedEntry.row.slots[1].value == 78;
+            if (step == 316) return Object(findNamed(menu,"keybindingsPage")).gamepad;
+            if (step == -10 || step == -5 || step == -1) return Object(menu).startupPhase == "ready" && list != null;
+            if (step == -2) return list.selectedEntry && !list.selectedEntry.row.editable;
+            // Enter Home, open its first mod and type only after the new page owns keyboard focus.
+            if (step == 233 || step == 0) return !navFocused() && menu.stage.focus == list && !list.disableInput &&
+                list.selectedEntry && (step == 233 ? list.entryCount == 3 : list.selectedEntry.row.key == "autoAdvance");
+            if (step == 230 || step == 35 || step == 48) return list.entryCount == 41;
+            if (step == 231 || step == 232) return Object(findNamed(menu,"keybindingsPage")).state == "ready" &&
+                list.entryCount == (step == 231 ? 0 : 1);
             if (step == 100 || step == 105) return Object(findNamed(menu,"keybindingsPage")).gamepad;
-            if (step == 103 || step == 108) return !Object(findNamed(menu,"keybindingsPage")).gamepad;
+            if (step == 103) return !Object(findNamed(menu,"keybindingsPage")).gamepad;
+            // The device switch can publish before the refreshed binding snapshot arrives.
+            if (step == 108) return !Object(findNamed(menu,"keybindingsPage")).gamepad &&
+                list.selectedEntry && list.selectedEntry.row.value == "F10";
             if (step == 61) {
                 var first:Object = findNamed(menu,"launcher_0");
                 return first && first.row.title == "Ship Planner";
@@ -728,8 +1255,12 @@ package
             if (step == 200) return indexOf("panelNumber") >= 0;
             if (step == 209) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 2;
             if (step == 211) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 3;
+            if (step == 223) return launcher.count == 12;
+            if (step == 224) return launcher.visible && launcher.count == 3 && list.entryCount == 19;
+            if (step == 236) return findNamed(menu,"keybindingsPage").visible && Object(findNamed(menu,"keybindingsPage")).filtered().length > 0;
+            if (step == 226) return launcher.visible && launcher.count == 10;
             if (step == 212) return list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
-                list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS";
+                list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
             return true;
         }
         private function loadingCaptionVisible():Boolean
@@ -759,10 +1290,10 @@ package
                 setBool:bridge.setBool, setInt:bridge.setInt, setEnum:bridge.setEnum, invokeAction:bridge.invokeAction};
             panelRows = panelBridge.getRows();
             var advanced:Array = panelRows.filter(function(row:Object, index:int, source:Array):Boolean {
-                return row.mod == "design-preview" && row.group == "Advanced";
+                return row.page == "design-preview" && row.group == "Advanced";
             });
             panelRows = panelRows.filter(function(row:Object, index:int, source:Array):Boolean {
-                return row.mod != "design-preview" || row.group != "Advanced";
+                return row.page != "design-preview" || row.group != "Advanced";
             });
             var debug:Object = advanced.shift();
             debug.value = false;
@@ -771,6 +1302,10 @@ package
             var choice:Object = panelRow("panelEnum", "enum", "first");
             choice.options = [{value:"first", label:"First"}, {value:"second", label:"Second"}];
             var binding:Object = panelRow("panelKey", "key", 115); binding.allowUnbound = true; binding.valueName = "F4";
+            disabled.title = "Use scene overrides";
+            number.title = "Transition steps"; number.hint = "Choose how many steps to use between stages.";
+            number.defaultKnown = true; number.defaultValue = "2";
+            choice.title = "Transition order"; binding.title = "Preview shortcut";
             panelRows = panelRows.concat([debug, disabled, number, choice, binding], advanced);
             panelGeneration = 1; panelWrites = 0; panelActions = 0;
             bridge.getRows = function():Array {
@@ -791,7 +1326,8 @@ package
         }
         private function panelRow(key:String, type:String, value:*):Object
         {
-            return {mod:"design-preview", modTitle:"OSF Animation", modDescription:"Panel regression fixture", group:"Advanced",
+            return {mod:"design-addon", modTitle:"Animation Extras", page:"design-preview", pageTitle:"OSF Animation", groupSource:"Animation Extras",
+                modDescription:"Panel regression fixture", group:"Advanced",
                 groupTitle:"Advanced", key:key, type:type, title:key, hint:"Panel edit-session regression", value:value, editable:true,
                 defaultKnown:false};
         }
@@ -810,12 +1346,11 @@ package
             panelRows = panelRows.filter(function(item:Object, index:int, source:Array):Boolean { return item.key != "panelNumber"; });
             panelRows.unshift(number);
         }
-        private function clickPanelLabel():void
+        private function clickAt(clip:DisplayObject, x:Number, y:Number):void
         {
-            var clip:DisplayObject = list.FindClipForEntry(list.selectedIndex) as DisplayObject;
-            require(clip != null, "selected enum row has a rendered click target");
-            clip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true, false, 24, 12));
-            clip.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false, 24, 12));
+            clip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true, false, x, y));
+            clip.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true, false, x, y));
+            clip.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false, x, y));
         }
         private function restorePanelFixture():void
         {
@@ -835,7 +1370,51 @@ package
                 require(localization.text("probe", {name:"$& $1 {count} 日本語", count:0, empty:""}) ==
                     "$& $1 {count} 日本語: 0/0; {missing}; .", "repeated tokens, literal values, empty values and unknown tokens are preserved");
                 require(localization.text("counts.mods", {count:3}) == "Mods: 3", "missing translation uses English with parameters");
+                localization.initialize({probe:"設定{count}件 / 拡張{count}件 / {unknown}", braces:"{{count}} {} {bad-name} {count"});
+                require(localization.text("probe", {count:3}) == "設定3件 / 拡張3件 / {unknown}", "multibyte labels preserve text around repeated counts");
+                require(localization.text("braces", {count:3}) == "{3} {} {bad-name} {count", "invalid and incomplete tokens remain literal");
             } finally { localization.initialize(null); }
+            var detailClass:Class = menu.loaderInfo.applicationDomain.getDefinition("HomeDetails") as Class;
+            var details:Object = new detailClass();
+            details.show({type:"mod", mod:"layout-test", title:"Badge layout", hint:"",
+                chips:["ALPHA SETTINGS 12345", "BETA ACTIONS 67890", "GAMMA INTERFACES 12345"], hotkeys:[]}, 100);
+            var firstChip:TextField = findText(details as DisplayObjectContainer, "ALPHA SETTINGS 12345");
+            var lastChip:TextField = findText(details as DisplayObjectContainer, "GAMMA INTERFACES 12345");
+            require(firstChip != null && lastChip != null && lastChip.y > firstChip.y,
+                "wide Home badges wrap without shortening labels that fit individually");
+            var style:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
+            require(details.getBounds(details).right <= style.DETAIL_WIDTH + 1,
+                "wrapped Home badges remain inside the detail panel");
+        }
+        // The detail pane repeats some footer labels, so footer checks search only the button bar.
+        private function checkPaletteSwitch():void
+        {
+            var type:Class = menu.loaderInfo.applicationDomain.getDefinition("MenuPalette") as Class;
+            var original:Object = Object(type).active;
+            var next:Object = Object(type).fromColors({selectionFill:original.selectionFill == 0xFFD258 ? 0x2F6F9F : 0xFFD258});
+            var selection:int = list.selectedIndex, scroll:int = list.scrollPosition;
+            var focused:Boolean = navFocused();
+            var pixel:BitmapData = new BitmapData(1, 1, false);
+            var selected:DisplayObject = list.FindClipForEntry(selection) as DisplayObject;
+            var bounds:Rectangle = selected.getBounds(menu);
+            var sample:Matrix = new Matrix(1, 0, 0, 1, -bounds.x - 5, -bounds.y - 5);
+            Object(menu).applyPalette(next);
+            pixel.draw(menu, sample);
+            require(pixel.getPixel(0, 0) == next.selectionFill, "live palette repaints the selected pooled row");
+            require(list.selectedIndex == selection && list.scrollPosition == scroll && navFocused() == focused,
+                "changing a palette keeps page focus, selection and scroll");
+            Object(menu).applyPalette(original);
+            pixel.draw(menu, sample);
+            require(pixel.getPixel(0, 0) == original.selectionFill, "restoring the palette repaints the same row");
+            pixel.dispose();
+        }
+        private function footerShows(text:String):Boolean
+        {
+            for (var i:int = 0; i < menu.numChildren; ++i) {
+                var child:Object = menu.getChildAt(i);
+                if ("RefreshButtons" in child) return findText(child as DisplayObjectContainer, text) != null;
+            }
+            return false;
         }
         private function findText(container:DisplayObjectContainer, text:String):TextField
         {
@@ -897,6 +1476,19 @@ package
             require(policy.filter(joined,"shoulder", "all",256).length == 1 && policy.filter(joined,"triangle", "all",32768).length == 1,
                 "controller names and both chord members are searchable");
             require(!policy.includes(joined[0].records[0],256), "controller modifier cannot match a keyboard filter");
+            // This menu's own key leads the list however Controls orders it.
+            var pinned:Array = policy.join(
+                [{sInputName:"vanilla",uContextID:0,bGamepadEntry:false,bIsDivider:false,bReadOnly:false,bRequired:false,
+                    MainBinding:{aPCKeyName:["E"],aButtonName:[]},AltBinding:{aPCKeyName:[],aButtonName:[]}},
+                 {sInputName:"osfsettings/openMenu",uContextID:0,bGamepadEntry:false,bIsDivider:false,bReadOnly:false,bRequired:false,
+                    MainBinding:{aPCKeyName:["F10"],aButtonName:[]},AltBinding:{aPCKeyName:[],aButtonName:[]}}],
+                [{type:"hotkey",action:"osfsettings/openMenu",registered:true,mod:policy.SELF_MOD,key:policy.OPEN_MENU,
+                    title:"Open mod settings",modTitle:"OSF Settings"}],
+                [{action:"vanilla",context:0,device:0,slot:0,key:69,modifier:255},
+                 {action:"osfsettings/openMenu",context:0,device:0,slot:0,key:121,modifier:255}],
+                function(row:Object):String { return "Native"; });
+            require(pinned.length == 2 && pinned[0].mod == policy.SELF_MOD && pinned[0].key == policy.OPEN_MENU &&
+                pinned[1].source == "Game", "the key that opens this menu leads the bindings list");
         }
         private function findInput(container:DisplayObjectContainer):TextField
         {
@@ -921,6 +1513,60 @@ package
             }
             return null;
         }
+        private function checkIssueVersions():void
+        {
+            var panel:Object = findNamed(menu,"issueDetails");
+            var localization:Object = menu.loaderInfo.applicationDomain.getDefinition("Localization");
+            var cases:Array = [
+                {name:"short", installed:"2.0.0", required:"2.1.0"},
+                {name:"missing", installed:"", required:"1.2.0"},
+                {name:"maximum", installed:"65534.65535.65535", required:"65535.65535.65535"},
+                {name:"translated", installed:"1.16.244", required:"1.16.255"}
+            ];
+            try {
+                for each (var sample:Object in cases) {
+                    if (sample.name == "translated") localization.initialize({
+                        "issues.installedVersion":"Installed version on this computer",
+                        "issues.notInstalled":"This dependency has not been installed on this computer"
+                    });
+                    panel.show({mod:"osfsettings", id:"version-" + sample.name, modTitle:"OSF Settings", severity:"WARNING",
+                        title:"Dependency version comparison", nextSteps:"Update the dependency to " + sample.required + " or later.",
+                        installedVersion:sample.installed, requiredVersion:sample.required});
+                    var viewport:DisplayObjectContainer = DisplayObjectContainer(panel).getChildAt(0) as DisplayObjectContainer;
+                    var content:DisplayObjectContainer = viewport.getChildAt(0) as DisplayObjectContainer;
+                    var chip:TextField = findText(content, sample.installed ?
+                        localization.text("issues.installedVersion") + "  " + sample.installed : localization.text("issues.notInstalled"));
+                    require(chip != null, "version chip preserves complete text: " + sample.name);
+                    var bounds:Rectangle = chip.getBounds(content);
+                    require(bounds.left >= 0 && bounds.right <= viewport.scrollRect.width &&
+                        chip.textWidth <= chip.width && chip.textHeight <= chip.height - 4,
+                        "version chip fits its viewport and field: " + sample.name);
+                    if (sample.name != "translated") require(chip.numLines == 1, "version chip stays on one line: " + sample.name);
+                    if (sample.name == "maximum" || sample.name == "translated") capture("issue-version-" + sample.name);
+                }
+            } finally {
+                localization.initialize(null);
+                panel.show(list.selectedEntry.row);
+            }
+        }
+        private function buttonFill(button:DisplayObject):uint
+        {
+            var pixel:BitmapData = new BitmapData(1,1,false,0);
+            pixel.draw(button,new Matrix(1,0,0,1,-8,-8));
+            var color:uint = pixel.getPixel(0,0); pixel.dispose(); return color;
+        }
+        private function issueControlMap(controller:int, accept:String):void
+        {
+            var manager:Object = menu.loaderInfo.applicationDomain.getDefinition("Shared.AS3.Data.BSUIDataManager");
+            var control:Object = manager.GetDataFromClient("ControlMapData");
+            if (!originalControlMap) originalControlMap = {controller:control.data.uiController, events:control.data.vMappedEvents};
+            var mappings:Array = [];
+            for each (var mapping:Object in originalControlMap.events) mappings.push(mapping.strUserEventName == "Accept" ?
+                {strUserEventName:"Accept",strButtonName:accept,aButtonName:[accept],sContextName:"BasicMenuNav"} : mapping);
+            control.data.uiController = controller < 0 ? originalControlMap.controller : controller;
+            control.data.vMappedEvents = controller < 0 ? originalControlMap.events : mappings;
+            control.DispatchChange();
+        }
         private function capture(name:String, area:Rectangle = null, scale:Number = 2 / 3):void
         {
             var style:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
@@ -939,7 +1585,7 @@ package
                 require(!bounds.intersects(buttons.getBounds(menu)),
                     "footer status does not overlap button hints: " + name);
             }
-            if (!captures) return;
+            if (!captures || (requestedScreen && (requestedScreen != name || screenCaptured))) return;
             if (!area) area = new Rectangle(0,0,1920,1080);
             var width:int = Math.ceil(area.width * scale), height:int = Math.ceil(area.height * scale);
             var bitmap:BitmapData = new BitmapData(width, height, false, 0x08151C);
@@ -962,6 +1608,7 @@ package
                     (i + 1 < png.length ? alphabet.charAt((bits >> 6) & 63) : "=") + (i + 2 < png.length ? alphabet.charAt(bits & 63) : "=");
             }
             trace("[preview-png:" + name + "] " + encoded);
+            if (requestedScreen) screenCaptured = true;
         }
         private function chunk(png:ByteArray, type:String, data:ByteArray):void
         {

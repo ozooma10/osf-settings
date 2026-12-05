@@ -17,9 +17,9 @@ target("osfsettings-test-services")
     add_deps("osfsettings-test-core", "commonlibsf", { public = true })
     add_files("../src/Settings/SettingsService.cpp", "../src/API/*.cpp", "../src/Actions/*.cpp",
         "../src/Launcher/LauncherService.cpp", "../src/Input/KeyNames.cpp", "../src/Input/KeyCapture.cpp",
-        "../src/Input/HotkeyInputState.cpp", "../src/Input/KeyActions.cpp", "../src/Input/BSInputEventUserStandalone.cpp",
+        "../src/Input/HotkeyInputState.cpp", "../src/Input/KeyActions.cpp", "../src/Input/ContextHotkeys.cpp", "../src/Input/BSInputEventUserStandalone.cpp",
         "../src/Papyrus/Actions.cpp", "../src/Papyrus/Values.cpp", "../src/Papyrus/Subscriptions.cpp",
-        "../src/Papyrus/Issues.cpp")
+        "../src/Papyrus/Issues.cpp", "../src/Core/Compatibility.cpp")
     -- Use CommonLib's foundation once, instead of RE/Starfield.h per fixture.
     set_pcxxheader("../lib/commonlibsf/include/SFSE/Impl/PCH.h")
 target_end()
@@ -43,7 +43,8 @@ test_target("osfsettings-localization-tests", "settings")
     add_files("localization_tests.cpp")
 
 test_target("osfsettings-schema-tests", "settings")
-    add_files("hotkey_schema_tests.cpp", "settings_version_tests.cpp")
+    add_files("hotkey_schema_tests.cpp", "dependency_version_tests.cpp",
+        "extension_page_tests.cpp")
 
 test_target("osfsettings-store-tests", "settings")
     add_files("native/settings_tests.cpp", "default_inheritance_tests.cpp")
@@ -80,6 +81,9 @@ test_target("osfsettings-registration-tests", "input", true)
 
 test_target("osfsettings-binding-migration-tests", "input")
     add_files("hotkey_binding_migration_tests.cpp", "../src/Input/HotkeyBindingMigration.cpp")
+
+test_target("osfsettings-context-hotkey-tests", "input", true)
+    add_files("context_hotkey_tests.cpp", "native/engine_string_stubs.cpp")
 
 test_target("osfsettings-input-tests", "input", true)
     add_files("native_input_user_tests.cpp")

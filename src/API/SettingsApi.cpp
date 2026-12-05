@@ -1,5 +1,6 @@
 #include "SettingsApi.h"
 #include "../../sdk/OSFSettingsRegistry.h"
+#include "Input/ContextHotkeys.h"
 #include "Input/HotkeyInputState.h"
 #include "Settings/Localization.h"
 #include "Settings/SettingsService.h"
@@ -26,6 +27,7 @@ namespace OSFSettings::API
         case SettingsError::InternalError: return Status::InternalError;
         case SettingsError::UnknownHotkey: return Status::UnknownHotkey;
         case SettingsError::AlreadyRegistered: return Status::AlreadyRegistered;
+        case SettingsError::Unavailable: return Status::Unavailable;
         }
         return Status::InternalError;
     }
@@ -291,6 +293,16 @@ namespace OSFSettings::API
         if (!IsValidIdentifier(id)) return Status::InvalidArgument;
         if (!m_service.IsReady()) return Status::NotReady;
         return ToStatus(m_input.Register(mod, id, callback, context));
+    }
+
+    Status SettingsApi::SetContextHotkeyEnabled(const char* mod, const char* id, bool enabled) noexcept
+    {
+        if (!mod || !id || !IsValidModId(mod) || !IsValidIdentifier(id)) return Status::InvalidArgument;
+        try {
+            return ToStatus(ContextHotkeys::Get().SetEnabled(mod, id, enabled));
+        } catch (...) {
+            return Status::InternalError;
+        }
     }
 
     Status SettingsApi::AcquireHotkeyBlock(HotkeyBlock* out) noexcept

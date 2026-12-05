@@ -86,7 +86,7 @@ namespace OSFSettings
         }
         if (const auto* definition = std::get_if<KeyDefinition>(&setting.definition)) {
             const auto* key = std::get_if<KeyBinding>(&value);
-            return key && (key->keyCode == KeyBinding::Unbound ? definition->allowUnbound :
+            return key && (key->keyCode == KeyBinding::Unbound ? definition->allowUnbound : definition->gamepad ? IsGamepadButton(key->keyCode) :
                 IsBindableKey(key->keyCode) || (definition->allowMouse && IsMouseKey(key->keyCode)));
         }
         return std::holds_alternative<BoolDefinition>(setting.definition) && std::holds_alternative<bool>(value);
@@ -130,6 +130,66 @@ namespace OSFSettings
             }
         }
         return values;
+    }
+
+    void ResolvePages(std::span<ModSchema* const> schemas)
+    {
+        const auto find = [schemas](std::string_view id) -> const ModSchema* {
+            const auto found = std::ranges::find(schemas, id, [](const ModSchema* schema) -> const std::string& { return schema->id; });
+            return found != schemas.end() ? *found : nullptr;
+        };
+        for (auto* schema : schemas) schema->hidden = schema->extendsOptional && !find(schema->extends);
+        // A visible mod shows its own page unless it joins an installed, visible host.
+        const auto ownsPage = [&find](const ModSchema& schema) {
+            const auto* host = schema.extends.empty() ? nullptr : find(schema.extends);
+            return !schema.hidden && (!host || host->hidden);
+        };
+        for (auto* schema : schemas) {
+            const auto* host = schema->hidden || schema->extends.empty() ? nullptr : find(schema->extends);
+            schema->page = host && ownsPage(*host) ? host->id : schema->id;
+        }
+    }
+
+    std::vector<std::size_t> PageOrder(std::span<const ModSchema* const> schemas)
+    {
+        std::vector<std::size_t> order;
+        order.reserve(schemas.size());
+        std::map<std::string_view, std::vector<std::size_t>> contributors;
+        for (std::size_t index = 0; index < schemas.size(); ++index) {
+            const auto& mod = *schemas[index];
+            if (!mod.hidden && mod.page != mod.id) contributors[mod.page].push_back(index);
+        }
+        for (std::size_t index = 0; index < schemas.size(); ++index) {
+            if (schemas[index]->hidden || schemas[index]->page != schemas[index]->id) continue;
+            order.push_back(index);
+            if (const auto found = contributors.find(schemas[index]->id); found != contributors.end()) {
+                order.insert(order.end(), found->second.begin(), found->second.end());
+            }
+        }
+        return order;
+    }
+
+    std::vector<PageGroup> BuildPageGroups(std::span<const ModSchema* const> schemas)
+    {
+        std::vector<PageGroup> groups;
+        std::map<std::string_view, std::size_t> groupIndices;
+        const ModSchema* page = nullptr;
+        for (const auto index : PageOrder(schemas)) {
+            const auto* mod = schemas[index];
+            // PageOrder visits the host first, then all contributions in load order.
+            if (!page || mod->page != page->id) {
+                page = mod;
+                groupIndices.clear();
+            }
+            for (const auto& group : mod->groups) {
+                const auto [entry, first] = groupIndices.try_emplace(group.id, groups.size());
+                if (first) groups.push_back({ page, group.label, mod == page ? "" : mod->title, {} });
+                auto& heading = groups[entry->second];
+                if (!first) heading.source.clear();
+                heading.contributions.push_back({ index, &group });
+            }
+        }
+        return groups;
     }
 
     std::optional<SettingValue> ModSettings::GetValue(std::string_view key) const

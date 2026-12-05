@@ -51,6 +51,7 @@ namespace OSFSettings
             LaunchCallback afterClose;
         };
         std::optional<PendingLaunch> m_launch;
+        std::optional<MenuPage> m_currentPage;
         KeyCapture m_capture;
         NativeBindingEditor m_bindingEditor;
         std::shared_ptr<BindingSnapshot> m_bindings = std::make_shared<BindingSnapshot>();

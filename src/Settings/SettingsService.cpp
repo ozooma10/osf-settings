@@ -12,7 +12,6 @@ namespace OSFSettings
         {
             return !key.empty() && key.find('\0') == std::string_view::npos;
         }
-
     }
 
     SettingsService& SettingsService::Get()
@@ -27,6 +26,7 @@ namespace OSFSettings
         if (m_loaded) return;
         m_store.LoadAll(schemas, values);
         m_loaded = true;
+        ++m_schemaRevision;
     }
 
     bool SettingsService::Start()
@@ -42,10 +42,11 @@ namespace OSFSettings
     std::vector<ModSettings> SettingsService::Snapshot() const
     {
         std::lock_guard lock(m_mutex);
-        auto mods = m_store.Mods();
+        std::vector<ModSettings> mods;
+        mods.reserve(m_store.Mods().size());
         const auto catalog = Localization::Get();
-        for (auto& mod : mods) {
-            mod.values = mod.ResolvedValues();
+        for (const auto& stored : m_store.Mods()) {
+            auto& mod = mods.emplace_back(ModSettings{ stored.schema, stored.ResolvedValues() });
             catalog->Apply(mod.schema);
         }
         return mods;
@@ -56,8 +57,7 @@ namespace OSFSettings
         std::lock_guard lock(m_mutex);
         const auto* stored = m_store.FindMod(mod);
         if (!stored) return std::nullopt;
-        auto copy = *stored;
-        copy.values = copy.ResolvedValues();
+        ModSettings copy{ stored->schema, stored->ResolvedValues() };
         Localization::Get()->Apply(copy.schema);
         return copy;
     }
@@ -66,6 +66,7 @@ namespace OSFSettings
     {
         std::lock_guard lock(m_mutex);
         Localization::Publish(std::make_shared<Localization::Catalog>(directory, language, m_store.Mods()));
+        ++m_schemaRevision;
         for (const auto& mod : m_store.Mods()) {
             Notify(mod.schema.id, std::nullopt);
         }
@@ -145,7 +146,10 @@ namespace OSFSettings
         if (!IsReady()) return SettingsError::NotReady;
         const auto id = mod.schema.id;
         const auto result = m_store.RegisterProvider(std::move(mod), std::move(save), registration);
-        if (result == SettingsError::None) Notify(id, std::nullopt);
+        if (result == SettingsError::None) {
+            ++m_schemaRevision;
+            Notify(id, std::nullopt);
+        }
         return result;
     }
 
@@ -153,6 +157,7 @@ namespace OSFSettings
     {
         std::lock_guard lock(m_mutex);
         if (const auto id = m_store.UnregisterProvider(registration)) {
+            ++m_schemaRevision;
             Notify(*id, std::nullopt);
             return SettingsError::None;
         }

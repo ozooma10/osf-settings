@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "name": "Solar",
+  "colors": {
+    "background": "#10180F",
+    "ink": "#12190F",
+    "text": "#F9EECF",
+    "muted": "#BDCA9E",
+    "selectionFill": "#FFD258",
+    "selectionText": "#211B0A",
+    "selectionMuted": "#494020",
+    "row": "#293523",
+    "rowHover": "#39472C",
+    "sidebar": "#182117",
+    "panel": "#1C281B",
+    "panelHover": "#2D3C26",
+    "panelBorder": "#566247",
+    "line": "#798367",
+    "accent": "#F5A14B",
+    "selectionAccent": "#824414",
+    "reserved": "#849172",
+    "issueError": "#FF9774",
+    "issueWarning": "#FFD064",
+    "warningPressed": "#E4A63F",
+    "ornamentGold": "#F4C54E",
+    "ornamentBlue": "#A5C875",
+    "ornamentRed": "#F09340",
+    "badges": [
+      "#FFD767",
+      "#AECE79",
+      "#F8A15D",
+      "#E5B675",
+      "#C9DC88",
+      "#E79979"
+    ]
+  }
+}

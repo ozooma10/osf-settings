@@ -140,8 +140,9 @@ function Test-SmokeRuntimeReceipt($Receipt, [string[]]$ExpectedCases, [string]$S
 
 function Save-SmokeReport($Report, [string]$Directory) {
     $Report['featureResults'] = @(Get-SmokeFeatureResults $Report)
+    $title = if ($Report.Contains('release') -and $Report.release) { 'OSF Settings release validation' } else { 'OSF Settings smoke bench' }
     [IO.File]::WriteAllText((Join-Path $Directory 'result.json'), ($Report | ConvertTo-Json -Depth 30))
-    $lines = @('# OSF Settings smoke bench', '', "Outcome: **$($Report.outcome)**", '',
+    $lines = @("# $title", '', "Outcome: **$($Report.outcome)**", '',
         "Scope: $($Report.scope)", "Complete automated suite: $($Report.completeAutomatedSuite)",
         '', '| Stage | Result | Seconds | Evidence / detail |', '| --- | --- | ---: | --- |')
     foreach ($stage in $Report.stages) {
@@ -161,7 +162,7 @@ function Save-SmokeReport($Report, [string]$Directory) {
     $settings = [Xml.XmlWriterSettings]::new(); $settings.Indent = $true
     $xml = [Xml.XmlWriter]::Create((Join-Path $Directory 'junit.xml'), $settings)
     try {
-        $xml.WriteStartElement('testsuite'); $xml.WriteAttributeString('name', 'OSF Settings smoke bench')
+        $xml.WriteStartElement('testsuite'); $xml.WriteAttributeString('name', $title)
         $xml.WriteAttributeString('tests', [string]$Report.stages.Count)
         $xml.WriteAttributeString('failures', [string]@($Report.stages | Where-Object status -eq 'failed').Count)
         $xml.WriteAttributeString('errors', [string]@($Report.stages | Where-Object status -eq 'blocked').Count)

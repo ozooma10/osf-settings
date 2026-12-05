@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import mmap
 from pathlib import Path, PurePosixPath
 import struct
 import subprocess
@@ -10,24 +9,13 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from preview_abc import adapt_callbacks
+from keyboard_table import extract_keyboard_table
 
 
 def export_rows(exporter, executable, output, schema_paths):
-    # Read the engine's UTF-16 table without loading or running the executable.
-    # Locate its header rather than pinning a game-version-specific RVA.
-    prefix = "Backspace\t0x08\t8\nTab\t0x09\t9\n".encode("utf-16-le")
-    with executable.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as game:
-        start = game.find(prefix)
-        if start < 0 or start % 2 or game.find(prefix, start + 1) >= 0:
-            raise ValueError(f"Cannot uniquely locate Starfield's keyboard-name table: {executable}")
-        end = start
-        while end + 2 <= len(game) and game[end:end + 2] != b"\0\0":
-            end += 2
-        if end + 2 > len(game):
-            raise ValueError("Unterminated Starfield keyboard-name table")
-        output.mkdir(parents=True, exist_ok=True)
-        table = output / "keyboard-table.utf16"
-        table.write_bytes(game[start:end])
+    output.mkdir(parents=True, exist_ok=True)
+    table = output / "keyboard-table.utf16"
+    extract_keyboard_table(executable, table)
     result = subprocess.run([str(exporter), str(table), *map(str, schema_paths)],
                             capture_output=True, encoding="utf-8", check=False)
     if result.returncode:
@@ -103,7 +91,7 @@ class InterfaceArchive:
         return data
 
 
-def prepare(archive_path, output, schema_paths, large, menu_path, exporter, executable, issues_path=None):
+def prepare(archive_path, output, schema_paths, large, menu_path, exporter, executable, issues_path=None, themes_path=None):
     exported = export_rows(exporter, executable, output, schema_paths)
     archive = InterfaceArchive(archive_path)
     assets = output / "assets"
@@ -195,9 +183,24 @@ def prepare(archive_path, output, schema_paths, large, menu_path, exporter, exec
         for report in sorted(reports, key=lambda report: report["severity"] != "ERROR"):
             issue = ET.SubElement(issues, "issue", mod=report["modId"], id=report["id"],
                                   modTitle=titles.get(report["modId"], report["modId"]), severity=report["severity"],
-                                  nexusModId=str(report.get("nexusModId", 0)))
-            for field in ("title", "reason", "impact", "nextSteps"):
+                                  nexusModId=str(report.get("nexusModId", 0)),
+                                  installedVersion=report.get("installedVersion", ""),
+                                  requiredVersion=report.get("requiredVersion", ""))
+            for field in ("title", "reason", "impact", "nextSteps", "note"):
                 ET.SubElement(issue, field).text = report.get(field, "")
+            for name in report.get("affectedMods", []):
+                ET.SubElement(issue, "affected").text = name
+    if themes_path:
+        catalog = subprocess.check_output([exporter, "--themes", themes_path, output / "preview-player"], encoding="utf-8")
+        themes = ET.SubElement(config, "themes")
+        for pack in json.loads(catalog):
+            theme = ET.SubElement(themes, "theme", id=pack["id"], name=pack["name"])
+            for role, rgb in pack["colors"].items():
+                if role == "badges":
+                    for slot in rgb:
+                        ET.SubElement(theme, "badge", rgb=str(slot))
+                else:
+                    ET.SubElement(theme, "color", role=role, rgb=str(rgb))
     ET.indent(config)
     ET.ElementTree(config).write(output / "preview.xml", encoding="utf-8", xml_declaration=True)
 
@@ -210,8 +213,9 @@ if __name__ == "__main__":
     parser.add_argument("--large", action="store_true")
     parser.add_argument("--menu", type=Path, required=True)
     parser.add_argument("--issues", type=Path)
+    parser.add_argument("--themes", type=Path)
     parser.add_argument("--exporter", type=Path, required=True)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("schemas", type=Path, nargs="+")
     args = parser.parse_args()
-    prepare(args.archive, args.output, args.schemas, args.large, args.menu, args.exporter, args.executable, args.issues)
+    prepare(args.archive, args.output, args.schemas, args.large, args.menu, args.exporter, args.executable, args.issues, args.themes)

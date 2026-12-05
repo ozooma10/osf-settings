@@ -16,6 +16,7 @@ package
         private var text:TextField = new TextField();
         private var entries:Array = [];
         public var rows:Array = [];
+        public var published:Boolean = false;
 
         public function NativeGameplayOptions(definition:Function, bridge:Object, notify:Function)
         {
@@ -53,6 +54,7 @@ package
         {
             var data:Object = Object(event).data;
             entries = data && data.aGeneralSettingsList is Array ? data.aGeneralSettingsList : [];
+            if (entries.length) published = true;
             rows = [];
             var seen:Dictionary = new Dictionary(), groups:Dictionary = new Dictionary();
             var section:String = "", sectionKeys:Dictionary = new Dictionary();

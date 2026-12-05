@@ -1,4 +1,4 @@
-OSF Settings - Native MCM and Keybindings
+OSF Settings 1.2.0 - Native MCM and Keybindings
 
 Requirements: Starfield 1.16.244.0 (Steam), matching SFSE, and Address Library
 for SFSE Plugins with the 1.16.244.0 database (v21). OSF UI and WebView2 are
@@ -9,6 +9,12 @@ directory: SFSE, Interface and Scripts belong directly under Data.
 Launch through SFSE, load a save, then choose MOD SETTINGS in Pause.
 The opening key defaults to F10. Rebind it in the KEYBINDINGS tab; saved custom
 bindings take precedence over the default.
+Mod Settings opens on Home by default. Enable Remember last page under
+OSF Settings > General to return to your last page and section.
+On the KEYBINDINGS page, choose All Mods in the source filter to see bindings
+from every mod together.
+When binding a controller button, any button you press (including B) is
+assigned. Press Escape on the keyboard to cancel instead.
 No ESM/ESP activation is required for the framework itself.
 
 OSF follows the game's language at startup. English and Japanese are included.
@@ -17,10 +23,23 @@ SFSE/Plugins/OSF/Settings/translations/<language>/<modId>.json without changing 
 schema. Restart after changing language or installing translations. The source
 repository's docs/LOCALIZATION.md describes the format and fallback rules.
 
-ALL MODS lists supporting mods. Settings save automatically; individual reset
+The menu includes Default (the original OSF Settings colors), Light (cream and teal),
+and Solar (dark green, gold, and orange). Open MOD SETTINGS > OSF Settings >
+Appearance > Theme to switch. Additional theme packs place loose JSON files
+under SFSE/Plugins/OSF/Settings/themes. Restart Starfield after installing a pack.
+Choosing a palette repaints the menu immediately. Reset
+restores Default. The selected ID is saved in preferences/appearance.json under
+the Settings folder in Documents. A missing pack uses Default until it returns.
+
+HOME lists supporting mods. Settings save automatically; individual reset
 restores the mod author's default. Text drafts save with Enter/SAVE and can be
 cancelled. A setting marked as requiring a restart takes effect when its owning
 mod applies it after restarting Starfield.
+
+Add-ons can contribute controls to another mod's page; the details identify
+their source. Optional integrations can hide their controls while their host
+is absent, keeping saved values. A mod's interface launchers also appear on
+its settings page above the settings groups.
 
 The Starfield entry contains Gameplay Options from the base game and official
 content, using the game's own values and saves. Third-party Gameplay Options
@@ -29,9 +48,13 @@ appear under their respective mods.
 KEYBINDINGS searches native MainGameplay keyboard/mouse actions and registered
 mod hotkeys, with primary/alternate slots.
 It cannot discover every mod's privately implemented hotkeys. MOD ISSUES shows
-settings files that failed to load and reports supplied by supporting mods; an
-empty page is not a health check of every installed mod. Physical controller
+settings files that failed to load, declared missing/outdated dependencies,
+and reports supplied by supporting mods. Dependency details show the required
+version and can open a Nexus page when the provider supplies its ID. These
+checks rely on participating mods' metadata; an empty page is not a health
+check of every installed mod. Physical controller
 operation remains unverified, and text entry requires a keyboard.
+Recovery after a save fails partway through loading has not been verified.
 
 Settings persist in Documents/My Games/Starfield/OSF/Settings, shared
 across saves, mod-manager profiles and game installations using that Documents
@@ -54,8 +77,8 @@ For a report, include the game/SFSE/mod versions, reproduction steps and the
 OSF Settings/SFSE logs under Documents/My Games/Starfield/SFSE/Logs.
 
 Source and mod author guide:
-https://github.com/ozooma10/osf-settings-slim
+https://github.com/ozooma10/osf-settings
 
 This archive contains a production build. Acceptance fixtures, sample mods,
-debug symbols and personal settings are excluded. License notices are in
-SFSE/Plugins/OSF/Settings/licenses.
+debug symbols and personal settings are excluded. The ZIP archive comment
+contains the license and exception texts for OSF Settings and its libraries.

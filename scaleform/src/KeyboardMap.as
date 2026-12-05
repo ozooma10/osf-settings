@@ -14,6 +14,7 @@ package
         public static const HEIGHT:Number = KEY_HEIGHT * 6;
         private static const LABEL_SIZE:Number = CONFIG::largeText ? 18 : 15;
         private var keys:Array = [];
+        private var legendLabels:Array = [];
         private var choose:Function;
         private var previousRows:Array;
         private var previousVisible:Array;
@@ -39,13 +40,29 @@ package
             row([100,101,102],["4","5","6"],19,3); row([97,98,99],["1","2","3"],19,4); addKey(13,tr("keys.enter"),22,4,1,2);
             addKey(96,"0",19,5,2); addKey(110,".",21,5);
             // The navigation cluster's empty row holds the legend.
-            legendItem(tr("bindings.game"),MenuStyle.MUTED,15.5,3); legendItem(tr("bindings.mod"),MenuStyle.ACCENT,17,3);
+            legendItem(tr("bindings.game"),15.5,3); legendItem(tr("bindings.mod"),17,3);
+            paintLegend();
         }
-        private function legendItem(text:String, color:uint, column:Number, row:Number):void
+        private function legendItem(text:String, column:Number, row:Number):void
         {
-            graphics.beginFill(color); graphics.drawRect(column * KEY_WIDTH + 6,row * KEY_HEIGHT + KEY_HEIGHT / 2 - 3,18,3); graphics.endFill();
-            var label:TextField = MenuStyle.field("",column * KEY_WIDTH + 28,row * KEY_HEIGHT + 3,KEY_WIDTH * (column == 17 ? 1.1 : 1) - 2,KEY_HEIGHT - 8,LABEL_SIZE - 1,MenuStyle.MUTED,true);
-            addChild(label); MenuStyle.fit(label,text);
+            var label:TextField = MenuStyle.field("",column * KEY_WIDTH + 28,row * KEY_HEIGHT + 3,KEY_WIDTH * (column == 17 ? 1.1 : 1) - 2,KEY_HEIGHT - 8,LABEL_SIZE - 1,MenuPalette.active.muted,true);
+            addChild(label); MenuStyle.fit(label,text); legendLabels.push(label);
+        }
+        private function paintLegend():void
+        {
+            graphics.clear();
+            for (var i:int = 0; i < legendLabels.length; ++i) {
+                var label:TextField = legendLabels[i];
+                label.textColor = MenuPalette.active.muted;
+                graphics.beginFill(i == 0 ? MenuPalette.active.muted : MenuPalette.active.accent);
+                graphics.drawRect(label.x - 22, 3 * KEY_HEIGHT + KEY_HEIGHT / 2 - 3, 18, 3);
+                graphics.endFill();
+            }
+        }
+        public function applyPalette():void
+        {
+            paintLegend(); previousRows = null;
+            for each (var key:Object in keys) delete key.state;
         }
         private function row(codes:Array, labels:Array, x:Number, y:Number):void
         {
@@ -55,7 +72,7 @@ package
         {
             var key:Sprite = new Sprite(); key.x = column * KEY_WIDTH; key.y = row * KEY_HEIGHT;
             key.name = "key_" + code; key.buttonMode = true;
-            var label:TextField = MenuStyle.field(text,3,3,width * KEY_WIDTH - 11,KEY_HEIGHT - 8,LABEL_SIZE,MenuStyle.WHITE,true);
+            var label:TextField = MenuStyle.field(text,3,3,width * KEY_WIDTH - 11,KEY_HEIGHT - 8,LABEL_SIZE,MenuPalette.active.text,true);
             key.addChild(label); key.addEventListener(MouseEvent.CLICK,function(event:MouseEvent):void { choose(int(code)); });
             keys.push({clip:key,code:code,label:label,width:width * KEY_WIDTH - 5,height:height * KEY_HEIGHT - 4}); addChild(key);
             if (code >= 96 && code <= 111) names[code] = tr("keys.numpad", {key:text});
@@ -97,12 +114,13 @@ package
                 clip.alpha = shown || active || filtered ? 1 : .45;
                 clip.graphics.clear();
                 // The ring sits in the gap between keys so it still shows on a selected white key.
-                if (filtered) { clip.graphics.lineStyle(2,MenuStyle.WHITE); clip.graphics.drawRect(-3,-3,key.width + 6,key.height + 6); }
-                clip.graphics.lineStyle(1,active ? MenuStyle.WHITE : reserved ? MenuStyle.ROW : MenuStyle.LINE);
-                clip.graphics.beginFill(active ? MenuStyle.WHITE : reserved ? MenuStyle.INK : MenuStyle.ROW); clip.graphics.drawRect(0,0,key.width,key.height); clip.graphics.endFill();
-                key.label.textColor = active ? MenuStyle.INK : reserved ? MenuStyle.RESERVED : MenuStyle.WHITE;
+                if (filtered) { clip.graphics.lineStyle(2,MenuPalette.active.text); clip.graphics.drawRect(-3,-3,key.width + 6,key.height + 6); }
+                clip.graphics.lineStyle(1,active ? MenuPalette.active.selectionFill : reserved ? MenuPalette.active.row : MenuPalette.active.line);
+                clip.graphics.beginFill(active ? MenuPalette.active.selectionFill : reserved ? MenuPalette.active.ink : MenuPalette.active.row); clip.graphics.drawRect(0,0,key.width,key.height); clip.graphics.endFill();
+                key.label.textColor = active ? MenuPalette.active.selectionText : reserved ? MenuPalette.active.reserved : MenuPalette.active.text;
                 if (owned) {
-                    clip.graphics.lineStyle(); clip.graphics.beginFill(reserved ? MenuStyle.RESERVED : mod ? MenuStyle.ACCENT : MenuStyle.MUTED);
+                    var modMark:uint = active ? MenuPalette.active.selectionAccent : MenuPalette.active.accent;
+                    clip.graphics.lineStyle(); clip.graphics.beginFill(reserved ? MenuPalette.active.reserved : mod ? modMark : MenuPalette.active.muted);
                     clip.graphics.drawRect(4,key.height - 5,key.width - 8,3); clip.graphics.endFill();
                 }
             }

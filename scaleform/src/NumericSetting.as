@@ -50,6 +50,7 @@ package
             if (row.type == "bool") return value ? tr("values.on") : tr("values.off");
             if (row.type == "key") {
                 if (Number(value) == 255) return tr("values.unbound");
+                if (row.gamepad) return ControllerButtons.keyName(uint(value));
                 if (value == row.value && row.valueName) return String(row.valueName);
                 if (value == row.defaultValue && row.defaultName) return String(row.defaultName);
                 return tr("keys.hex", {code:uint(value).toString(16).toUpperCase()});

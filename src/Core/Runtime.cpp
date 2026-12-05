@@ -1,12 +1,13 @@
 #include "Runtime.h"
 #include "Compatibility.h"
 #include "SettingsDispatcher.h"
+#include "Settings/Localization.h"
 #include "Actions/ActionService.h"
 #include "Diagnostics/DiagnosticsService.h"
 #include "Launcher/LauncherService.h"
 #include "Utils/Paths.h"
 
-namespace OSFSettings
+namespace OSFSettings::Runtime
 {
     namespace
     {
@@ -21,19 +22,21 @@ namespace OSFSettings
         }
     }
 
-    Runtime &Runtime::Get()
+    ThemeStore& Themes()
     {
-        static Runtime instance;
-        return instance;
+        static ThemeStore themes;
+        return themes;
     }
 
-    bool Runtime::Initialize() noexcept
+    bool Initialize() noexcept
     {
         if (!Paths::Initialize()) return false;
         const auto schemaDir = Paths::SchemasDir();
         REX::INFO("Loading schemas from {}", schemaDir.string());
         auto& settings = SettingsService::Get();
         settings.Load(schemaDir, Paths::UserDataDir());
+        Themes().Load(schemaDir.parent_path() / "themes", Paths::UserDataDir());
+        REX::INFO("Menu themes: {} installed, preferred '{}'", Themes().Installed().size(), Themes().Preferred());
         const auto errors = settings.LoadErrors();
         const auto mods = settings.Snapshot();
 
@@ -65,9 +68,19 @@ namespace OSFSettings
         return true;
     }
 
-    void Runtime::ReportLoadIssues()
+    void ReportLoadIssues()
     {
         ReportCompatibilityIssues();
+        for (const auto& [file, reason] : Themes().Errors()) {
+            ModIssue issue;
+            issue.modId = "osfsettings";
+            issue.id = "theme:" + file;
+            issue.title = tr("appearance.issueTitle", {{"file", file}});
+            issue.impact = tr("appearance.issueImpact");
+            issue.nextSteps = tr("appearance.issueFix");
+            issue.reason = reason;
+            DiagnosticsService::Get().Report(std::move(issue));
+        }
         for (auto& issue : SchemaLoadIssues(SettingsService::Get().LoadErrors())) {
             if (!DiagnosticsService::Get().Report(std::move(issue))) {
                 REX::ERROR("Could not report a schema load failure in Mod Issues");
@@ -75,7 +88,7 @@ namespace OSFSettings
         }
     }
 
-    SettingsError Runtime::SetValue(std::string_view mod, std::string_view key, SettingValue value)
+    SettingsError SetValue(std::string_view mod, std::string_view key, SettingValue value)
     {
         const auto result = SettingsService::Get().SetValue(mod, key, value);
         if (result == SettingsError::None) {

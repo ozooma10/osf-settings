@@ -56,15 +56,21 @@ namespace OSFSettings::Localization
                 }
             }
 
-            void Text(const Json& object, const char* key, std::string& target, const std::string& path, bool multiline = false, bool empty = false)
+            // The field's value when present and valid; an invalid value is reported.
+            const Json* Check(const Json& object, const char* key, const std::string& path, bool multiline = false, bool empty = false)
             {
                 const auto found = object.find(key);
-                if (found == object.end()) return;
-                if (!ValidText(*found, multiline, empty)) { 
-                    Error(path + key); 
-                    return; 
+                if (found == object.end()) return nullptr;
+                if (!ValidText(*found, multiline, empty)) {
+                    Error(path + key);
+                    return nullptr;
                 }
-                target = found->get<std::string>();
+                return &*found;
+            }
+
+            void Text(const Json& object, const char* key, std::string& target, const std::string& path, bool multiline = false, bool empty = false)
+            {
+                if (const auto* value = Check(object, key, path, multiline, empty)) target = value->get<std::string>();
             }
 
             template<class Callback>
@@ -84,35 +90,43 @@ namespace OSFSettings::Localization
                 }
             }
 
-            void Apply(const Json& document, ModSchema& mod)
+            // Reports unknown entries and invalid fields against the schema registered at load. Replay
+            // applies the text later against the live schema, so nothing is written here.
+            void Validate(const Json& document, const ModSchema& mod)
             {
-                Text(document, "title", mod.title, "");
-                Text(document, "description", mod.description, "", true, true);
+                // Index once per overlay, preserving first-match lookup.
+                std::map<std::string_view, const SettingDefinition*, std::less<>> settings;
+                std::map<std::string_view, const ActionDefinition*, std::less<>> actions;
+                const bool hasSettings = document.contains("settings");
+                const bool hasActions = document.contains("actions");
+                if (hasSettings || hasActions) for (const auto& group : mod.groups) for (const auto& control : group.controls) {
+                    if (const auto* setting = std::get_if<SettingDefinition>(&control); setting && hasSettings) settings.try_emplace(setting->key, setting);
+                    if (const auto* action = std::get_if<ActionDefinition>(&control); action && hasActions) actions.try_emplace(action->id, action);
+                }
+                Check(document, "title", "");
+                Check(document, "description", "", true, true);
                 Entries(document, "groups", "", [&](const auto& id, const auto& entry, const auto& field) {
                     auto group = std::ranges::find(mod.groups, id, &SettingsGroup::id);
                     if (group == mod.groups.end()) return false;
                     Fields(entry, { "label" }, field);
-                    Text(entry, "label", group->label, field);
+                    Check(entry, "label", field);
                     return true;
                 });
                 Entries(document, "settings", "", [&](const auto& id, const auto& entry, const auto& field) {
-                    auto* setting = mod.FindSetting(id);
-                    if (!setting) return false;
+                    const auto found = settings.find(id);
+                    if (found == settings.end()) return false;
+                    const auto* setting = found->second;
                     Fields(entry, { "label", "hint", "optionLabels" }, field);
-                    Text(entry, "label", setting->label, field);
-                    Text(entry, "hint", setting->hint, field, true, true);
+                    Check(entry, "label", field);
+                    Check(entry, "hint", field, true, true);
                     if (auto options = entry.find("optionLabels"); options != entry.end()) {
-                        auto* definition = std::get_if<EnumDefinition>(&setting->definition);
+                        const auto* definition = std::get_if<EnumDefinition>(&setting->definition);
                         if (!definition || !options->is_object()) {
                             Error(field + "optionLabels");
                         } else {
                             for (const auto& [value, label] : options->items()) {
                                 auto option = std::ranges::find(definition->options, value, &EnumOption::value);
-                                if (option == definition->options.end() || !ValidText(label, false, false)) {
-                                    Error(field + "optionLabels/" + value);
-                                } else {
-                                    option->label = label.template get<std::string>();
-                                }
+                                if (option == definition->options.end() || !ValidText(label, false, false)) Error(field + "optionLabels/" + value);
                             }
                         }
                     }
@@ -121,25 +135,95 @@ namespace OSFSettings::Localization
                 Entries(document, "hotkeys", "", [&](const auto& id, const auto& entry, const auto& field) {
                     auto hotkey = std::ranges::find(mod.hotkeys, id, &HotkeyDefinition::id);
                     if (hotkey == mod.hotkeys.end()) return false;
-                    Fields(entry, { "label" }, field);
-                    Text(entry, "label", hotkey->label, field);
-                    return true;
-                });
-                Entries(document, "actions", "", [&](const auto& id, const auto& entry, const auto& field) {
-                    auto* action = mod.FindAction(id);
-                    if (!action) return false;
-                    Fields(entry, { "label", "hint", "confirmation" }, field);
-                    Text(entry, "label", action->label, field);
-                    Text(entry, "hint", action->hint, field, true, true);
-                    if (action->confirmation.empty()) {
-                        if (entry.contains("confirmation")) {
-                            Error(field + "confirmation (action has no confirmation)");
-                        }
-                    } else {
-                        Text(entry, "confirmation", action->confirmation, field, true);
+                    Fields(entry, { "label", "context" }, field);
+                    Check(entry, "label", field);
+                    if (entry.contains("context")) {
+                        if (hotkey->context.empty()) Error(field + "context (hotkey has no context)");
+                        else Check(entry, "context", field);
                     }
                     return true;
                 });
+                Entries(document, "actions", "", [&](const auto& id, const auto& entry, const auto& field) {
+                    const auto found = actions.find(id);
+                    if (found == actions.end()) return false;
+                    const auto* action = found->second;
+                    Fields(entry, { "label", "hint", "confirmation", "button" }, field);
+                    Check(entry, "label", field);
+                    Check(entry, "hint", field, true, true);
+                    if (action->confirmation.empty()) {
+                        if (entry.contains("confirmation")) Error(field + "confirmation (action has no confirmation)");
+                    } else {
+                        Check(entry, "confirmation", field, true);
+                    }
+                    // Without an authored verb the menu shows its own translated "Run".
+                    if (action->button.empty()) {
+                        if (entry.contains("button")) Error(field + "button (action has no button)");
+                    } else {
+                        Check(entry, "button", field);
+                    }
+                    return true;
+                });
+            }
+
+            // Diagnostics were emitted when the catalog loaded. Walk the current
+            // schema and look up its translations, rather than scanning the whole
+            // schema for every JSON entry on each menu/registry snapshot. Resolve
+            // against the live definitions: providers may replace/reorder controls,
+            // change enum options or add/remove an action's confirmation requirement.
+            void Replay(const Json& document, ModSchema& mod)
+            {
+                const auto object = [](const Json* parent, std::string_view key) -> const Json* {
+                    if (!parent) return nullptr;
+                    const auto found = parent->find(key);
+                    return found != parent->end() && found->is_object() ? &*found : nullptr;
+                };
+                Text(document, "title", mod.title, "");
+                Text(document, "description", mod.description, "", true, true);
+                const auto* groups = object(&document, "groups");
+                const auto* settings = object(&document, "settings");
+                const auto* actions = object(&document, "actions");
+                for (auto& group : mod.groups) {
+                    if (const auto* entry = object(groups, group.id)) Text(*entry, "label", group.label, "");
+                    if (!settings && !actions) continue;
+                    for (auto& control : group.controls) {
+                        if (auto* setting = std::get_if<SettingDefinition>(&control)) {
+                            const auto* entry = object(settings, setting->key);
+                            if (!entry) continue;
+                            Text(*entry, "label", setting->label, "");
+                            Text(*entry, "hint", setting->hint, "", true, true);
+                            const auto* labels = object(entry, "optionLabels");
+                            auto* definition = std::get_if<EnumDefinition>(&setting->definition);
+                            if (labels && definition) for (auto& option : definition->options) {
+                                const auto label = labels->find(option.value);
+                                if (label != labels->end() && ValidText(*label, false, false)) option.label = label->get<std::string>();
+                            }
+                        } else if (auto* action = std::get_if<ActionDefinition>(&control)) {
+                            const auto* entry = object(actions, action->id);
+                            if (!entry) continue;
+                            Text(*entry, "label", action->label, "");
+                            Text(*entry, "hint", action->hint, "", true, true);
+                            if (!action->confirmation.empty()) Text(*entry, "confirmation", action->confirmation, "", true);
+                            if (!action->button.empty()) Text(*entry, "button", action->button, "");
+                        }
+                    }
+                }
+                if (const auto* hotkeys = object(&document, "hotkeys")) for (auto& hotkey : mod.hotkeys) {
+                    const auto* entry = object(hotkeys, hotkey.id);
+                    if (!entry) continue;
+                    Text(*entry, "label", hotkey.label, "");
+                    if (!hotkey.context.empty()) Text(*entry, "context", hotkey.context, "");
+                }
+                // A contextual hotkey's slot settings show the hotkey's label and context.
+                if (std::ranges::none_of(mod.hotkeys, [](const HotkeyDefinition& hotkey) { return !hotkey.context.empty(); })) return;
+                for (auto& group : mod.groups) for (auto& control : group.controls) {
+                    auto* setting = std::get_if<SettingDefinition>(&control);
+                    auto* key = setting ? std::get_if<KeyDefinition>(&setting->definition) : nullptr;
+                    if (!key || key->contextualAction.empty()) continue;
+                    const auto hotkey = std::ranges::find(mod.hotkeys, key->contextualAction, &HotkeyDefinition::id);
+                    if (hotkey == mod.hotkeys.end()) continue;
+                    setting->label = hotkey->label;
+                    key->contextLabel = hotkey->context;
+                }
             }
 
             void Interface(const Json& document, std::string_view mod, Messages& ui)
@@ -212,15 +296,14 @@ namespace OSFSettings::Localization
         m_language = NormalizeLanguage(language);
         m_overlays = std::make_shared<Overlays>();
         // Validate against the schemas registered now; Apply re-resolves every entry against the live schema.
-        std::map<std::string, ModSchema, std::less<>> schemas;
-        for (const auto& mod : mods) {
-            schemas.emplace(mod.schema.id, mod.schema);
-        }
+        std::map<std::string_view, const ModSchema*, std::less<>> schemas;
+        for (const auto& mod : mods) schemas.try_emplace(mod.schema.id, &mod.schema);
         // Interface messages must work even when the OSF hotkey schema is absent.
-        const bool interfaceOnly = schemas.try_emplace("osfsettings", ModSchema{ .id = "osfsettings" }).second;
+        const ModSchema interfaceSchema{ .id = "osfsettings" };
+        const bool interfaceOnly = schemas.try_emplace(interfaceSchema.id, &interfaceSchema).second;
         for (const auto& locale : m_language == "en" ? std::vector<std::string>{ "en" } : std::vector<std::string>{ "en", m_language }) {
             for (auto& [id, schema] : schemas) {
-                const auto file = directory / locale / (id + ".json");
+                const auto file = directory / locale / (std::string(id) + ".json");
                 try {
                     if (!std::filesystem::exists(file)) continue;
                     std::ifstream input(file, std::ios::binary);
@@ -244,8 +327,8 @@ namespace OSFSettings::Localization
                     overlay.Interface(document, id, m_ui);
                     if (interfaceOnly && id == "osfsettings") continue;
                     document.erase("ui");
-                    overlay.Apply(document, schema);
-                    (*m_overlays)[id].push_back(std::move(document));
+                    overlay.Validate(document, *schema);
+                    (*m_overlays)[std::string(id)].push_back(std::move(document));
                 } catch (const std::exception& error) { m_errors.push_back({ file, error.what() }); }
             }
         }
@@ -256,7 +339,7 @@ namespace OSFSettings::Localization
         if (!m_overlays) return;
         if (const auto found = m_overlays->find(schema.id); found != m_overlays->end()) {
             for (const auto& document : found->second) {
-                Overlay{ {}, nullptr }.Apply(document, schema);
+                Overlay{ {}, nullptr }.Replay(document, schema);
             }
         }
     }

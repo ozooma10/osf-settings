@@ -91,6 +91,11 @@ int main()
         restored.LoadHistory(directory); // Providers may register after history is loaded.
         restored.Register(native); restored.Initialize({mod});
         check(rank(restored, "absolute-control") == 2 && rank(restored, "demo") == 1, "recent ordering survives a new service and late provider registration");
+        check(restored.LastPage() == MenuPage{}, "older launcher history defaults to Home");
+        const MenuPage camera{ "mod/design-preview", "Camera" };
+        restored.RecordPage(camera);
+        service.LoadHistory(directory);
+        check(service.LastPage() == camera && rank(service, "demo") == 1, "page and section survive reload alongside launcher history");
         OSFSettings::Test::FileLock writeLock(history);
         const auto restoredRevision = restored.Revision();
         check(restored.RecordOpened("absolute-control", "panel") && restored.Revision() == restoredRevision,
@@ -101,6 +106,11 @@ int main()
         writeLock.Release();
         check(restored.RecordOpened("demo", "native") && read(history)["recentLaunchers"][0]["mod"] == "demo",
             "reopening the front destination retries a failed save");
+        check(read(history)["lastPage"]["section"] == camera.section, "launcher recency writes preserve the last section");
+        restored.RecordPage({});
+        service.LoadHistory(directory);
+        check(service.LastPage() == MenuPage{} && !read(history).contains("lastPage") && rank(service, "demo") == 2,
+            "clearing the last page preserves launcher history");
         { std::ofstream broken(history); broken << "{broken"; }
         restored.LoadHistory(directory);
         check(restored.Snapshot().size() == 2 && rank(restored, "demo") == 0, "malformed history preserves registered interfaces with default ordering");

@@ -27,12 +27,19 @@ namespace OSFSettings
         LaunchCallback afterClose;
         std::string reason;
     };
+    struct MenuPage
+    {
+        std::string page{ "mods" }, section;
+        bool operator==(const MenuPage&) const = default;
+    };
     class LauncherService
     {
     public:
         static LauncherService& Get();
         void Initialize(const std::vector<ModSettings>& mods);
         void LoadHistory(const std::filesystem::path& directory);
+        MenuPage LastPage() const;
+        void RecordPage(MenuPage page);
         bool RecordOpened(std::string_view mod, std::string_view id);
         LauncherError Register(LaunchDestination destination);
         LauncherError SetAvailable(std::string_view mod, std::string_view id, bool available, std::string reason);
@@ -58,9 +65,9 @@ namespace OSFSettings
         std::uint64_t m_nextRequestId{};
         std::filesystem::path m_dataPath;
         bool m_historyDirty{};
+        MenuPage m_lastPage;
         std::vector<std::pair<std::string, std::string>> m_recent;
         void SaveHistory(); // Called with m_mutex held; writes cannot overtake one another.
-        bool RecordOpenedLocked(std::string_view mod, std::string_view id);
         std::atomic_uint64_t m_revision{};
     };
 }

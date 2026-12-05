@@ -7,12 +7,15 @@ package
 
     // Home's recent shelf and expanded, paged grid share the same selection.
     // Both layouts keep the left column so Home's detail card stays beside them.
+    // A mod's page reuses the shelf, with shorter cards, for its own interfaces.
     public final class LauncherPage extends MovieClip
     {
         // The expanded grid starts where the shelf does; its pager shares the section label's row.
         public static const GRID_TOP:Number = MenuStyle.LIST_TOP;
         private static const COLUMNS:int = 2;
         private static const SHELF_ROWS:int = 3;
+        private static const COMPACT_SHELF_ROWS:int = 2;
+        private var compact:Boolean = false;
         private var entries:Array = [];
         private var displayed:Array = [];
         private var cards:Sprite = new Sprite();
@@ -43,8 +46,9 @@ package
         public function get columns():int { return COLUMNS; }
         // As many shelf-height rows as fit between the grid top and the list bottom.
         private function get gridRows():int { return Math.max(1, int((MenuStyle.LIST_BOTTOM - GRID_TOP + 14) / (shelfCardHeight + 14))); }
-        public function get capacity():int { return columns * (isExpanded ? gridRows : SHELF_ROWS); }
-        private function get shelfCardHeight():Number { return CONFIG::largeText ? 138 : 116; }
+        private function get shelfRows():int { return compact ? COMPACT_SHELF_ROWS : SHELF_ROWS; }
+        public function get capacity():int { return columns * (isExpanded ? gridRows : shelfRows); }
+        private function get shelfCardHeight():Number { return compact ? (CONFIG::largeText ? 100 : 84) : CONFIG::largeText ? 138 : 116; }
         public function get shelfHeight():Number {
             var rows:int = Math.ceil(displayed.length / columns);
             return rows * shelfCardHeight + Math.max(0, rows - 1) * 14;
@@ -79,20 +83,28 @@ package
                 return result;
             }
         }
+        // Home: every launcher, most recently used first.
         public function populate(rows:Array, preserve:Boolean, lock:Boolean = false):void
         {
-            var previous:Object = preserve ? current : null;
-            entries = [];
+            var launchers:Array = [];
             for each (var row:Object in rows) if (row.type == "launcher") {
                 if (!isFinite(Number(row.recentOrder))) row.recentOrder = 0;
-                entries.push(row);
+                launchers.push(row);
             }
-            entries.sortOn(["recentOrder", "modTitle", "title", "mod", "key"],
+            launchers.sortOn(["recentOrder", "modTitle", "title", "mod", "key"],
                 [Array.NUMERIC | Array.DESCENDING, Array.CASEINSENSITIVE, Array.CASEINSENSITIVE, 0, 0]);
-            if (!preserve || isLocked && !lock) { isExpanded = false; hasFocus = false; }
+            show(launchers, preserve, lock, false);
+        }
+        // Shows entries in the given order. Compact cards suit a page that also lists settings.
+        public function show(rows:Array, preserve:Boolean, lock:Boolean = false, compactCards:Boolean = true):void
+        {
+            var previous:Object = preserve ? current : null;
+            entries = rows.concat();
+            if (!preserve || isLocked && !lock || compact != compactCards) { isExpanded = false; hasFocus = false; }
+            compact = compactCards;
             isLocked = lock;
             if (isLocked) isExpanded = true;
-            else if (entries.length <= columns * SHELF_ROWS) isExpanded = false;
+            else if (entries.length <= columns * shelfRows) isExpanded = false;
             displayed = isExpanded ? entries.concat() : entries.slice(0, entries.length > capacity ? capacity - 1 : capacity);
             if (!isExpanded && entries.length > capacity) {
                 displayed.push({type:"launcherMore", more:true, editable:true, mod:"", key:"@more",
@@ -175,7 +187,7 @@ package
         // Returns the button's left edge so header controls can be laid out right to left.
         private function pageButton(text:String, right:Number, callback:Function, enabled:Boolean = true):Number
         {
-            var label:TextField = MenuStyle.field(text, 4, 0, 300, MenuStyle.SMALL_SIZE + 14, MenuStyle.SMALL_SIZE + 2, MenuStyle.WHITE, true);
+            var label:TextField = MenuStyle.field(text, 4, 0, 300, MenuStyle.SMALL_SIZE + 14, MenuStyle.SMALL_SIZE + 2, MenuPalette.active.text, true);
             label.width = Math.min(300, label.textWidth + 8); MenuStyle.fit(label, text);
             var button:Sprite = new Sprite(); button.x = right - label.width - 8; button.y = MenuStyle.SECTION_TOP - GRID_TOP + 2;
             button.mouseChildren = false; button.buttonMode = enabled; button.alpha = enabled ? 1 : 0.35;
@@ -183,6 +195,11 @@ package
             button.addChild(label);
             if (enabled) button.addEventListener(MouseEvent.CLICK, function(event:MouseEvent):void { callback(); });
             pager.addChild(button); return button.x;
+        }
+        public function applyPalette():void
+        {
+            for (var i:int = 0; i < cards.numChildren; ++i) LauncherCard(cards.getChildAt(i)).applyPalette();
+            pagerState = ""; render();
         }
         private function render():void
         {
@@ -216,7 +233,7 @@ package
             if (displayed.length > capacity) {
                 right = pageButton(">", right, function():void { turnPage(1); }, first + capacity < displayed.length);
                 var position:TextField = MenuStyle.field((int(first / capacity) + 1) + " / " + Math.ceil(displayed.length / capacity),
-                    0, MenuStyle.SECTION_TOP - GRID_TOP + 2, 120, MenuStyle.SMALL_SIZE + 14, MenuStyle.SMALL_SIZE + 2, MenuStyle.MUTED, true);
+                    0, MenuStyle.SECTION_TOP - GRID_TOP + 2, 120, MenuStyle.SMALL_SIZE + 14, MenuStyle.SMALL_SIZE + 2, MenuPalette.active.muted, true);
                 position.width = position.textWidth + 8; position.x = right - position.width - 4; pager.addChild(position);
                 pageButton("<", position.x - 4, function():void { turnPage(-1); }, first > 0);
             }

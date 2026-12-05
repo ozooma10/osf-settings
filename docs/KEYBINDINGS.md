@@ -52,6 +52,38 @@ See the [instance](../examples/papyrus/OSFSettingsExample.psc) and [Global](../e
 
 To open a native menu instead, add `"menu": "MyModMenu"` to the declaration. Your plugin must register that name with `RE::UI::RegisterMenu`. Menu hotkeys cannot also register callbacks.
 
+## Contextual actions
+
+Use a contextual action when a key should keep its ordinary gameplay behavior until your mod needs it. For example, Space can advance a scene while the player has permission to advance. Once the scene ends, Space can jump again.
+
+Declare it like any other hotkey and add a `context`:
+
+```json
+{
+  "schemaVersion": 1,
+  "groups": {},
+  "hotkeys": {
+    "advance": { "label": "Advance", "default": "Space", "gamepadDefault": "A", "context": "Scene playback" }
+  }
+}
+```
+
+- `context` is a short player-facing name for when the action applies, such as **Scene playback**. It appears beside the mod name and can be searched, and the details show whether your mod currently enables the action. Translate it with `hotkeys.advance.context` in the mod's catalog, next to `hotkeys.advance.label`.
+- `default` is a keyboard key name, as for other hotkeys. Add `"allowMouse": true` to let the keyboard slots also take `Mouse1` (left), `Mouse2` (right), `Mouse3` (middle), `Mouse4` or `Mouse5`.
+- `gamepadDefault` is a controller button: `A`, `B`, `X`, `Y`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `Start`, `Select`, `DPad_Up`, `DPad_Down`, `DPad_Left` or `DPad_Right`. Omit it, or `default`, to start that device unbound.
+
+Register a callback with `RegisterHotkey`, or use `RegisterHotkeyStatic` from Papyrus. Then turn the action on when the player can act, and off when permission ends:
+
+```cpp
+settings.SetContextHotkeyEnabled("yourMod", "advance", true);  // C++ client
+```
+
+```papyrus
+OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)
+```
+
+Activation starts off and clears on world replacement. Re-establish the applicable context after loading.
+
 ## Block hotkeys while capturing input
 
 For a custom view that captures input, acquire a block before granting focus:

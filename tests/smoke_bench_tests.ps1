@@ -111,6 +111,8 @@ foreach ($fault in @('stale','unfinished','wrong-scenario','wrong-outcome','futu
 @{ scenario='SettingsSmoke'; outcome='passed'; startedAt=$now.AddSeconds(1); finishedAt=$now.AddSeconds(2) } | ConvertTo-Json | Set-Content $result
 $receipt.runs[0].resultSha256 = (Get-FileHash $result).Hash
 Test-SmokeRuntimeReceipt $receipt @('one') 'source'
+Reject { Read-SmokeCaseResult (Join-Path $scratch 'absent.json') $now $now.AddSeconds(3) 0 } 'Missing scenario receipt rejected'
+Reject { Read-SmokeCaseResult $result $now $now.AddSeconds(3) 7 } 'Unexpected scenario exit code rejected'
 $receipt.runs += $receipt.runs[0]
 Reject { Test-SmokeRuntimeReceipt $receipt @('one') 'source' } 'Duplicate case rejected'
 $receipt.runs[1] = $receipt.runs[0].Clone(); $receipt.runs[1].name = 'two'; $receipt.selectedCases = @('one','two')

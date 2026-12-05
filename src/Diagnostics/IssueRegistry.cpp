@@ -19,8 +19,9 @@ namespace OSFSettings
         return !HasEmbeddedNull(text) && text.find_first_not_of(" \t\r\n\f\v") != std::string_view::npos;
     }
 
-    bool IssueRegistry::Report(ModIssue issue)
+    bool IssueRegistry::Report(ModIssue issue, bool* changed)
     {
+        if (changed) *changed = false;
         if (!IsValidModId(issue.modId) || !IsValidIssueText(issue.id) || !IsValidIssueText(issue.title) ||
             HasEmbeddedNull(issue.impact) || HasEmbeddedNull(issue.nextSteps) || HasEmbeddedNull(issue.reason)) {
             return false;
@@ -30,10 +31,12 @@ namespace OSFSettings
             return current.modId == issue.modId && current.id == issue.id;
         });
         if (existing != m_issues.end()) {
+            if (*existing == issue) return true;
             *existing = std::move(issue);
         } else {
             m_issues.push_back(std::move(issue));
         }
+        if (changed) *changed = true;
         return true;
     }
 
@@ -52,7 +55,7 @@ namespace OSFSettings
     std::vector<ModIssue> IssueRegistry::Snapshot() const
     {
         auto issues = m_issues;
-        std::stable_partition(issues.begin(), issues.end(), [](const ModIssue& issue) {
+        std::ranges::stable_partition(issues, [](const ModIssue& issue) {
             return issue.severity == IssueSeverity::Error;
         });
         return issues;

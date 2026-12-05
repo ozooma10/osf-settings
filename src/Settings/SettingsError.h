@@ -15,6 +15,7 @@ namespace OSFSettings
         UnknownSubscription,
         InternalError,
         UnknownHotkey,
-        AlreadyRegistered
+        AlreadyRegistered,
+        Unavailable // The installation cannot provide the feature, such as a hook unsupported by this game version.
     };
 }

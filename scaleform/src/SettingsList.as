@@ -11,14 +11,22 @@ package
     public final class SettingsList
     {
         private static const NORMAL:ColorTransform = new ColorTransform();
-        // Selected controls draw in ink on the highlighted row.
-        private static const SELECTED:ColorTransform = new ColorTransform(0, 0, 0, 1,
-            MenuStyle.INK >> 16 & 0xFF, MenuStyle.INK >> 8 & 0xFF, MenuStyle.INK & 0xFF, 0);
+        private var normalControl:ColorTransform;
+        private var selectedControl:ColorTransform;
         private var list:Object;
         private var types:Class;
         private var views:Dictionary = new Dictionary(true);
 
-        public function SettingsList(control:Object, entryTypes:Class) { list = control; types = entryTypes; }
+        public function SettingsList(control:Object, entryTypes:Class) {
+            list = control; types = entryTypes; applyPalette();
+        }
+
+        public function applyPalette():void
+        {
+            normalControl = MenuPalette.active.controlTint(false);
+            selectedControl = MenuPalette.active.controlTint(true);
+            for each (var view:Object in views) view.row = null;
+        }
 
         public function resize(width:Number, rowHeight:Number):void
         {
@@ -50,11 +58,14 @@ package
                     // Only IDs using "Tab - Section" opt into abbreviated labels.
                     var title:String = String(row.groupTitle), split:int = title.indexOf(" - ");
                     if (section && String(row.group).indexOf(" - ") > 0 && split > 0) title = title.substr(split + 3);
+                    // A group only another mod provides names it here; a shared one has no single owner.
+                    if (row.groupSource) title = tr("menu.groupFrom", {group:title, mod:row.groupSource});
                     data.push({row:{type:"section", title:title, mod:row.mod, id:"@section/" + row.group, group:row.group, editable:false},
                         sText:"", uID:data.length, bDisabled:true, bShowSpinner:false, uCategory:0, bEnabled:false, bSubSetting:false,
                         uType:types.SDT_LINK, sliderData:{fValue:0, sDisplayValue:""}, stepperData:{aStepperOptions:[], uIndex:0}, checkBoxData:{bChecked:false}});
                 }
                 var slider:Boolean = settings && NumericSetting.isSlider(row);
+                // split/join, not RegExp: it runs per row on every search keystroke, and Scaleform's RegExp is slower and less reliable.
                 var text:String = String(row.title).split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;");
                 // The vanilla entry multiplies fValue by 100; our slider stores integer offsets.
                 data.push({row:row, sText:text, uID:data.length, bDisabled:false, bShowSpinner:false,
@@ -115,8 +126,10 @@ package
             var modList:Boolean = !settings && !bindings;
             for (var i:int = 0; i < list.totalEntryClips; ++i) {
                 var clip:MovieClip = list.GetClipByIndex(i) as MovieClip;
-                if (!clip || Object(clip).itemIndex < 0) continue;
-                var item:Object = list.GetDataForEntry(Object(clip).itemIndex);
+                if (!clip) continue;
+                var index:int = Object(clip).itemIndex;
+                if (index < 0) continue;
+                var item:Object = list.GetDataForEntry(index);
                 if (!item) continue;
                 var row:Object = item.row;
                 var issue:Boolean = row.type == "issue";
@@ -135,14 +148,14 @@ package
                     else clip.addEventListener(MouseEvent.MOUSE_OVER, list.onEntryRollover);
                     view.settings = settings;
                 }
-                var selected:Boolean = Object(clip).itemIndex == list.selectedIndex && focused;
-                var editing:Boolean = selected && Object(clip).itemIndex == editingIndex;
+                var selected:Boolean = index == list.selectedIndex && focused;
+                var editing:Boolean = selected && index == editingIndex;
                 var binding:DisplayObject = hotkeys.decorate(clip, row, selected, height);
                 var slider:Object = Object(clip).Slider_mc;
                 var showSlider:Boolean = settings && NumericSetting.isSlider(row);
                 var showStepper:Boolean = settings && row.type == "enum" && row.editable;
                 var sliderDragging:Boolean = showSlider && slider.dragging;
-                var hovered:Boolean = Object(clip).itemIndex == hoverIndex && !selected;
+                var hovered:Boolean = index == hoverIndex && !selected;
                 var capturing:Boolean = Boolean(row.capturing);
                 // Poll only the state vanilla can change under us; stable clips keep their layout.
                 if (view.row != row || view.value !== row.value || view.frame != clip.currentFrame ||
@@ -160,28 +173,35 @@ package
                             (showSlider && display == slider) || (showStepper && display == stepper);
                     }
                     clip.transform.colorTransform = NORMAL;
-                    clip.mouseChildren = editing && (showSlider || showStepper) || binding != null;
+                    clip.mouseChildren = showSlider || showStepper || binding != null;
                     clip.mouseEnabled = row.type != "section";
                     if (showSlider) {
+                        // An inactive slider can receive the first press, but wheel input still scrolls the list.
+                        slider.sliderEnabled = editing;
                         slider.width = MenuStyle.SLIDER_WIDTH;
                         MenuStyle.centerControl(slider as DisplayObject, MenuStyle.CONTROL_X, MenuStyle.SLIDER_WIDTH, height);
                         slider.maxValue = NumericSetting.steps(row);
                         slider.disableRounding = false; slider.mouseWheelValueChange = 1;
                         if (!sliderDragging) slider.value = NumericSetting.position(row);
-                        slider.transform.colorTransform = selected ? SELECTED : NORMAL;
+                        slider.transform.colorTransform = selected ? selectedControl : normalControl;
                     }
                     if (showStepper) {
+                        stepper.stepperEnabled = editing;
                         stepper.textField.visible = false;
                         stepper.width = MenuStyle.CONTROL_WIDTH;
                         MenuStyle.centerControl(stepper as DisplayObject, MenuStyle.CONTROL_X, MenuStyle.CONTROL_WIDTH, height);
-                        stepper.transform.colorTransform = selected ? SELECTED : NORMAL;
+                        stepper.transform.colorTransform = selected ? selectedControl : normalControl;
                     }
                     var border:MovieClip = Object(clip).Border_mc;
                     border.x = 0; border.y = 0; border.width = issue ? IssueStyle.LIST_WIDTH : MenuStyle.LIST_WIDTH;
                     if (border.height != height) { border.height = height; needsLayout = true; }
                     view.content.update(row, selected, modList, height, hovered);
                 }
-                clip.x = 0; clip.y = (Object(clip).itemIndex - list.scrollPosition) * (height + MenuStyle.ROW_GAP);
+                if (view.content is SettingsRow) SettingsRow(view.content).animate();
+                // Vanilla repositions clips on scroll; write only when it has.
+                var top:Number = (index - list.scrollPosition) * (height + MenuStyle.ROW_GAP);
+                if (clip.x != 0) clip.x = 0;
+                if (clip.y != top) clip.y = top;
             }
             if (needsLayout && !dragging) {
                 list.UpdateContainerRect();

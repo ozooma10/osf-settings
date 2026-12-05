@@ -71,6 +71,8 @@ namespace
             Status ReadRegistry(const char*, RegistryFn, void*) noexcept override { return Status::NotReady; }
             Status RegisterAction(const char*, const char*, ActionFn, void*) noexcept override { return Status::NotReady; }
             Status CompleteAction(Invocation, bool, const char*) noexcept override { return Status::NotReady; }
+            int contextCalls{};
+            Status SetContextHotkeyEnabled(const char*, const char*, bool) noexcept override { ++contextCalls; return Status::Ok; }
             Status GetLanguage(char* out, std::uint32_t capacity, std::uint32_t* required) noexcept override
             {
                 if (!ready) return Status::NotReady;
@@ -98,9 +100,14 @@ namespace
         Check(client.GetEnum("learning", "mode", mode) == Status::NotReady && mode == "unchanged",
             "detached SDK string reads preserve the caller's string");
 
+        Check(client.SetContextHotkeyEnabled("learning", "advance", true) == Status::NotReady, "a detached client has no contexts");
+        Check(client.Attach(&provider, kBaseVersion) && client.SetContextHotkeyEnabled("learning", "advance", true) == Status::Unavailable &&
+            provider.contextCalls == 0, "a 1.0 service lacks the context slot, so the client never calls it");
         Check(client.Attach(&provider, 0x00010001u) && client && client.Raw() == &provider &&
             client.Version() == 0x00010001u && client.Has(kBaseVersion) && !client.Has(0x00010002u) && !client.IsReady(),
             "SDK attachment accepts a newer compatible minor independently of readiness");
+        Check(client.Has(kContextHotkeysVersion) && client.SetContextHotkeyEnabled("learning", "advance", true) == Status::Ok &&
+            provider.contextCalls == 1, "a 1.1 service receives context changes");
         Check(client.GetBool("learning", "notifications", &enabled) == Status::NotReady && !enabled,
             "an attached SDK client preserves provider readiness failures");
         Check(client.GetEnum("learning", "mode", mode) == Status::NotReady && mode == "unchanged",

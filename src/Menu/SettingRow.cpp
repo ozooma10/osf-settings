@@ -52,6 +52,12 @@ namespace OSFSettings
             fields.emplace_back("editable", true);
             fields.emplace_back("allowUnbound", binding->allowUnbound);
             fields.emplace_back("allowMouse", binding->allowMouse);
+            if (!binding->contextualAction.empty()) {
+                fields.emplace_back("contextualAction", binding->contextualAction);
+                fields.emplace_back("gamepad", binding->gamepad);
+                fields.emplace_back("alternateSlot", binding->alternate);
+                fields.emplace_back("contextLabel", binding->contextLabel);
+            }
         } else if (const auto* enumeration = std::get_if<EnumDefinition>(&setting.definition)) {
             fields.emplace_back("type", std::string("enum"));
             fields.emplace_back("value", std::get<EnumValue>(value).value);
