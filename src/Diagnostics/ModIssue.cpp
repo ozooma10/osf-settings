@@ -18,17 +18,7 @@ namespace OSFSettings
         }
     }
 
-    std::string IssueModName(const ModIssue& issue, std::span<const ModSettings> settings)
-    {
-        for (const auto& mod : settings) {
-            if (mod.schema.id == issue.modId) {
-                return mod.schema.title.empty() ? issue.modId : mod.schema.title;
-            }
-        }
-        return issue.modId;
-    }
-
-    std::string IssueReport(const ModIssue& issue, std::span<const ModSettings> settings, std::string_view pluginVersion)
+    std::string IssueReport(const ModIssue& issue, const std::string& reporter, std::string_view pluginVersion)
     {
         // Labels stay English so mod authors can read reports from any language.
         std::string report = "OSF Settings issue report\n";
@@ -44,7 +34,6 @@ namespace OSFSettings
         };
         std::string affected;
         for (const auto& name : issue.affectedMods) affected += (affected.empty() ? "" : ", ") + name;
-        const auto reporter = IssueModName(issue, settings);
         field("Title", issue.title);
         field("Severity", issue.severity == IssueSeverity::Error ? "Error" : "Warning");
         field("Affects", affected.empty() ? reporter : affected);

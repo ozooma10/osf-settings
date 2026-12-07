@@ -35,6 +35,12 @@ package
         private var frame:int = 0;
         private var activationFrame:int = -1;
         private var allRows:Array = [];
+        private var nativeRows:Array = [];
+        private var launcherRows:Array = [];
+        private var valueRows:Dictionary = new Dictionary();
+        private var actionRows:Dictionary = new Dictionary();
+        private var pageDataChanged:Boolean;
+        private var controlsChanged:Boolean;
         private var issues:Array = [];
         private var rootPage:String = "mods";
         private var pendingPage:Object;
@@ -103,6 +109,9 @@ package
         private var editingIndex:int = -1;
         // Confirm or a pointer press on an inline setting starts editing across rows.
         private var editingPanel:Boolean = false;
+        private var dragRow:Object;
+        private var dragControl:Object;
+        private var dragOriginal:*;
         private var mouseSelectOnly:Boolean = false;
         private var captureRow:Object;
         private var captureBinding:MovieClip;
@@ -252,6 +261,7 @@ package
             menuStage.addEventListener(KeyboardEvent.KEY_DOWN, keyboardInput, true, 50);
             menuStage.addEventListener(KeyboardEvent.KEY_UP, keyboardInput, true, 50);
             menuStage.addEventListener(MouseEvent.MOUSE_DOWN, mouseFocus, true);
+            menuStage.addEventListener(MouseEvent.MOUSE_UP, sliderReleased, false, -100);
             CONFIG::testHarness { menuStage.addEventListener(MouseEvent.CLICK, testClick, true); }
             addEventListener(Event.ENTER_FRAME, advance);
         }
@@ -309,6 +319,7 @@ package
         }
         private function selectTheme(id:String):void
         {
+            pageDataChanged = true;
             requestedRefresh = true;
             if (BGSCodeObj.selectTheme(id)) {
                 readAppearance();
@@ -342,12 +353,13 @@ package
             if (!initialized || closing) return;
             if (message) MenuStyle.setText(status, message);
             // The bindings page publishes its rows when the numeric snapshot is ready.
-            if (refreshRows && !bindingsPage()) requestedRefresh = true;
+            if (refreshRows && !bindingsPage()) { controlsChanged = true; requestedRefresh = true; }
             updateSelection();
         }
         private function bindingBusy():Boolean { return nativeHotkeys && (nativeHotkeys.busy || nativeHotkeys.saving); }
         private function gameplayChanged(message:String, error:Boolean):void
         {
+            pageDataChanged = true;
             requestedRefresh = true;
             if (initialized && !closing && message) setStatus(tr(message), error);
         }
@@ -567,13 +579,73 @@ package
             MenuStyle.setText(status, text);
             status.textColor = error ? MenuPalette.active.accent : MenuPalette.active.muted;
         }
-        private function refresh(preserve:Boolean = true):void
+        private function refresh(preserve:Boolean = true, observedRevision:String = null):void
         {
             // Read the revision first so a concurrent completion triggers another refresh.
-            revision = String(BGSCodeObj.revision());
-            issues = BGSCodeObj.getIssues() as Array || [];
-            var definitions:Array = BGSCodeObj.getRows() as Array || [];
-            keybindings.updateDefinitions(definitions);
+            refreshing = true;
+            var previous:Array = revision.split(":");
+            revision = observedRevision == null ? String(BGSCodeObj.revision()) : observedRevision;
+            var next:Array = revision.split(":");
+            // Keep counters as strings: the native revisions are 64-bit integers.
+            var full:Boolean = previous.length != 6 || next.length != 6 || !BGSCodeObj.getValueUpdates || previous[5] != next[5];
+            var diagnostics:Boolean = full || previous[4] != next[4];
+            if (diagnostics) issues = BGSCodeObj.getIssues() as Array || [];
+            var changes:Array;
+            if (!full && previous[0] == next[0] && previous[1] != next[1]) {
+                changes = BGSCodeObj.getValueUpdates(previous[1]) as Array;
+                if (!changes) full = true;
+            }
+            var structure:Boolean = pageDataChanged;
+            pageDataChanged = false;
+            var controls:Boolean = controlsChanged;
+            controlsChanged = false;
+            var bindingsChanged:Boolean = false;
+            if (full || previous[0] != next[0]) {
+                nativeRows = []; launcherRows = [];
+                valueRows = new Dictionary(); actionRows = new Dictionary();
+                for each (var item:Object in BGSCodeObj.getRows()) {
+                    if (item.type == "launcher") { launcherRows.push(item); continue; }
+                    nativeRows.push(item);
+                    if (item.type == "hotkey") continue;
+                    var owners:Dictionary = item.type == "action" ? actionRows : valueRows;
+                    if (!owners[item.mod]) owners[item.mod] = new Dictionary();
+                    owners[item.mod][item.key] = item;
+                }
+                structure = bindingsChanged = true;
+            } else {
+                if (changes) for each (var update:Object in changes) {
+                    item = valueRows[update.mod] && valueRows[update.mod][update.key];
+                    if (!item) continue; // Hidden owners have no movie rows.
+                    item.value = update.value;
+                    if ("valueName" in update) item.valueName = update.valueName;
+                    if (item.contextualAction) bindingsChanged = true;
+                    else if (modID) settingsList.updateEntry(item);
+                }
+                if (previous[2] != next[2]) for each (var action:Object in BGSCodeObj.getRows("actions")) {
+                    item = actionRows[action.mod] && actionRows[action.mod][action.key];
+                    if (!item) continue;
+                    for (var field:String in action) item[field] = action[field];
+                    if (modID) settingsList.updateEntry(item);
+                }
+                if (previous[3] != next[3]) {
+                    launcherRows = BGSCodeObj.getRows("launchers") as Array || [];
+                    structure = true;
+                }
+            }
+            if (bindingsChanged) keybindings.updateDefinitions(nativeRows);
+            if (!structure) {
+                requestedRefresh = false;
+                refreshing = false;
+                if (controls || diagnostics && issuesPage() || bindingsChanged && bindingsPage()) populate(preserve);
+                else {
+                    decorate(); updateSelection();
+                    // Captures and editors release stage focus. A lightweight refresh must restore it too.
+                    if (!modalBusy() && !searching() && menuStage.focus != focusTarget()) menuStage.focus = focusTarget();
+                }
+                if (diagnostics) updateNav();
+                return;
+            }
+            var definitions:Array = nativeRows.concat(launcherRows);
             if (appearance) definitions.push(appearanceRow());
             if (gameplayOptions) definitions = definitions.concat(gameplayOptions.rows);
             allRows = []; mods = [];
@@ -1051,7 +1123,10 @@ package
             else if (row.type == "bool") edit(row, Number(data.value) != 0);
             else if (NumericSetting.isSlider(row)) {
                 // SettingsOptionListEntry reports BSSlider.value / 100.
-                edit(row, NumericSetting.atPosition(row, Number(data.value) * 100));
+                var value:* = NumericSetting.atPosition(row, Number(data.value) * 100);
+                if (dragRow == row) {
+                    row.value = value;
+                } else edit(row, value);
             }
         }
         private function edit(row:Object, value:*):void
@@ -1066,6 +1141,10 @@ package
                 if (!gameplayOptions.edit(row, value)) setStatus(tr("errors.save"), true);
                 return;
             }
+            saveSetting(row, value);
+        }
+        private function saveSetting(row:Object, value:*):void
+        {
             var result:Object;
             if (row.type == "float") result = BGSCodeObj.setFloat(row.mod, row.key, Number(value));
             else if (row.type == "int") result = BGSCodeObj.setInt(row.mod, row.key, String(value));
@@ -1080,8 +1159,20 @@ package
                     row.value = value; updateSelection();
                 }
                 setStatus(tr("menu.autoSave"));
-            } else setStatus(result ? result.error : tr("errors.save"), true);
+            } else {
+                settingsList.updateEntry(row);
+                setStatus(result ? result.error : tr("errors.save"), true);
+            }
             requestedRefresh = true;
+        }
+        private function sliderReleased(event:MouseEvent):void { commitDrag(); }
+        private function commitDrag():void
+        {
+            if (!dragRow) return;
+            var row:Object = dragRow, value:* = row.value;
+            dragRow = dragControl = null;
+            row.value = dragOriginal;
+            if (value != dragOriginal) saveSetting(row, value);
         }
         private function beginAction(row:Object):void
         {
@@ -1118,6 +1209,7 @@ package
         // Native is closing the menu (or handing off to a launched one); take no more input.
         private function lockForClose():void
         {
+            commitDrag();
             closing = true; syncInput();
             launcher.mouseEnabled = launcher.mouseChildren = false;
         }
@@ -1236,6 +1328,12 @@ package
             if (entry) options.selectedIndex = Object(entry).itemIndex;
             // Start editing before the slider receives this same mouse-down.
             if (inlinePress && !editingValue()) beginValueEditing();
+            if (inlinePress && editingValue() && NumericSetting.isSlider(item.row) &&
+                MovieClip(Object(entry).Slider_mc).contains(target)) {
+                dragControl = Object(entry).Slider_mc;
+                dragRow = item.row;
+                dragOriginal = dragRow.value;
+            }
             if (event.type == MouseEvent.MOUSE_DOWN && mouseSelectOnly) event.stopImmediatePropagation();
         }
         // Named game events and raw keyboard events choose the same input owner.
@@ -1386,6 +1484,8 @@ package
         {
             ++frame;
             if (initialized && !closing) {
+                // The native slider can release outside the movie's mouse-up path.
+                if (dragRow && !dragControl.dragging) commitDrag();
                 launcher.advance();
                 nativeHotkeys.advance();
                 issueDetails.updateInteraction(issuesPage() && !nav.focused && !modalBusy(), actionAcceptHeld);
@@ -1394,12 +1494,14 @@ package
                 if (footerDirty) updateFooter(current());
                 if (captureRow) pollBinding();
                 else if (!editingString() && !confirmingAction()) {
+                    var observed:String = null;
                     if (getTimer() >= nextRevisionPoll && !bindingBusy() && !settingsList.dragging) {
                         nextRevisionPoll = getTimer() + 250;
-                        if (String(BGSCodeObj.revision()) != revision) requestedRefresh = true;
+                        observed = String(BGSCodeObj.revision());
+                        if (observed != revision) requestedRefresh = true;
                     }
-                    if (requestedRefresh && !bindingBusy() && !settingsList.dragging) refresh();
-                    else decorate();
+                    if (requestedRefresh && !bindingBusy() && !settingsList.dragging) refresh(true, observed);
+                    else decorate(!dragRow);
                 }
                 // Captures and editors can change status without refreshing the list;
                 // native button widths can also settle after RefreshButtons returns.
@@ -1470,6 +1572,7 @@ package
         }
         private function focusLost(event:Event):void
         {
+            commitDrag();
             issueDetails.cancelInteraction();
             finishValue();
             actionAcceptHeld = false;
@@ -1495,9 +1598,9 @@ package
             setStatus(cancel ? tr("bindings.unchanged") : tr("menu.autoSave"));
             refresh();
         }
-        private function decorate():void
+        private function decorate(frameOnly:Boolean = false):void
         {
-            settingsList.render(nativeHotkeys, rowHeight(), Boolean(modID), bindingsPage(), !launcherPage() && !nav.focused, hoverIndex, editingIndex);
+            settingsList.render(nativeHotkeys, rowHeight(), Boolean(modID), bindingsPage(), !launcherPage() && !nav.focused, hoverIndex, editingIndex, frameOnly);
         }
         private function resizeBackground(event:Event = null):void
         {
@@ -1516,6 +1619,7 @@ package
         private function removed(event:Event):void
         {
             if (event.target != this) return;
+            commitDrag();
             if (stringEditor) stringEditor.close();
             if (nativeHotkeys) nativeHotkeys.dispose();
             if (gameplayOptions) gameplayOptions.dispose();
@@ -1526,6 +1630,7 @@ package
                 menuStage.removeEventListener(KeyboardEvent.KEY_DOWN, keyboardInput, true);
                 menuStage.removeEventListener(KeyboardEvent.KEY_UP, keyboardInput, true);
                 menuStage.removeEventListener(MouseEvent.MOUSE_DOWN, mouseFocus, true);
+                menuStage.removeEventListener(MouseEvent.MOUSE_UP, sliderReleased);
                 CONFIG::testHarness { menuStage.removeEventListener(MouseEvent.CLICK, testClick, true); }
             }
             removeEventListener(Event.ENTER_FRAME, advance);

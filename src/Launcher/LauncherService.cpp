@@ -58,6 +58,7 @@ namespace OSFSettings
         std::lock_guard lock(m_mutex);
         for (auto& entry : m_destinations) {
             if (entry.mod != mod || entry.id != id) continue;
+            if (entry.available == available && entry.reason == reason) return LauncherError::None;
             entry.available = available;
             entry.reason = std::move(reason);
             ++m_revision;

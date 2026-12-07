@@ -16,6 +16,11 @@ package
         private var list:Object;
         private var types:Class;
         private var views:Dictionary = new Dictionary(true);
+        private var indices:Dictionary = new Dictionary(true);
+        private var lastScroll:Number = NaN;
+        private var lastPoolSize:int = -1;
+        private var ongoing:Boolean;
+        private var settleFrames:int;
 
         public function SettingsList(control:Object, entryTypes:Class) {
             list = control; types = entryTypes; applyPalette();
@@ -80,6 +85,8 @@ package
         // Returns true only when membership/order changed or the page was reset.
         public function setEntries(data:Array, preserve:Boolean):Boolean
         {
+            indices = new Dictionary(true);
+            for (var n:int = 0; n < data.length; ++n) indices[data[n].row] = n;
             var rebuild:Boolean = !preserve || data.length != list.entryCount;
             for (var i:int = 0; !rebuild && i < data.length; ++i)
                 rebuild = !sameRow(list.GetDataForEntry(i).row, data[i].row);
@@ -103,6 +110,23 @@ package
             return rebuild;
         }
 
+        // Keep the raw entry current for future scrolling and repaint its clip if visible.
+        public function updateEntry(row:Object):void
+        {
+            if (indices[row] === undefined) return;
+            var index:int = indices[row], entry:Object = list.GetDataForEntry(index);
+            entry.bEnabled = row.editable;
+            entry.sliderData.sDisplayValue = NumericSetting.text(row, row.value);
+            if (NumericSetting.isSlider(row)) entry.sliderData.fValue = NumericSetting.position(row) / 100;
+            else if (row.type == "enum") entry.stepperData.uIndex = EnumSetting.index(row);
+            else if (row.type == "bool") entry.checkBoxData.bChecked = row.value;
+            var clip:Object = list.FindClipForEntry(index);
+            if (!clip) return;
+            clip.SetEntryText(entry);
+            if (index == list.selectedIndex) clip.onRollover();
+            if (views[clip]) views[clip].row = null;
+        }
+
         private function sameRow(a:Object, b:Object):Boolean
         {
             return a.type == b.type && a.mod == b.mod && a.key == b.key && a.id == b.id && a.identity == b.identity;
@@ -119,9 +143,17 @@ package
         }
 
         public function render(hotkeys:NativeHotkeysList, height:Number, settings:Boolean, bindings:Boolean,
-                               focused:Boolean, hoverIndex:int, editingIndex:int = -1):void
+                               focused:Boolean, hoverIndex:int, editingIndex:int = -1, frameOnly:Boolean = false):void
         {
             if (!MovieClip(list).visible) return;
+            // Scrolling can recycle clips independently of our selection events. After a
+            // change, allow vanilla clip timelines and container layout to settle.
+            if (!frameOnly || lastScroll != list.scrollPosition || lastPoolSize != list.totalEntryClips) settleFrames = 2;
+            else if (!ongoing && !hotkeys.busy && !settleFrames) return;
+            else if (settleFrames) --settleFrames;
+            lastScroll = list.scrollPosition;
+            lastPoolSize = list.totalEntryClips;
+            ongoing = false;
             var needsLayout:Boolean = false;
             var modList:Boolean = !settings && !bindings;
             for (var i:int = 0; i < list.totalEntryClips; ++i) {
@@ -155,6 +187,7 @@ package
                 var showSlider:Boolean = settings && NumericSetting.isSlider(row);
                 var showStepper:Boolean = settings && row.type == "enum" && row.editable;
                 var sliderDragging:Boolean = showSlider && slider.dragging;
+                if (sliderDragging || row.actionStatus == "running") ongoing = true;
                 var hovered:Boolean = index == hoverIndex && !selected;
                 var capturing:Boolean = Boolean(row.capturing);
                 // Poll only the state vanilla can change under us; stable clips keep their layout.
@@ -206,6 +239,7 @@ package
             if (needsLayout && !dragging) {
                 list.UpdateContainerRect();
                 for each (view in views) view.row = null;
+                settleFrames = 2;
             }
         }
     }

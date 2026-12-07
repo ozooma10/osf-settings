@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <set>
 #include <cstdint>
 #include <mutex>
@@ -27,6 +28,7 @@ namespace OSFSettings
     private:
         bool IsActive() const;
         mutable std::mutex m_mutex;
+        std::atomic_bool m_hasInput{}; // Active capture or an earlier press waiting for its release.
         State m_state{ State::Idle };
         std::uint32_t m_selectedKeyCode{ KeyBinding::Unbound };
         bool m_selectedKeyReleased{};

@@ -4,6 +4,7 @@
 #include "Settings/Localization.h"
 #include "RE/B/BSScaleformManager.h"
 #include "RE/B/BSScaleformTranslator.h"
+#include "RE/C/ControlMap.h"
 #include "RE/S/SettingsDataModel.h"
 #include "REL/THook.h"
 #include "REX/CONVERT.h"
@@ -91,7 +92,7 @@ namespace OSFSettings::NativeBindingsMenu
             TestHarness::BeforeTranslationLoad(translator);
             (*g_loadTranslationsHook)(translator, parser);
             Localization::Initialize();
-            BuildLabels(SettingsService::Get().Snapshot());
+            BuildLabels(SettingsService::Get().SnapshotMetadata(SettingsService::Metadata::Hotkeys));
             TestHarness::BeforeTranslationRegistration(translator, g_labels);
             const bool registered = translator->RegisterTranslations(g_translations);
             if (!registered) REX::ERROR("Mod bindings translation registration failed");
@@ -159,13 +160,12 @@ namespace OSFSettings::NativeBindingsMenu
             return g_visitHook->GetEnabled();
         }
 
-        BuildLabels(SettingsService::Get().Snapshot());
         if (RE::BSScaleformManager::GetSingleton()) {
             REX::ERROR("Mod bindings presentation must install before Scaleform initialization");
             return false;
         }
         if (!InstallHooks()) return false;
-        REX::INFO("Mod bindings presentation installed for {} actions", g_order.size());
+        REX::INFO("Mod bindings presentation installed");
         return true;
     }
 }

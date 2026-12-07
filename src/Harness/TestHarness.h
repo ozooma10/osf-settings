@@ -27,7 +27,7 @@ namespace OSFSettings::TestHarness
     void MenuState(bool open) noexcept;
     void ObserveInput(const RE::ButtonEvent* event, bool hotkey) noexcept;
     void ApplySimulatedGamepad(RE::InputEvent* event) noexcept;
-    void ObserveGamepadMapping(const RE::InputEvent* event) noexcept;
+    void ObserveInputMapping(const RE::InputEvent* event) noexcept;
     // Only called synchronously by the movie's code-object callback on its UI lane.
     void ObserveUI(std::uint64_t frame, const RE::Scaleform::GFx::Value* state) noexcept;
 #else

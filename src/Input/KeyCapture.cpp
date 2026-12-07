@@ -14,6 +14,7 @@ namespace OSFSettings
         m_gamepad = gamepad;
         m_selectedKeyCode = KeyBinding::Unbound;
         m_selectedKeyReleased = false;
+        m_hasInput.store(true);
     }
 
     void KeyCapture::EndCapture()
@@ -21,6 +22,7 @@ namespace OSFSettings
         std::lock_guard lock(m_mutex);
         m_state = State::Idle;
         // Continue swallowing any key held at confirmation/cancellation through its release.
+        m_hasInput.store(!m_heldKeys.empty() || !m_heldButtons.empty());
     }
 
     void KeyCapture::ResetForMenuClose()
@@ -29,6 +31,7 @@ namespace OSFSettings
         m_state = State::Idle;
         m_heldKeys.clear(); // A closed menu will not receive the remaining key releases.
         m_heldButtons.clear();
+        m_hasInput.store(false);
     }
 
     void KeyCapture::RequestCancel()
@@ -56,12 +59,14 @@ namespace OSFSettings
 
     bool KeyCapture::ShouldConsume(Device device, std::uint32_t code) const
     {
+        if (!m_hasInput.load()) return false;
         std::lock_guard lock(m_mutex);
         return Consumes(device, code);
     }
 
     bool KeyCapture::Handle(Device device, std::uint32_t code, bool down, bool repeat)
     {
+        if (!m_hasInput.load()) return false;
         std::lock_guard lock(m_mutex);
         if (device == Device::Mouse && !Consumes(device, code)) return false;
         const bool gamepad = device == Device::Gamepad;
@@ -72,6 +77,7 @@ namespace OSFSettings
         if (down) held.insert(code);
         else held.erase(code);
         if (!down) {
+            if (!IsActive() && m_heldKeys.empty() && m_heldButtons.empty()) m_hasInput.store(false);
             if (gamepad == m_gamepad && code == m_selectedKeyCode) m_selectedKeyReleased = true;
             return true;
         }

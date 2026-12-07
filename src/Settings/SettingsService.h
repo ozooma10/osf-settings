@@ -3,17 +3,21 @@
 #include "SettingsStore.h"
 
 #include <atomic>
+#include <array>
 #include <condition_variable>
 #include <expected>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
+#include <shared_mutex>
 #include <thread>
 #include <utility>
 
 namespace OSFSettings
 {
+    namespace Localization { class Catalog; }
+
     class SettingsService
     {
     public:
@@ -31,6 +35,13 @@ namespace OSFSettings
         bool Start(); // After the notification dispatcher is installed. False when Load has not run.
         void Localize(const std::filesystem::path& directory, std::string_view language);
         std::vector<ModSettings> Snapshot() const;
+        std::string ModTitle(std::string_view id) const;
+        // Detached schema projections for callers that never consume control values.
+        enum class Metadata { Manifests, Hotkeys, Actions };
+        std::vector<ModSettings> SnapshotMetadata(Metadata fields) const;
+        struct ValueUpdate { std::string mod, key; SettingValue value; };
+        // A full refresh is required if the history expired or contains a mod-wide change.
+        std::optional<std::vector<ValueUpdate>> ValueUpdates(std::uint64_t since) const;
         std::optional<ModSettings> FindMod(std::string_view mod) const; // Localized copy of one mod.
         // Reads one stored record (sparse values, untranslated) under the service lock without copying it.
         // fn receives nullptr for an unknown mod and must not call back into the service.
@@ -39,6 +50,14 @@ namespace OSFSettings
         {
             std::lock_guard lock(m_mutex);
             return std::forward<F>(fn)(m_store.FindMod(mod));
+        }
+        // The callback consumes a borrowed definition and committed values under the reader lock.
+        // Folded lookup accepts an already ASCII-folded Papyrus key.
+        template <class F>
+        auto InspectSetting(std::string_view mod, std::string_view key, bool folded, F&& fn) const
+        {
+            std::lock_guard lock(m_mutex);
+            return std::forward<F>(fn)(m_store.Lookup(mod, key, folded));
         }
         std::vector<SettingsLoadError> LoadErrors() const;
         bool HasPendingChanges() const noexcept;
@@ -52,6 +71,8 @@ namespace OSFSettings
         SettingsError RegisterProvider(ModSettings mod, SettingsStore::Save save, std::uint64_t& registration);
         SettingsError UnregisterProvider(std::uint64_t registration);
         std::uint64_t Revision() const noexcept { return m_revision.load(); }
+        // Physical key changes, full mod resets, and schema registration can affect input routing.
+        std::uint64_t BindingRevision() const noexcept { return m_bindingRevision.load(); }
         // Definition/localization changes affect dependency reports; ordinary value writes do not.
         std::uint64_t SchemaRevision() const noexcept { return m_schemaRevision.load(); }
         SettingsError Subscribe(std::string_view mod, Changed callback, Subscription& out);
@@ -68,14 +89,22 @@ namespace OSFSettings
             std::thread::id invokingThread;
         };
 
-        SettingsError FinishWrite(std::string_view mod, std::optional<std::string_view> key, const SettingsStore::SetResult& result) noexcept;
+        SettingsError Edit(std::string_view mod, std::optional<std::string_view> key, std::optional<SettingValue> value);
+        const ModSchema& Localized(const ModSchema& schema, const std::shared_ptr<const Localization::Catalog>& catalog) const;
         void Notify(std::string_view mod, std::optional<std::string_view> key) noexcept;
         void Invoke(const std::shared_ptr<Listener>& listener, const std::string* key);
 
         mutable std::mutex m_mutex;
+        // Writes share the registry lock to pin the record and its provider through publication.
+        // Only structural changes take it exclusively. Readers only use m_mutex.
+        std::shared_mutex m_registryMutex;
         std::condition_variable m_callbackFinished;
         SettingsStore m_store;
+        mutable std::shared_ptr<const Localization::Catalog> m_catalog;
+        mutable std::map<std::string, ModSchema, std::less<>> m_localized;
         std::map<Subscription, std::shared_ptr<Listener>> m_listeners;
+        std::map<std::string, std::set<Subscription>, std::less<>> m_listenersByMod;
+        std::set<Subscription> m_dirtyListeners;
         Subscription m_nextSubscription{ 1 };
         bool m_loaded{};
         std::atomic_bool m_ready{};
@@ -83,5 +112,7 @@ namespace OSFSettings
         std::atomic_bool m_dispatching{};
         std::atomic_uint64_t m_revision{};
         std::atomic_uint64_t m_schemaRevision{};
+        std::atomic_uint64_t m_bindingRevision{};
+        std::array<std::pair<std::string, std::string>, 64> m_recentChanges; // Empty key requests a full refresh.
     };
 }

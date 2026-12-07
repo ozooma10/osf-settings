@@ -48,6 +48,12 @@ package
         private var panelBridge:Object;
         private var panelRows:Array;
         private var panelGeneration:int = 0;
+        private var panelDiagnostics:int = 0;
+        private var panelActionRevision:int = 0;
+        private var panelActionReads:int = 0;
+        private var panelIssueReads:int = 0;
+        private var panelDefinitionReads:int = 0;
+        private var panelUpdates:Array;
         private var panelWrites:int = 0;
         private var panelActions:int = 0;
         private var panelBaseline:int = 0;
@@ -110,6 +116,9 @@ package
         }
         private function advance(event:Event):void
         {
+            // Ruffle can skip render broadcasts when its verification window is hidden.
+            // Vanilla buttons apply their queued control-map and glyph changes on RENDER.
+            menu.stage.dispatchEvent(new Event(Event.RENDER));
             if (captures && step == settleFrom) settleFrames = true;
             if (settleFrames && ++tick % 12) return;
             try {
@@ -949,6 +958,16 @@ package
                     capture("native-controls");
                     require(list.selectedEntry.row.key == "panelNumber" && list.selectedEntry.row.value == "3" && panelWrites == 1,
                         "panel editing survives disabled, text, key and action rows and adjusts the next numeric row");
+                    require(panelDefinitionReads == 1 && panelIssueReads == 1, "editing a value reads its delta without rebuilding definitions or issues");
+                    ++panelDiagnostics; step = 345; break;
+                case 345:
+                    require(panelDefinitionReads == 1, "a diagnostic-only revision refreshes issues without fetching setting rows");
+                    list.selectedIndex = indexOf("rescan");
+                    for each (var panelAction:Object in panelRows) if (panelAction.key == "rescan") panelAction.message = "Scoped action update";
+                    ++panelActionRevision; step = 347; break;
+                case 347:
+                    require(panelDefinitionReads == 1 && panelIssueReads == 2 && findText(menu,"Scoped action update",true) != null,
+                        "an action-only revision updates the selected action message without reading definitions or diagnostics");
                     list.selectedIndex = indexOf("panelEnum"); step = 218; break;
                 case 218:
                     key(Keyboard.RIGHT); step = 204; break;
@@ -1038,7 +1057,47 @@ package
                     require(sliderClip.mouseChildren && !slider.sliderEnabled, "an unfocused slider allows a press but ignores wheel adjustments");
                     slider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
                     require(list.selectedEntry.row.key == "panelNumber" && slider.dragging && panelWrites == 9, "the first press on another slider starts its drag");
+                    for (var dragTick:int = 0; dragTick < 64; ++dragTick) {
+                        slider.value = dragTick % 10;
+                        slider.dispatchEvent(new Event("Slider::InputChanged", true, true));
+                    }
+                    require(String(list.selectedEntry.row.value) == "3" && panelWrites == 9, "64 native slider ticks preview their value without writing");
                     slider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    require(panelWrites == 10 && list.selectedEntry.row.value == String(slider.value),
+                        "release persists only the final native slider position in one write");
+                    step = 346; break;
+                case 346:
+                    var dragClip:MovieClip = list.FindClipForEntry(indexOf("panelNumber"));
+                    var dragSlider:Object = Object(dragClip).Slider_mc;
+                    var last:int = (int(list.selectedEntry.row.value) + 2) % 10;
+                    var writesBefore:int = panelWrites;
+                    dragSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    dragSlider.value = last;
+                    dragSlider.dispatchEvent(new Event("Slider::InputChanged", true, true));
+                    menu.stage.dispatchEvent(new Event(Event.DEACTIVATE));
+                    require(panelWrites == writesBefore + 1 && list.selectedEntry.row.value == String(last), "deactivation commits the pending slider tick once");
+                    dragSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    require(panelWrites == writesBefore + 1, "a late release after focus loss cannot save the drag again");
+                    step = 348; break;
+                case 348:
+                    dragClip = list.FindClipForEntry(indexOf("panelNumber"));
+                    dragSlider = Object(dragClip).Slider_mc;
+                    var originalValue:String = String(list.selectedEntry.row.value);
+                    var saveInt:Function = Object(menu).BGSCodeObj.setInt;
+                    var failedSaves:int = 0;
+                    Object(menu).BGSCodeObj.setInt = function(mod:String, id:String, value:String):Object {
+                        ++failedSaves; return {ok:false, error:"Drag write rejected"};
+                    };
+                    dragSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    dragSlider.value = (int(originalValue) + 1) % 10;
+                    dragSlider.dispatchEvent(new Event("Slider::InputChanged", true, true));
+                    menu.stage.dispatchEvent(new Event(Event.DEACTIVATE));
+                    require(failedSaves == 1 && list.selectedEntry.row.value == originalValue && findText(menu,"Drag write rejected") != null,
+                        "a failed drag commit restores the published setting and reports the save error");
+                    dragSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    Object(menu).BGSCodeObj.setInt = saveInt;
+                    clickAt(dragClip, 24, 12);
+                    step = 241;
                     break;
                 case 241:
                     panelRows = panelRows.filter(function(row:Object, index:int, source:Array):Boolean { return row.key != "panelNumber"; });
@@ -1140,6 +1199,8 @@ package
                     findNamed(menu,"launcher_0").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_OVER,true));
                     require(findText(menu,"Preview launch failed") != null, "launcher rejection survives hover after the loading card redraws");
                     findNamed(menu,"launcher_1").dispatchEvent(new MouseEvent(MouseEvent.ROLL_OVER));
+                    require(findText(menu,"Preview launch failed") != null, "a redraw under a stationary pointer preserves the keyboard launch result");
+                    findNamed(menu,"launcher_1").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_MOVE,true));
                     require(findText(menu,"Preview launch failed") == null, "selecting a different launcher clears the previous rejection");
                     launchState = "pending";
                     findNamed(menu,"launcher_0").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); break;
@@ -1253,6 +1314,8 @@ package
             if (step == 68) return launcher.locked && launcher.visible;
             if (step == 70) return launcher.visible && !launcher.locked;
             if (step == 200) return indexOf("panelNumber") >= 0;
+            if (step == 345) return panelIssueReads >= 2;
+            if (step == 347) return panelActionReads > 0;
             if (step == 209) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 2;
             if (step == 211) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 3;
             if (step == 223) return launcher.count == 12;
@@ -1286,7 +1349,7 @@ package
         private function startPanelFixture():void
         {
             var bridge:Object = Object(menu).BGSCodeObj;
-            panelBridge = {getRows:bridge.getRows, revision:bridge.revision,
+            panelBridge = {getRows:bridge.getRows, getIssues:bridge.getIssues, revision:bridge.revision, getValueUpdates:bridge.getValueUpdates,
                 setBool:bridge.setBool, setInt:bridge.setInt, setEnum:bridge.setEnum, invokeAction:bridge.invokeAction};
             panelRows = panelBridge.getRows();
             var advanced:Array = panelRows.filter(function(row:Object, index:int, source:Array):Boolean {
@@ -1308,9 +1371,13 @@ package
             choice.title = "Transition order"; binding.title = "Preview shortcut";
             panelRows = panelRows.concat([debug, disabled, number, choice, binding], advanced);
             panelGeneration = 1; panelWrites = 0; panelActions = 0;
-            bridge.getRows = function():Array {
+            panelUpdates = []; panelDiagnostics = panelIssueReads = panelDefinitionReads = panelActionRevision = panelActionReads = 0;
+            bridge.getRows = function(scope:String = ""):Array {
+                if (scope == "actions") ++panelActionReads;
+                else ++panelDefinitionReads;
                 var copies:Array = [];
                 for each (var row:Object in panelRows) {
+                    if (scope == "actions" && row.type != "action") continue;
                     var copy:Object = {};
                     for (var field:String in row) copy[field] = row[field];
                     copy.previewGeneration = panelGeneration;
@@ -1318,7 +1385,9 @@ package
                 }
                 return copies;
             };
-            bridge.revision = function():String { return "panel-" + panelGeneration; };
+            bridge.revision = function():String { return "0:" + panelUpdates.length + ":" + panelActionRevision + ":0:" + panelDiagnostics + ":" + panelGeneration; };
+            bridge.getIssues = function():Array { ++panelIssueReads; return panelBridge.getIssues(); };
+            bridge.getValueUpdates = function(since:String):Array { return panelUpdates.slice(int(since)); };
             bridge.setBool = function(mod:String, key:String, value:Boolean):Object { return savePanelValue(mod, key, value); };
             bridge.setInt = function(mod:String, key:String, value:String):Object { return savePanelValue(mod, key, value); };
             bridge.setEnum = function(mod:String, key:String, value:String):Object { return savePanelValue(mod, key, value); };
@@ -1335,7 +1404,9 @@ package
         {
             for each (var row:Object in panelRows) if (row.mod == mod && row.key == key) {
                 require(row.editable, "disabled panel settings never reach the save bridge");
-                ++panelWrites; row.value = value; return {ok:true};
+                ++panelWrites; row.value = value;
+                panelUpdates.push({mod:mod, key:key, value:value});
+                return {ok:true};
             }
             throw new Error("unexpected panel setting save: " + mod + "/" + key);
         }
@@ -1416,15 +1487,15 @@ package
             }
             return false;
         }
-        private function findText(container:DisplayObjectContainer, text:String):TextField
+        private function findText(container:DisplayObjectContainer, text:String, substring:Boolean = false):TextField
         {
             if (!container.visible) return null;
             for (var i:int = 0; i < container.numChildren; ++i) {
                 var child:DisplayObject = container.getChildAt(i);
                 if (!child.visible) continue;
-                if (child is TextField && TextField(child).text == text) return child as TextField;
+                if (child is TextField && (substring ? TextField(child).text.indexOf(text) >= 0 : TextField(child).text == text)) return child as TextField;
                 if (child is DisplayObjectContainer) {
-                    var result:TextField = findText(child as DisplayObjectContainer, text);
+                    var result:TextField = findText(child as DisplayObjectContainer, text, substring);
                     if (result) return result;
                 }
             }

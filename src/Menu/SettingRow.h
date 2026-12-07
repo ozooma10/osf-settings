@@ -12,7 +12,7 @@ namespace OSFSettings
     struct SettingRow
     {
         std::vector<std::pair<const char*, RowValue>> fields;
-        std::vector<EnumOption> options;
+        std::span<const EnumOption> options; // Borrows from the definition through serialization.
     };
 
     SettingRow MakeSettingRow(const SettingDefinition& setting, const SettingValue& value);

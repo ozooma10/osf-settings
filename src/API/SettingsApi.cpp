@@ -218,11 +218,20 @@ namespace OSFSettings::API
     template <class T>
     Status SettingsApi::ReadText(const char* mod, const char* key, char* out, std::uint32_t capacity, std::uint32_t* required) noexcept
     {
-        if (!required || (!out && capacity)) return Status::InvalidArgument;
-        T value;
-        if (const auto status = Read(mod, key, &value); status != Status::Ok) return status;
-        if constexpr (std::is_same_v<T, EnumValue>) return CopyOut(value.value, out, capacity, required);
-        else return CopyOut(value, out, capacity, required);
+        if (!required || (!out && capacity) || !mod || !IsValidModId(mod) || !key || !*key) return Status::InvalidArgument;
+        if (!m_service.IsReady()) return Status::NotReady;
+        return m_service.InspectSetting(mod, key, false, [&](const auto& setting) {
+            if (!setting) return ToStatus(setting.error());
+            using Definition = std::conditional_t<std::is_same_v<T, EnumValue>, EnumDefinition, StringDefinition>;
+            const auto* definition = std::get_if<Definition>(&setting->definition.definition);
+            if (!definition) return Status::TypeMismatch;
+            const auto& values = setting->mod.values;
+            const auto saved = values.find(key);
+            const T* text = saved == values.end() ? &definition->defaultValue : std::get_if<T>(&saved->second);
+            if (!text) return Status::TypeMismatch;
+            if constexpr (std::is_same_v<T, EnumValue>) return CopyOut(text->value, out, capacity, required);
+            else return CopyOut(*text, out, capacity, required);
+        });
     }
 
     Status SettingsApi::GetKey(const char* mod, const char* key, std::uint32_t* out) noexcept

@@ -112,8 +112,16 @@ int main()
         const auto listener = [](const char*, const char*, void* data) noexcept { ++*static_cast<int*>(data); };
         expect(input.Register("example", "advance", listener, &count) == SettingsError::None, "advance callback registered");
         enable("inspect", true);
+        static unsigned gameplayChecks{};
+        const auto deny = +[] { ++gameplayChecks; return false; };
+        std::string resolved;
+        expect(!context.Resolve(0, 0, 32, 1, 0, true, resolved, deny) &&
+            !context.Resolve(0, 0, 75, 1, 0, true, resolved, deny) && !gameplayChecks,
+            "ambiguous and unbound presses skip the engine gameplay check");
         expect(!button(1) && !button(0) && count == 0, "an enabled binding without a listener still conflicts");
         enable("inspect", false);
+        expect(!context.Resolve(0, 0, 32, 1, 0, true, resolved, deny) && gameplayChecks == 1,
+            "a uniquely bound fresh press still respects the gameplay gate");
         expect(input.Register("example", "inspect", listener, &count) == SettingsError::None, "inspect callback registered");
         enable("advance", false);
         expect(!button(1), "inactive passes down");

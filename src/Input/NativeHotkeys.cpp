@@ -64,7 +64,7 @@ namespace OSFSettings::NativeHotkeys
         // Native identities must exist before ControlMap loads, including optional extensions
         // whose hosts can register and unregister later.
         HotkeyInputState::Declarations declarations;
-        for (const auto& mod : SettingsService::Get().Snapshot()) {
+        for (const auto& mod : SettingsService::Get().SnapshotMetadata(SettingsService::Metadata::Hotkeys)) {
             auto& targets = declarations[mod.schema.id];
             for (const auto& hotkey : mod.schema.hotkeys) {
                 const auto event = EventName(mod.schema.id, hotkey.id);

@@ -31,6 +31,7 @@ package
         // The first MainGameplay entry for each action name, rebuilt with entries.
         private var actions:Object = {};
         private var definitions:Array = [];
+        private var populatedRevision:uint;
         private var seenRemapping:Boolean = false;
         private var cancelled:Boolean = false;
         private var clearing:Boolean = false;
@@ -109,14 +110,17 @@ package
 
         public function populate(rows:Array):void
         {
+            if (definitions == rows && populatedRevision == revision) return;
             definitions = rows;
+            populatedRevision = revision;
             for each (var row:Object in rows) {
                 if (row.type != "hotkey") continue;
                 var native:Object = actions.hasOwnProperty(row.action) ? actions[row.action] : null;
                 row.editable = Boolean(native && !native.bReadOnly);
                 row.value = native ? KeybindingsData.bindingText(native.MainBinding) : "";
                 row.alternate = native && showAlternate ? KeybindingsData.bindingText(native.AltBinding) : "";
-                if (!native) row.hint = tr("bindings.unavailableAction");
+                if (!("bindingHint" in row)) row.bindingHint = row.hint;
+                row.hint = native ? row.bindingHint : tr("bindings.unavailableAction");
                 if (native) {
                     // Keep the data model's slot/glyph data intact.
                     var item:Object = {};

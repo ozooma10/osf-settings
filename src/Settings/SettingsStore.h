@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <optional>
 #include <functional>
+#include <expected>
+#include <mutex>
 
 namespace OSFSettings
 {
@@ -24,11 +26,17 @@ namespace OSFSettings
 
         void LoadAll(const std::filesystem::path& schemaDir, const std::filesystem::path& valuesDir);
         std::optional<SettingValue> GetValue(std::string_view mod, std::string_view key) const;
+        struct Setting
+        {
+            const ModSettings& mod;
+            const SettingDefinition& definition;
+            SettingValue Value() const;
+        };
+        std::expected<Setting, Error> Lookup(std::string_view mod, std::string_view key, bool folded = false) const;
         SetResult Set(std::string_view mod, std::string_view key, SettingValue value);
         SetResult Reset(std::string_view mod, std::string_view key);
         SetResult ResetMod(std::string_view mod);
         const ModSettings* FindMod(std::string_view mod) const;
-        ModSettings* FindMod(std::string_view mod);
         using Save = std::function<bool(const SettingValues&)>;
         Error RegisterProvider(ModSettings mod, Save save, std::uint64_t& registration);
         std::optional<std::string> UnregisterProvider(std::uint64_t registration);
@@ -40,9 +48,25 @@ namespace OSFSettings
         const std::vector<SettingsLoadError>& LoadErrors() const { return m_loadErrors; }
 
     private:
+        friend class SettingsService;
+        struct Record
+        {
+            std::size_t position{};
+            SettingKeyIndex keys;
+            std::mutex writer;
+        };
+        std::map<std::string, Record, std::less<>> m_records;
+        struct SavedEdit
+        {
+            SetResult result;
+            std::optional<SettingValues> values; // Present only after a successful change to persistence.
+            bool affectsBindings{}; // Set for key controls and whole-mod edits.
+        };
+        // Caller pins the registry and serializes writers of this mod until publication.
+        SavedEdit SaveEdit(const Record& record, std::optional<std::string_view> key, std::optional<SettingValue> value) const;
+        SetResult Edit(std::string_view mod, std::optional<std::string_view> key, std::optional<SettingValue> value);
         // Points every schema's page at the mod that owns the page its controls appear on.
         void ResolvePages();
-        SetResult Commit(ModSettings& mod, SettingValues proposed, bool changed);
         std::vector<ModSettings> m_mods;
         std::vector<SettingsLoadError> m_loadErrors;
         std::filesystem::path m_valuesDir;

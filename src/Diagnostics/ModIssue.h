@@ -38,9 +38,8 @@ namespace OSFSettings
         bool operator==(const ModIssue&) const = default;
     };
 
-    std::string IssueModName(const ModIssue& issue, std::span<const ModSettings> settings);
     // Plain text a player can paste into a bug report; empty fields are omitted.
-    std::string IssueReport(const ModIssue& issue, std::span<const ModSettings> settings, std::string_view pluginVersion);
+    std::string IssueReport(const ModIssue& issue, const std::string& reporter, std::string_view pluginVersion);
 
     // OSF owns these reports so a mod's own ClearMod cannot hide a broken schema.
     std::vector<ModIssue> SchemaLoadIssues(std::span<const SettingsLoadError> errors);

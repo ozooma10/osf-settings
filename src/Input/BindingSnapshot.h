@@ -4,6 +4,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace OSFSettings
@@ -28,31 +29,39 @@ namespace OSFSettings
 
         std::uint32_t Begin()
         {
-            std::scoped_lock lock(m_mutex);
-            m_value = { m_value.generation + 1, Status::Loading, {} };
-            return m_value.generation;
+            return NextGeneration(Status::Loading);
         }
         void Publish(std::uint32_t generation, Status status, std::vector<BindingRecord> records = {})
         {
+            auto publication = std::make_shared<const Value>(Value{ generation, status, std::move(records) });
             std::scoped_lock lock(m_mutex);
-            if (generation == m_value.generation) {
-                m_value = { generation, status, std::move(records) };
-            }
+            if (generation == m_value->generation) m_value.swap(publication);
         }
-        Value Read() const
+        std::shared_ptr<const Value> Read() const
         {
             std::scoped_lock lock(m_mutex);
             return m_value;
         }
         void Invalidate()
         {
-            std::scoped_lock lock(m_mutex);
-            m_value = { m_value.generation + 1, Status::Unavailable, {} };
+            NextGeneration(Status::Unavailable);
         }
 
     private:
+        std::uint32_t NextGeneration(Status status)
+        {
+            auto next = std::make_shared<Value>();
+            next->status = status;
+            std::shared_ptr<const Value> retired;
+            {
+                std::scoped_lock lock(m_mutex);
+                next->generation = m_value->generation + 1;
+                retired = std::exchange(m_value, next);
+            }
+            return next->generation;
+        }
         mutable std::mutex m_mutex;
-        Value m_value;
+        std::shared_ptr<const Value> m_value{std::make_shared<const Value>()};
     };
 
     std::uint32_t RequestBindingSnapshot(const std::shared_ptr<BindingSnapshot>& mailbox);

@@ -20,6 +20,7 @@ package
         private var previousVisible:Array;
         private var previousSelection:Object;
         private var previousFilter:int;
+        private var usage:Object;
         private static var names:Object = {};
         public function KeyboardMap(select:Function)
         {
@@ -89,21 +90,17 @@ package
         public function update(rows:Array, visibleRows:Array, selected:Object, filter:int):void
         {
             if (previousRows == rows && previousVisible == visibleRows && previousSelection == selected && previousFilter == filter) return;
-            previousRows = rows; previousVisible = visibleRows; previousSelection = selected; previousFilter = filter;
-            var visibleSet:Dictionary = new Dictionary(), usage:Object = {};
-            for each (var row:Object in visibleRows) visibleSet[row] = true;
-            // Accumulate usage once instead of scanning every binding for every key.
-            for each (row in rows) {
-                var flags:uint = 1 | (row.mod ? 2 : 0) | (visibleSet[row] ? 4 : 0) | (row == selected ? 8 : 0);
-                for each (var record:Object in row.records) {
-                    if (!KeybindingsData.bound(record.key)) continue;
-                    var recordFlags:uint = flags | (record.visibleInControls === false ? 32 : 0);
-                    if (record.device == 0) mark(usage, record.key, recordFlags);
-                    if (record.device != 2 && KeybindingsData.modified(record.modifier)) mark(usage, record.modifier, recordFlags);
-                }
+            if (previousRows != rows || previousVisible != visibleRows) {
+                usage = {};
+                var visibleSet:Dictionary = new Dictionary();
+                for each (var row:Object in visibleRows) visibleSet[row] = true;
+                for each (row in rows) markRow(usage, row, 1 | (row.mod ? 2 : 0) | (visibleSet[row] ? 4 : 0));
             }
+            previousRows = rows; previousVisible = visibleRows; previousSelection = selected; previousFilter = filter;
+            var highlight:Object = {};
+            if (selected) markRow(highlight, selected, 8);
             for each (var key:Object in keys) {
-                flags = uint(usage[key.code]) | (filter == key.code ? 16 : 0);
+                var flags:uint = uint(usage[key.code]) | uint(highlight[key.code]) | (filter == key.code ? 16 : 0);
                 if (key.state === flags) continue;
                 key.state = flags;
                 var owned:Boolean = Boolean(flags & 1), mod:Boolean = Boolean(flags & 2), shown:Boolean = Boolean(flags & 4);
@@ -123,6 +120,15 @@ package
                     clip.graphics.lineStyle(); clip.graphics.beginFill(reserved ? MenuPalette.active.reserved : mod ? modMark : MenuPalette.active.muted);
                     clip.graphics.drawRect(4,key.height - 5,key.width - 8,3); clip.graphics.endFill();
                 }
+            }
+        }
+        private function markRow(target:Object, row:Object, flags:uint):void
+        {
+            for each (var record:Object in row.records) {
+                if (!KeybindingsData.bound(record.key)) continue;
+                var recordFlags:uint = flags | (record.visibleInControls === false ? 32 : 0);
+                if (record.device == 0) mark(target, record.key, recordFlags);
+                if (record.device != 2 && KeybindingsData.modified(record.modifier)) mark(target, record.modifier, recordFlags);
             }
         }
         private function mark(usage:Object, code:uint, flags:uint):void

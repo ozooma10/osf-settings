@@ -76,7 +76,9 @@ package
         }
         public function show(row:Object, top:Number, editing:Boolean):void
         {
-            var value:* = row && row.type == "enum" ? row.value : undefined;
+            // The bridge updates these fields in place between schema publications.
+            var value:* = row && row.type == "enum" ? row.value : row && row.type == "action" ? row.message :
+                row && row.type == "hotkey" ? row.hint : undefined;
             if (selected == row && selectedValue === value && wasEditing == editing && previousTop == top) return;
             var scroll:int = selected && row && selected.mod == row.mod && selected.key == row.key ? detailHint.scrollV : 1;
             selected = row; selectedValue = value; wasEditing = editing; previousTop = top;

@@ -39,7 +39,10 @@ package
         private var changed:Function;
         private var leaveSearch:Function;
         private var definitions:Array = [];
+        private var definitionSignature:String = "";
+        private var nativeSignature:String = "";
         private var publishedRecords:Array;
+        private var waitingRecords:Array;
         private var sources:Array = defaultSources();
         private var generation:uint;
         private var revision:uint;
@@ -124,15 +127,18 @@ package
         }
         public function updateDefinitions(metadata:Array):void
         {
-            var previousDefinitions:Array = definitions;
             var current:Array = metadata.filter(function(row:Object, index:int, source:Array):Boolean {
                 return row.contextualAction || row.type == "hotkey" && row.registered;
             });
-            var different:Boolean = signature(current, true) != signature(definitions, true);
+            var combined:String = signature(current, true);
             definitions = current;
-            if (!different) return;
+            if (combined == definitionSignature) return;
+            definitionSignature = combined;
+            var nativeOnly:String = signature(current, false);
+            var sameNative:Boolean = nativeSignature == nativeOnly;
+            nativeSignature = nativeOnly;
             // Only contextual rows changed: rejoin the last Controls publication instead of requesting a new one.
-            if (visible && state == "ready" && publishedRecords && signature(current, false) == signature(previousDefinitions, false)) {
+            if (visible && state == "ready" && publishedRecords && sameNative) {
                 publish(publishedRecords);
                 return;
             }
@@ -172,6 +178,7 @@ package
         {
             // Keep the published rows visible until their replacement is ready.
             revision = editor.revision; state = "loading";
+            waitingRecords = null;
             generation = bridge.requestBindings(); requestedAt = getTimer(); nextPoll = 0;
         }
         public function advance(busy:Boolean):void
@@ -182,16 +189,19 @@ package
             if (revision != editor.revision) request();
             if (state != "loading" || getTimer() < nextPoll) return;
             nextPoll = getTimer() + 100;
-            var snapshot:Object = bridge.pollBindings();
+            // A ready numeric map can arrive before Controls. Keep it through this
+            // generation so each ready payload crosses the bridge at most once.
+            var snapshot:Object = waitingRecords ? null : bridge.pollBindings();
             if (snapshot && snapshot.generation == generation && snapshot.state != "loading") {
-                if (snapshot.state == "ready" && editor.ready) {
-                    if (gamepad != editor.gamepad) selectedKey = -1;
-                    gamepad = editor.gamepad;
-                    keyboard.visible = !gamepad;
-                    content.y = gamepad ? KEYBOARD_TOP - COLUMNS_TOP : 0;
-                    state = "ready"; publish(snapshot.records); changed(); return;
-                }
+                if (snapshot.state == "ready") waitingRecords = snapshot.records;
                 if (snapshot.state == "unavailable") { rows = []; state = "unavailable"; changed(); return; }
+            }
+            if (waitingRecords && editor.ready) {
+                if (gamepad != editor.gamepad) selectedKey = -1;
+                gamepad = editor.gamepad;
+                keyboard.visible = !gamepad;
+                content.y = gamepad ? KEYBOARD_TOP - COLUMNS_TOP : 0;
+                state = "ready"; publish(waitingRecords); waitingRecords = null; changed(); return;
             }
             if (getTimer() - requestedAt > 5000) { rows = []; state = "unavailable"; changed(); }
         }

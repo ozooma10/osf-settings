@@ -92,7 +92,9 @@ thread-safe settings service. It does not access engine-owned UI objects there.
 `valuesDirectory` identifies the isolated store. `openKeyCode` comes from the actual main ControlMap binding sampled on the verified
 game-thread drain. `testHotkeyCode` samples the main `learning/testHotkey` binding,
 and `freeTestKey` selects an unused keyboard key from F6/F7/F8/F11 in MainGameplay
-(255 means none). `ui.capture.saving` tracks the native save in progress.
+(255 means none). `activeInputContexts` records the context stack sampled with those bindings.
+`openingKeyQueueEdges` records translations of the configured opening key before the menu handler filters them.
+`ui.capture.saving` tracks the native save in progress.
 `hotkeyInput` and `menuInput` record normal native callbacks and
 include `sequence` and initial-down `pressSequence`. `learning` contains typed values
 from the settings service. `ui` contains the selected mod/group/setting, visible row
