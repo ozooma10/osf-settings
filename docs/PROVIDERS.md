@@ -10,6 +10,4 @@ The save callback receives a complete normalized flat value object. Return true 
 
 `SubscribeKey` observes a key setting's gameplay press without consuming it or installing a ControlMap action. It can be registered before the setting exists. Changes to the binding take effect on the next press; shared hotkey blocks and gameplay/menu gates apply. Callbacks run inline on input dispatch and should return promptly. Unsubscribe waits for an in-flight callback; self-unsubscribe is supported. A provider may use ordinary value subscriptions independently.
 
-Starfield can handle a key before an observer receives it. F9 is the default quickload key. To keep quickload and use the mod shortcut, open the mod’s settings page, select the key setting and assign a free key.
-
 Key schemas may opt into `allowMouse: true` to accept the five physical mouse buttons. Defaults may use `MOUSE1` through `MOUSE5`, or VK integers `1, 2, 4, 5, 6`. The default remains keyboard-only. Mouse capture releases input back to the menu after the candidate button is released so the confirmation controls still work.
