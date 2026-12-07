@@ -12,6 +12,7 @@ namespace
     const NativeHotkeys::Action action{ "sample/toggleFeature", "sample", "toggleFeature", std::nullopt };
     const NativeHotkeys::Action second{ "sample/second", "sample", "second", std::nullopt };
     const NativeHotkeys::Action menu{ "sample/openMenu", "sample", "openMenu", "SampleMenu" };
+    const NativeHotkeys::Action otherMenu{ "sample/otherMenu", "sample", "otherMenu", "OtherMenu" };
 
     struct Receiver
     {
@@ -123,9 +124,20 @@ int main()
 
         check(another.events == std::vector<std::string>{"sample/second"} && one.events.size() == 3,
             "hotkey identity isolates delivery");
+        check(!input.ProcessButton(key + 2, menu, 0, 1) && !input.ProcessButton(key + 2, menu, 1, 1),
+            "unpaired menu release and repeat cannot activate");
         check(!input.ProcessButton(key + 2, menu, 1, 0) &&
             !input.ProcessButton(key + 2, menu, 1, 1) &&
             input.ProcessButton(key + 2, menu, 0, 1), "menu hotkeys still activate on paired release");
+        input.ProcessButton(key + 2, menu, 1, 0);
+        check(!input.ProcessButton(key + 2, otherMenu, 0, 1) && !input.ProcessButton(key + 2, menu, 0, 1),
+            "a changed action on the same key cannot inherit the previous press");
+        input.ProcessButton(key + 2, menu, 1, 0);
+        check(!input.ProcessButton(key + 3, menu, 0, 1) && input.ProcessButton(key + 2, menu, 0, 1),
+            "a different physical key cannot borrow the held action");
+        input.ProcessButton(key + 2, menu, 1, 0);
+        check(!input.ProcessButton(key + 2, menu, 0, -1) && !input.ProcessButton(key + 2, menu, 0, 1),
+            "cancelled menu release discards the pending press");
 
         press();
         input.ProcessButton(key + 2, menu, 1, 0);

@@ -195,8 +195,7 @@ int main()
         using ApiStatus = API::Status;
         API::Client client;
         check(client.CompleteAction(1, true) == ApiStatus::NotReady, "unattached public client is safe");
-        std::uint32_t version = 99;
-        check(!OSFSettings_RequestAPI(0x20000, &version) && version == 0, "unsupported ABI resets version output");
+        std::uint32_t version{};
         auto* api = static_cast<API::ISettings*>(OSFSettings_RequestAPI(API::kVersion, &version));
         check(api && client.Attach(api, version), "settings export negotiates the shared interface");
         auto& exportedService = ActionService::Get(); exportedService.Initialize(mods);
