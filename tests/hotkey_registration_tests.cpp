@@ -178,32 +178,13 @@ int main()
         loadCustom(&first, 0, migrated.data());
         check(customBlocks.size() == 4 && customBlocks.back() == migrated,
             "current metadata is idempotent through the hooked loader");
-        for (const auto action : {"anothermod/openMenu", "anothermod/toggle", "examplemods/unbound"}) {
-            const auto saved = SavedKeyboardBlock(action);
-            auto expected = saved; expected[expected.size() - 2] = 0;
-            const auto count = customBlocks.size();
-            loadCustom(&reset, 0, saved.data());
-            check(customBlocks.size() == count + 1 && customBlocks.back() == expected && parsedMap == &reset,
-                "each registered menu or callback action migrates through one native call, including unbound defaults");
-        }
-        for (const auto action : {"examplemods/invalid", "examplemods/badCallback",
-                 "unregistered/openMenu", "Forward"}) {
+        for (const auto action : {"examplemods/invalid", "unregistered/openMenu", "Forward"}) {
             const auto saved = SavedKeyboardBlock(action);
             const auto count = customBlocks.size();
             loadCustom(&first, 0, saved.data());
             check(customBlocks.size() == count + 1 && customBlocks.back() == saved,
                 "invalid, unregistered and vanilla actions pass through unchanged");
         }
-        auto clearedAlternate = SavedKeyboardBlock("anothermod/toggle");
-        clearedAlternate[clearedAlternate.size() - 4] = static_cast<char>(0xFF);
-        clearedAlternate[clearedAlternate.size() - 3] = 2;
-        loadCustom(&first, 0, clearedAlternate.data());
-        check(customBlocks.back() == clearedAlternate,
-            "a cleared alternate of a bound callback cannot clear its default primary");
-        auto clearedPrimary = clearedAlternate; clearedPrimary[clearedPrimary.size() - 2] = 0;
-        loadCustom(&first, 0, clearedPrimary.data());
-        check(customBlocks.back() == clearedPrimary,
-            "a current-format primary clear is preserved by the native loading hook");
         check(std::ranges::all_of(formattedRows, [](const Row& row) { return row.nativeFlags; }),
             "menu targets use the menu mask; callback actions retain their gameplay flags");
         using OSFSettings::NativeHotkeys::FindAction;

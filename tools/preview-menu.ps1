@@ -5,7 +5,6 @@ param(
     [string]$GameExecutable,
     [switch]$LargeText,
     [string]$ThemeDirectory,
-    [switch]$Scrolling,
     [switch]$Design,
     [switch]$Issues,
     [switch]$BuildOnly,
@@ -28,7 +27,6 @@ $schemas = @((Join-Path $repo 'data/SFSE/Plugins/OSF/Settings/schemas/learning.j
 if ($Design) {
     $schemas = @((Join-Path $repo 'tests/menu/design-preview.json'), (Join-Path $repo 'tests/menu/design-addon.json'))
 }
-if ($Scrolling) { $schemas += Join-Path $repo 'tests/menu/scrolling.json' }
 if ($Watch -and $BuildOnly) { throw 'Use either -Watch or -BuildOnly.' }
 if (-not (Test-Path -LiteralPath $InterfaceArchive)) { throw "Interface archive missing: $InterfaceArchive. Supply -InterfaceArchive with your installation's path." }
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw 'Python 3.9+ is required to read the local game archive.' }
