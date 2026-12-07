@@ -10,12 +10,14 @@ package
         private static const STARFIELD:String = "gameplay/starfield";
         private var manager:Object;
         private var global:Object;
-        private var sources:Array;
+        private var sourceMasks:Array = [];
+        private var sourcesByMask:Dictionary = new Dictionary();
         private var bridge:Object;
         private var changed:Function;
         private var text:TextField = new TextField();
         private var entries:Array = [];
         public var rows:Array = [];
+        public var published:Boolean = false;
 
         public function NativeGameplayOptions(definition:Function, bridge:Object, notify:Function)
         {
@@ -24,7 +26,11 @@ package
             manager = definition("Shared.AS3.Data.BSUIDataManager");
             global = definition("Shared.GlobalFunc");
             this.bridge = bridge;
-            sources = bridge.getGameplaySources() as Array || [];
+            for each (var source:Object in bridge.getGameplaySources()) {
+                var mask:uint = uint(source.mask);
+                if (!sourcesByMask[mask]) { sourceMasks.push(mask); sourcesByMask[mask] = new Dictionary(); }
+                if (!sourcesByMask[mask][uint(source.prefix)]) sourcesByMask[mask][uint(source.prefix)] = source;
+            }
             changed = notify;
             manager.Subscribe("PEOData", updated);
             manager.dispatchEvent(new Event("SettingsPanel_OpenSettings", true));
@@ -39,8 +45,10 @@ package
 
         private function sourceFor(id:uint):Object
         {
-            for each (var source:Object in sources)
-                if (uint(id & uint(source.mask)) == uint(source.prefix)) return source;
+            for each (var mask:uint in sourceMasks) {
+                var source:Object = sourcesByMask[mask][uint(id & mask)];
+                if (source) return source;
+            }
             return null;
         }
 
@@ -53,6 +61,7 @@ package
         {
             var data:Object = Object(event).data;
             entries = data && data.aGeneralSettingsList is Array ? data.aGeneralSettingsList : [];
+            if (entries.length) published = true;
             rows = [];
             var seen:Dictionary = new Dictionary(), groups:Dictionary = new Dictionary();
             var section:String = "", sectionKeys:Dictionary = new Dictionary();

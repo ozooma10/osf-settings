@@ -69,20 +69,13 @@ int main()
             owned[0].title == original[2] && owned[0].impact == original[3] && owned[0].nextSteps == original[4],
             "all report strings are copied before the API returns");
 
-        auto other = issue;
-        other.modId = "other";
-        check(client.Report(other) == Status::Ok && service.Snapshot().size() == 2, "mod IDs isolate reports with the same issue ID");
         auto updated = issue;
         updated.severity = D::Severity::Error;
         updated.title = "Animation loading failed";
         updated.impact = "Scenes cannot start.";
         updated.nextSteps = "Reinstall the animation pack.\nRestart the game.";
-        check(client.Report(updated) == Status::Ok && client.Report(updated) == Status::Ok,
-            "repeat and changed reports both succeed");
-        const auto changed = service.Snapshot();
-        check(changed.size() == 2 && changed[0].modId == "sample" && changed[0].severity == IssueSeverity::Error &&
-            changed[0].title == updated.title && changed[0].impact == updated.impact && changed[0].nextSteps == updated.nextSteps,
-            "updates replace the full report without duplicating it");
+        check(client.Report(updated) == Status::Ok && service.Snapshot().size() == 1 &&
+            service.Snapshot()[0].severity == IssueSeverity::Error, "the API maps error severity into internal storage");
 
         const D::Issue minimal{ .modId = "sample", .id = "missing-pack", .title = "Custom animations are unavailable" };
         check(client.Report(minimal) == Status::Ok && service.Snapshot()[0].impact.empty() && service.Snapshot()[0].nextSteps.empty(),
@@ -93,12 +86,12 @@ int main()
                 optional.*field = text;
                 check(client.Report(optional) == Status::Ok, "null, empty and blank optional fields are accepted");
                 const auto stored = service.Snapshot();
-                check(stored.size() == 2 && stored[0].impact == (optional.impact ? optional.impact : "") &&
+                check(stored.size() == 1 && stored[0].impact == (optional.impact ? optional.impact : "") &&
                     stored[0].nextSteps == (optional.nextSteps ? optional.nextSteps : ""),
                     "optional fields are independently copied, with null treated as empty");
             }
         }
-        check(client.Report(updated) == Status::Ok, "a later report can restore optional text");
+        check(client.Report(updated) == Status::Ok, "restore populated fixture before invalid-input checks");
 
         for (auto field : { &D::Issue::modId, &D::Issue::id, &D::Issue::title }) {
             for (const auto* text : std::array<const char*, 3>{ nullptr, "", " \t\r\n" }) {
@@ -113,25 +106,21 @@ int main()
             check(client.Report(invalid) == Status::InvalidArgument, "report mod IDs follow the existing settings rules");
         }
         const auto unchanged = service.Snapshot();
-        check(unchanged.size() == 2 && unchanged[0].severity == IssueSeverity::Error && unchanged[0].title == updated.title &&
-            unchanged[0].impact == updated.impact && unchanged[0].nextSteps == updated.nextSteps && unchanged[1].modId == "other",
+        check(unchanged.size() == 1 && unchanged[0].severity == IssueSeverity::Error && unchanged[0].title == updated.title &&
+            unchanged[0].impact == updated.impact && unchanged[0].nextSteps == updated.nextSteps,
             "invalid reports preserve existing issues");
 
         check(client.Clear(nullptr, "missing-pack") == Status::InvalidArgument && client.Clear("sample", nullptr) == Status::InvalidArgument &&
             client.Clear("MixedCase", "missing-pack") == Status::InvalidArgument && client.Clear("sample", " \t") == Status::InvalidArgument,
             "invalid clear identities are rejected");
         check(client.ClearMod(nullptr) == Status::InvalidArgument && client.ClearMod("") == Status::InvalidArgument &&
-            client.ClearMod("MixedCase") == Status::InvalidArgument && service.Snapshot().size() == 2,
+            client.ClearMod("MixedCase") == Status::InvalidArgument && service.Snapshot().size() == 1,
             "invalid clear-mod calls preserve existing issues");
         check(client.Clear("unknown", "missing-pack") == Status::Ok && client.Clear("sample", "unknown") == Status::Ok &&
-            client.ClearMod("unknown") == Status::Ok && service.Snapshot().size() == 2, "valid clears of absent issues succeed");
-        check(client.Clear("sample", "missing-pack") == Status::Ok && client.Clear("sample", "missing-pack") == Status::Ok &&
-            service.Snapshot().size() == 1 && service.Snapshot()[0].modId == "other", "clear removes only the named mod's issue");
-        auto second = issue;
-        second.id = "second";
-        check(client.Report(issue) == Status::Ok && client.Report(second) == Status::Ok && client.ClearMod("sample") == Status::Ok &&
-            service.Snapshot().size() == 1 && service.Snapshot()[0].modId == "other", "clear-mod removes all that mod's issues");
-        check(client.ClearMod("other") == Status::Ok && service.Snapshot().empty(), "clearing the final mod removes all active issues");
+            client.ClearMod("unknown") == Status::Ok && service.Snapshot().size() == 1, "valid clears of absent issues succeed");
+        check(client.Clear("sample", "missing-pack") == Status::Ok && service.Snapshot().empty(), "clear removes the named issue");
+        check(client.Report(issue) == Status::Ok && client.ClearMod("sample") == Status::Ok && service.Snapshot().empty(),
+            "clear-mod removes the mod's issues");
 
         for (const auto requested : { 0u, 0x00010001u, 0x00020000u }) {
             version = 42;

@@ -385,8 +385,7 @@ int main()
         std::uint32_t version{};
         auto* exported = static_cast<API::ISettings*>(OSFSettings_RequestAPI(API::kVersion, &version));
         check(exported && version == API::kVersion &&
-            !OSFSettings_RequestAPI(API::kVersion + 1, nullptr), "existing pre-launch ABI negotiation");
-        check(exported->ReadRegistry(nullptr, Capture::OnRegistry, &errors) == Status::NotReady && errors.calls == 0,
+            exported->ReadRegistry(nullptr, Capture::OnRegistry, &errors) == Status::NotReady && errors.calls == 0,
             "exported interface dispatches the appended registry slot");
         std::cout << checks << " registry API checks passed\n";
         return 0;

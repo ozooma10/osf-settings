@@ -1,6 +1,8 @@
 #include "HotkeyInputState.h"
+#include "KeyNames.h"
 #include "Settings/SettingValue.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace OSFSettings
@@ -18,13 +20,20 @@ namespace OSFSettings
         m_initialized = true;
     }
 
+    HotkeyInputState::Subscribers& HotkeyInputState::EditSubscribers(const std::string& event)
+    {
+        auto& group = m_subscribers[event];
+        group = group ? std::make_shared<Subscribers>(*group) : std::make_shared<Subscribers>();
+        return *group;
+    }
+
     SettingsError HotkeyInputState::Register(std::string_view mod, std::string_view id, Callback callback, void* context)
     {
         if (mod.empty() || id.empty() || !callback) return SettingsError::InvalidArgument;
         std::lock_guard lock(m_mutex);
         const auto result = Validate(mod, id);
         if (result != SettingsError::None) return result;
-        m_callbacks[NativeHotkeys::EventName(mod, id)].push_back({ callback, context });
+        EditSubscribers(NativeHotkeys::EventName(mod, id)).native.push_back({ callback, context });
         return SettingsError::None;
     }
 
@@ -50,6 +59,7 @@ namespace OSFSettings
         auto observer = std::make_shared<Observer>();
         observer->action = NativeHotkeys::EventName(mod, id);
         observer->callback = std::move(callback);
+        EditSubscribers(observer->action).observers.push_back(observer);
         m_observers.emplace(m_nextSubscription, std::move(observer));
         out = m_nextSubscription++;
         return SettingsError::None;
@@ -61,6 +71,9 @@ namespace OSFSettings
         const auto found = m_observers.find(subscription);
         if (found == m_observers.end()) return false;
         found->second->active.store(false);
+        auto& group = EditSubscribers(found->second->action);
+        std::erase(group.observers, found->second);
+        if (group.native.empty() && group.observers.empty()) m_subscribers.erase(found->second->action);
         m_observers.erase(found);
         return true;
     }
@@ -70,6 +83,7 @@ namespace OSFSettings
         std::lock_guard lock(m_mutex);
         const auto block = m_nextBlock++;
         m_blocks.insert(block);
+        m_blocked.store(true);
         m_pressed.clear();
         return block;
     }
@@ -77,13 +91,15 @@ namespace OSFSettings
     bool HotkeyInputState::ReleaseBlock(Block block)
     {
         std::lock_guard lock(m_mutex);
-        return m_blocks.erase(block) != 0;
+        const bool released = m_blocks.erase(block) != 0;
+        m_blocked.store(!m_blocks.empty());
+        return released;
     }
 
-    bool HotkeyInputState::Blocked()
+    bool HotkeyInputState::HasListener(std::string_view event)
     {
         std::lock_guard lock(m_mutex);
-        return !m_blocks.empty();
+        return m_subscribers.contains(event);
     }
 
     void HotkeyInputState::ResetHeldButtons()
@@ -97,40 +113,35 @@ namespace OSFSettings
     {
         if (device == 0) {
             if (!key || key >= KeyBinding::Unbound) return false;
+        } else if (device == 1) {
+            if (!action.contextual || !MouseVirtualKey(key)) return false;
         } else if (device == 2) {
-            // Native controller masks, plus the engine's two trigger IDs.
-            switch (key) {
-            case 1: case 2: case 4: case 8: case 9: case 10:
-            case 0x10: case 0x20: case 0x40: case 0x80: case 0x100: case 0x200:
-            case 0x1000: case 0x2000: case 0x4000: case 0x8000: break;
-            default: return false;
-            }
+            if (!IsGamepadButton(key)) return false;
         } else return false;
         const std::array identity{ device, instance, key };
+        // Callback actions only fire on a fresh press, so held and release events skip the visibility lookup.
+        if (!action.menu && (!(value > 0) || heldSeconds != 0)) return false;
+        const bool visible = action.IsVisible();
 
         std::unique_lock lock(m_mutex);
+        if (!visible) {
+            const auto held = m_pressed.find(identity);
+            if (held != m_pressed.end() && held->second == action.event) m_pressed.erase(held);
+            return false;
+        }
         if (!m_blocks.empty()) return false;
         if (!action.menu) {
-            if (!(value > 0) || heldSeconds != 0) return false;
-            const auto callbacks = m_callbacks.find(action.event);
-            std::vector<Listener> listeners;
-            if (callbacks != m_callbacks.end()) {
-                listeners = callbacks->second;
-            }
-            std::vector<std::shared_ptr<Observer>> observers;
-            for (const auto& [token, observer] : m_observers) {
-                if (observer->action == action.event) {
-                    observers.push_back(observer);
-                }
-            }
-            if (listeners.empty() && observers.empty()) return false;
+            const auto found = m_subscribers.find(action.event);
+            if (found == m_subscribers.end()) return false;
+            // Registrations during callbacks copy this one group. Normal dispatch allocates nothing.
+            const auto subscribers = found->second;
             lock.unlock();
-            for (const auto& observer : observers) {
+            for (const auto& observer : subscribers->observers) {
                 if (observer->active.load()) {
                     observer->callback();
                 }
             }
-            for (const auto& listener : listeners) {
+            for (const auto& listener : subscribers->native) {
                 listener.callback(action.mod.c_str(), action.id.c_str(), listener.context);
             }
             return true;

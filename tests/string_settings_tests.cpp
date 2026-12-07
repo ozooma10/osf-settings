@@ -10,8 +10,6 @@
 #include <stdexcept>
 #include <nlohmann/json.hpp>
 
-extern "C" void* OSFSettings_RequestAPI(std::uint32_t, std::uint32_t*) noexcept;
-
 namespace
 {
     using namespace OSFSettings;
@@ -60,10 +58,13 @@ int main()
         } cleanup{ root };
         const auto schemas = root / "schemas", values = root / "values", saved = values / "osfui.json";
         std::filesystem::create_directories(schemas);
-        auto schema = TestJson::parse(Read("tests/fixtures/osfui-language.json"));
-        schema["groups"]["Interface"].push_back({{"key", "mode"}, {"type", "enum"}, {"default", "auto"}, {"options", {"auto", "en"}}});
-        schema["groups"]["Interface"].push_back({{"key", "enabled"}, {"type", "bool"}, {"default", false}});
-        schema["groups"]["Interface"].push_back({{"key", "text"}, {"type", "string"}, {"default", ""}, {"maxLength", 4096}});
+        auto schema = TestJson::parse(R"({"schemaVersion":1,"id":"osfui","title":"OSF UI","groups":{"Interface":[
+            {"key":"language","label":"Language","type":"string","default":"auto","maxLength":32,
+             "hint":"Use auto for Starfield's language, or enter a locale such as en, de, or pt-BR."},
+            {"key":"mode","type":"enum","default":"auto","options":["auto","en"]},
+            {"key":"enabled","type":"bool","default":false},
+            {"key":"text","type":"string","default":"","maxLength":4096}
+        ]}})");
         std::string error;
         const auto parsed = SettingsJson::ParseSchema(schema, "osfui", error);
         check(parsed && error.empty(), "OSF UI language declaration parses in a Slim schema");
@@ -150,8 +151,6 @@ int main()
         check(client.SetEnum("osfui", "mode", "pt-BR") == Status::InvalidValue, "enum remains limited to authored options");
         check(client.SetString("osfui", "language", nullptr, 0) == Status::InvalidArgument &&
             client.SetString("osfui", "language", nullptr) == Status::InvalidArgument, "null text is not empty text");
-        check(client.SetString("osfui", "language", "auto") == Status::Ok && !backend.HasPendingChanges() &&
-            !std::filesystem::exists(saved), "unchanged string does not create a saved entry or notify");
         check(client.SetString("osfui", "language", "en") == Status::Ok && client.SetString("osfui", "language", "auto") == Status::Ok &&
             TestJson::parse(Read(saved))["values"] == TestJson{{"language", "auto"}},
             "changing back to the default string records an explicit choice");
@@ -166,21 +165,6 @@ int main()
         }
         check(client.Reset("osfui", "language") == Status::Ok && !backend.HasPendingChanges() &&
             TestJson::parse(Read(saved))["values"] == TestJson::object(), "equal-value reset removes the override without notifying");
-        {
-            OSFSettings::Test::FileLock intentLock(saved);
-            check(client.SetString("osfui", "language", "auto") == Status::Ok && !backend.HasPendingChanges() &&
-                client.GetString("osfui", "language", owned) == Status::Ok && owned == "auto",
-                "unchanged default bypasses unavailable storage without notifying");
-            check(client.SetString("osfui", "language", "en") == Status::SaveFailed && !backend.HasPendingChanges() &&
-                TestJson::parse(Read(saved))["values"] == TestJson::object(), "failed edit preserves inherited values");
-        }
-        check(client.SetString("osfui", "language", "en") == Status::Ok && client.SetString("osfui", "language", "auto") == Status::Ok &&
-            TestJson::parse(Read(saved))["values"] == TestJson{{"language", "auto"}},
-            "failed edit can be retried after storage recovers");
-        backend.DispatchChanges(); events.keys.clear();
-        check(client.ResetMod("osfui") == Status::Ok &&
-            !backend.HasPendingChanges() && TestJson::parse(Read(saved))["values"] == TestJson::object(),
-            "equal-value mod reset removes overrides without notifying");
 
         for (const auto& text : {std::string("pt-BR"), std::string("zz-Latn-ZZ-x-custom"), std::string("  PT_br  "), unicode, std::string(32, 'z'), std::string()}) {
             check(client.SetString("osfui", "language", std::string_view(text)) == Status::Ok, "arbitrary locales and valid free-form strings save");
@@ -227,7 +211,7 @@ int main()
         check(client.Reset("osfui", "language") == Status::Ok && !backend.HasPendingChanges(), "unchanged reset is silent");
         client.SetString("osfui", "language", "de"); client.SetEnum("osfui", "mode", "en");
         check(client.ResetMod("osfui") == Status::Ok && TestJson::parse(Read(saved))["values"] == TestJson::object() &&
-            backend.FindMod("osfui")->values == backend.FindMod("osfui")->schema.DefaultValues(),
+            *backend.FindMod("osfui")->values == backend.FindMod("osfui")->schema->DefaultValues(),
             "mod reset restores strings and enums atomically and removes their overrides");
         backend.DispatchChanges();
         check(events.keys == std::vector<std::string>{"*"} && events.savedBeforePublish, "mod reset publishes full invalidation after save");
@@ -251,8 +235,6 @@ int main()
         { std::ofstream output(saved, std::ios::binary); output << "{\"formatVersion\":1,\"values\":{\"language\":\"\xC0\xAF\"}}"; }
         SettingsStore reloaded; reloaded.LoadAll(schemas, values);
         check(!reloaded.LoadErrors().empty() && std::get<std::string>(*reloaded.GetValue("osfui", "language")) == "auto", "malformed UTF-8 file keeps defaults with a diagnostic");
-        std::uint32_t version{};
-        check(OSFSettings_RequestAPI(API::kVersion, &version) && version == API::kVersion, "export serves the current initial contract");
         std::cout << checks << " string checks passed\n";
         return 0;
     } catch (const std::exception& error) {

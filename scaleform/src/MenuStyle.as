@@ -9,15 +9,6 @@ package
 
     public final class MenuStyle
     {
-        public static const INK:uint = 0x08151C;
-        public static const WHITE:uint = 0xF1F2EC;
-        public static const MUTED:uint = 0xAABCC6;
-        public static const ROW:uint = 0x24363F;
-        // Under the pointer but not selected: a step lighter than a row.
-        public static const HOVER:uint = 0x344B56;
-        public static const LINE:uint = 0x52646D;
-        public static const ACCENT:uint = 0xDE9D65;
-        public static const RESERVED:uint = 0x52646D;
         // Desk-distance layout on the 1920x1080 stage: navigation at the left, then the
         // list and the detail column. The _LRG movie keeps roomier sizes for Starfield's
         // large menu text option.
@@ -40,6 +31,9 @@ package
         public static const VALUE_WIDTH:Number = CONTROL_WIDTH - 2 * VALUE_INSET;
         public static const SLIDER_WIDTH:Number = 330;
         public static const SLIDER_VALUE_WIDTH:Number = 100;
+        // Action buttons grow with their verb, leaving room for the status mark beside them.
+        public static const ACTION_BUTTON_MIN:Number = CONFIG::largeText ? 220 : 190;
+        public static const ACTION_BUTTON_MAX:Number = VALUE_WIDTH - 60;
         public static const BINDING_GAP:Number = 24;
         public static const BINDING_WIDTH:Number = (CONTROL_WIDTH - BINDING_GAP) / 2;
         public static const LIST_HEIGHT:Number = LIST_BOTTOM - LIST_TOP;
@@ -65,8 +59,9 @@ package
             control.y += (rowHeight - bounds.height) / 2 - bounds.y;
         }
         public static function field(text:String, x:Number, y:Number, width:Number, height:Number,
-                                     size:Number, color:uint = WHITE, label:Boolean = false):TextField
+                                     size:Number, color:int = -1, label:Boolean = false):TextField
         {
+            if (color < 0) color = MenuPalette.active.text;
             // Keep the DefineEditText font binding authored by build-scaleform.
             var symbol:MovieClip = label ? new MenuLabelField() : new MenuBodyField();
             var result:TextField = symbol.getChildAt(0) as TextField;
@@ -84,11 +79,22 @@ package
             var format:TextFormat = field.defaultTextFormat; format.color = field.textColor;
             field.text = text; field.defaultTextFormat = format; field.setTextFormat(format);
         }
+        public static function align(field:TextField, alignment:String):void
+        {
+            var format:TextFormat = field.defaultTextFormat; format.align = alignment;
+            field.defaultTextFormat = format; field.setTextFormat(format);
+        }
+        private static function fits(field:TextField, maxHeight:Number):Boolean
+        {
+            return maxHeight ? field.textHeight <= maxHeight : field.textWidth <= field.width - 6;
+        }
         // Fit a single line by width, or wrapped text by the supplied height.
         public static function fit(field:TextField, text:String, maxHeight:Number = 0):void
         {
             setText(field, text);
-            if (!text.length || (maxHeight ? field.textHeight <= maxHeight : field.textWidth <= field.width - 6)) return;
+            if (!text.length || fits(field, maxHeight)) return;
+            // setText has stored the colored default format; one copy serves every candidate.
+            var format:TextFormat = field.defaultTextFormat;
             var low:int = 0, high:int = text.length - 1;
             var result:String = "...";
             while (low <= high) {
@@ -96,12 +102,11 @@ package
                 var end:int = middle;
                 if (end && text.charCodeAt(end - 1) >= 0xD800 && text.charCodeAt(end - 1) <= 0xDBFF) --end;
                 var candidate:String = text.substr(0, end) + "...";
-                setText(field, candidate);
-                if (maxHeight ? field.textHeight <= maxHeight : field.textWidth <= field.width - 6) {
-                    result = candidate; low = middle + 1;
-                } else high = middle - 1;
+                field.text = candidate; field.setTextFormat(format);
+                if (fits(field, maxHeight)) { result = candidate; low = middle + 1; }
+                else high = middle - 1;
             }
-            setText(field, result);
+            field.text = result; field.setTextFormat(format);
         }
         public static function diamond(graphics:Graphics, x:Number, y:Number, color:uint):void
         {

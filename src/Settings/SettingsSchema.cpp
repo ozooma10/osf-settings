@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <utility>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -86,7 +87,7 @@ namespace OSFSettings
         }
         if (const auto* definition = std::get_if<KeyDefinition>(&setting.definition)) {
             const auto* key = std::get_if<KeyBinding>(&value);
-            return key && (key->keyCode == KeyBinding::Unbound ? definition->allowUnbound :
+            return key && (key->keyCode == KeyBinding::Unbound ? definition->allowUnbound : definition->gamepad ? IsGamepadButton(key->keyCode) :
                 IsBindableKey(key->keyCode) || (definition->allowMouse && IsMouseKey(key->keyCode)));
         }
         return std::holds_alternative<BoolDefinition>(setting.definition) && std::holds_alternative<bool>(value);
@@ -130,6 +131,103 @@ namespace OSFSettings
             }
         }
         return values;
+    }
+
+    void SettingKeyIndex::Build(const ModSchema& schema)
+    {
+        m_exact.clear();
+        m_folded.clear();
+        for (std::size_t group = 0; group < schema.groups.size(); ++group) {
+            const auto& controls = schema.groups[group].controls;
+            for (std::size_t control = 0; control < controls.size(); ++control) {
+                if (const auto* setting = std::get_if<SettingDefinition>(&controls[control])) {
+                    m_exact.push_back({ group, control });
+                    m_folded.push_back({ FoldAscii(setting->key), { group, control } });
+                }
+            }
+        }
+        const auto exactKey = [&](Position p) -> const auto& { return p.Get(schema).key; };
+        if (!std::ranges::is_sorted(m_exact, {}, exactKey)) std::ranges::stable_sort(m_exact, {}, exactKey);
+        if (!std::ranges::is_sorted(m_folded, {}, &FoldedKey::key)) std::ranges::sort(m_folded, {}, &FoldedKey::key);
+    }
+
+    const SettingDefinition* SettingKeyIndex::Find(const ModSchema& schema, std::string_view key) const
+    {
+        const auto it = std::ranges::lower_bound(m_exact, key, {}, [&](Position p) -> const auto& { return p.Get(schema).key; });
+        if (it == m_exact.end()) return nullptr;
+        const auto& setting = it->Get(schema);
+        return setting.key == key ? &setting : nullptr;
+    }
+
+    const SettingDefinition* SettingKeyIndex::FindFolded(const ModSchema& schema, std::string_view key, bool& ambiguous) const
+    {
+        const auto it = std::ranges::lower_bound(m_folded, key, {}, &FoldedKey::key);
+        const bool found = it != m_folded.end() && it->key == key;
+        ambiguous = found && std::next(it) != m_folded.end() && std::next(it)->key == key;
+        return found && !ambiguous ? &it->position.Get(schema) : nullptr;
+    }
+
+    void ResolvePages(std::span<ModSchema* const> schemas)
+    {
+        std::unordered_map<std::string_view, const ModSchema*> byId;
+        byId.reserve(schemas.size());
+        for (const auto* schema : schemas) byId.emplace(schema->id, schema);
+        const auto find = [&byId](std::string_view id) -> const ModSchema* {
+            const auto found = byId.find(id);
+            return found != byId.end() ? found->second : nullptr;
+        };
+        for (auto* schema : schemas) schema->hidden = schema->extendsOptional && !find(schema->extends);
+        // A visible mod shows its own page unless it joins an installed, visible host.
+        const auto ownsPage = [&find](const ModSchema& schema) {
+            const auto* host = schema.extends.empty() ? nullptr : find(schema.extends);
+            return !schema.hidden && (!host || host->hidden);
+        };
+        for (auto* schema : schemas) {
+            const auto* host = schema->hidden || schema->extends.empty() ? nullptr : find(schema->extends);
+            schema->page = host && ownsPage(*host) ? host->id : schema->id;
+        }
+    }
+
+    std::vector<std::size_t> PageOrder(std::span<const ModSchema* const> schemas)
+    {
+        std::vector<std::size_t> order;
+        order.reserve(schemas.size());
+        std::map<std::string_view, std::vector<std::size_t>> contributors;
+        for (std::size_t index = 0; index < schemas.size(); ++index) {
+            const auto& mod = *schemas[index];
+            if (!mod.hidden && mod.page != mod.id) contributors[mod.page].push_back(index);
+        }
+        for (std::size_t index = 0; index < schemas.size(); ++index) {
+            if (schemas[index]->hidden || schemas[index]->page != schemas[index]->id) continue;
+            order.push_back(index);
+            if (const auto found = contributors.find(schemas[index]->id); found != contributors.end()) {
+                order.insert(order.end(), found->second.begin(), found->second.end());
+            }
+        }
+        return order;
+    }
+
+    std::vector<PageGroup> BuildPageGroups(std::span<const ModSchema* const> schemas)
+    {
+        std::vector<PageGroup> groups;
+        std::map<std::string_view, std::size_t> groupIndices;
+        const ModSchema* page = nullptr;
+        for (const auto index : PageOrder(schemas)) {
+            const auto* mod = schemas[index];
+            // PageOrder visits the host first, then all contributions in load order.
+            if (!page || mod->page != page->id) {
+                page = mod;
+                groupIndices.clear();
+            }
+            for (const auto& group : mod->groups) {
+                const auto [entry, first] = groupIndices.try_emplace(group.id, groups.size());
+                if (first) groups.push_back({ page, group.label, mod == page ? "" : mod->title, {} });
+                auto& heading = groups[entry->second];
+                if (!first) heading.source.clear();
+                heading.contributions.push_back({ index, &group });
+            }
+        }
+        return groups;
     }
 
     std::optional<SettingValue> ModSettings::GetValue(std::string_view key) const

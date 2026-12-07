@@ -4,10 +4,12 @@ A shared Starfield menu for mod settings, interface launchers, keybindings, and 
 
 For mod authors, start with [Settings](docs/SETTINGS.md) to define a page and connect it to C++ or Papyrus.
 
+
 | Guide | Use it to |
 | --- | --- |
 | [Settings](docs/SETTINGS.md) | Define settings and action buttons, read and write values, and respond to changes |
 | [Hotkeys](docs/KEYBINDINGS.md) | Register rebindable actions or open a menu |
+| [Menu themes](docs/MENU_COLOR_MAP.md) | Install a palette or ship a standalone theme mod |
 | [Issue reporting](docs/DIAGNOSTICS.md) | Report and clear problems shown in Mod Issues |
 
 <details>
@@ -34,6 +36,9 @@ Build and run all standalone test suites:
 ```powershell
 xmake test
 ```
+
+For menu changes, use the [focused Ruffle checks](tests/README.md#menu-previews)
+to exercise one text size or capture the screen you are editing.
 
 ## Release package
 

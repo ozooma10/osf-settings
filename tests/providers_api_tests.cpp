@@ -3,8 +3,11 @@
 #include "Settings/SettingsService.h"
 #include "Input/KeyActions.h"
 #include "Input/HotkeyInputState.h"
+#include "Core/Compatibility.h"
+#include "Diagnostics/DiagnosticsService.h"
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <stdexcept>
 #include <nlohmann/json.hpp>
@@ -39,6 +42,36 @@ int main()
         check(!OSFSettings_RequestProvidersAPI(0x20000, &version) && version == 0);
         auto* api = static_cast<API::Providers::IProviders*>(OSFSettings_RequestProvidersAPI(API::Providers::kVersion, &version));
         check(api && version == API::Providers::kVersion);
+        // Multiple registrations may write the same backend through one callback/context.
+        {
+            struct SharedBackend { std::promise<void> firstEntered, releaseFirst, secondEntered; } shared;
+            const auto persist = [](const char* mod, const char*, void* context) noexcept {
+                auto& state = *static_cast<SharedBackend*>(context);
+                if (std::string_view(mod) == "gate.first") {
+                    state.firstEntered.set_value();
+                    state.releaseFirst.get_future().wait();
+                } else {
+                    state.secondEntered.set_value();
+                }
+                return true;
+            };
+            API::Providers::Registration first{}, second{};
+            check(api->Register("gate.first", schema, "{}", persist, &shared, &first) == Status::Ok &&
+                api->Register("gate.second", schema, "{}", persist, &shared, &second) == Status::Ok);
+            auto writing = std::async(std::launch::async, [&] { return settings.SetBool("gate.first", "enabled", false); });
+            shared.firstEntered.get_future().wait();
+            std::promise<void> started;
+            auto queued = std::async(std::launch::async, [&] {
+                started.set_value();
+                return settings.SetBool("gate.second", "enabled", false);
+            });
+            started.get_future().wait();
+            auto secondEntry = shared.secondEntered.get_future();
+            const bool serialized = secondEntry.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout;
+            shared.releaseFirst.set_value();
+            check(writing.get() == Status::Ok && queued.get() == Status::Ok && serialized && secondEntry.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+            check(api->Unregister(first) == Status::Ok && api->Unregister(second) == Status::Ok);
+        }
         struct Persistence { bool accept{true}; unsigned writes{}; std::string values; } persistence;
         const auto save = [](const char*, const char* json, void* context) noexcept {
             auto& saved = *static_cast<Persistence*>(context);
@@ -46,6 +79,35 @@ int main()
             if (saved.accept) saved.values = json;
             return saved.accept;
         };
+        {
+            // Input caches only depend on committed bindings and provider/schema lifetime.
+            auto bindingRevision = backend.BindingRevision();
+            Persistence saved;
+            API::Providers::Registration registration{};
+            check(api->Register("revision.keys", schema, "{}", save, &saved, &registration) == Status::Ok);
+            check(backend.BindingRevision() > bindingRevision);
+            bindingRevision = backend.BindingRevision();
+            const auto allValues = backend.Revision();
+            check(settings.SetFloat("revision.keys", "scale", 0.75) == Status::Ok &&
+                backend.Revision() > allValues && backend.BindingRevision() == bindingRevision);
+            check(settings.Reset("revision.keys", "scale") == Status::Ok && backend.BindingRevision() == bindingRevision);
+            saved.accept = false;
+            check(settings.SetKey("revision.keys", "binding", 5) == Status::SaveFailed && backend.BindingRevision() == bindingRevision);
+            saved.accept = true;
+            check(settings.SetKey("revision.keys", "binding", 5) == Status::Ok && backend.BindingRevision() > bindingRevision);
+            bindingRevision = backend.BindingRevision();
+            check(settings.SetKey("revision.keys", "binding", 5) == Status::Ok && backend.BindingRevision() == bindingRevision);
+            check(settings.Reset("revision.keys", "binding") == Status::Ok && backend.BindingRevision() > bindingRevision);
+            bindingRevision = backend.BindingRevision();
+            check(settings.SetInt("revision.keys", "count", 5) == Status::Ok && backend.BindingRevision() == bindingRevision);
+            check(settings.ResetMod("revision.keys") == Status::Ok && backend.BindingRevision() > bindingRevision);
+            bindingRevision = backend.BindingRevision();
+            check(settings.ResetMod("revision.keys") == Status::Ok && backend.BindingRevision() == bindingRevision);
+            check(api->Register("revision.keys", schema, "{}", save, &saved, &registration) == Status::Ok &&
+                backend.BindingRevision() > bindingRevision);
+            bindingRevision = backend.BindingRevision();
+            check(api->Unregister(registration) == Status::Ok && backend.BindingRevision() > bindingRevision);
+        }
         API::Providers::Registration token{};
         check(api->Register("nul.extra", schema, "{}", save, &persistence, &token) == Status::InvalidValue && !token);
         check(persistence.writes == 0 && !backend.FindMod("provider.mod"));
@@ -93,6 +155,55 @@ int main()
         KeyActions::Get().Process(5);
         KeyActions::Get().Process(5);
         check(self.fired == 1);
+
+        auto& actions = KeyActions::Get();
+        static unsigned gameplayChecks{};
+        const auto gameplay = +[] { ++gameplayChecks; return true; };
+        actions.Process(65, gameplay);
+        check(!gameplayChecks); // No observers, so the engine's menu state is irrelevant.
+        std::string order;
+        std::uint64_t late{};
+        const auto first = actions.Subscribe("late.keys", "first", [&] {
+            order.push_back('A');
+            if (order.size() == 1) {
+                check(settings.SetKey("late.keys", "second", 65) == Status::Ok);
+                late = actions.Subscribe("late.keys", "first", [&] { order.push_back('C'); });
+            }
+        });
+        const auto second = actions.Subscribe("late.keys", "second", [&] { order.push_back('B'); });
+        actions.Process(65, gameplay);
+        check(!gameplayChecks && order.empty()); // Subscriptions may precede their provider.
+        const char* keySchema = R"({"groups":{"G":[{"key":"first","type":"key","default":65},{"key":"second","type":"key","default":66}]}})";
+        API::Providers::Registration keyProvider{};
+        Persistence keySave;
+        check(api->Register("late.keys", keySchema, "{}", save, &keySave, &keyProvider) == Status::Ok);
+        actions.Process(71, gameplay);
+        check(!gameplayChecks); // An unrelated press skips the engine check even with observers.
+        actions.Process(65, gameplay);
+        check(gameplayChecks == 1 && order == "AB" && late); // A rebind during dispatch affects the next observer.
+        actions.Process(65, gameplay);
+        check(gameplayChecks == 2 && order == "ABABC"); // New observers wait for the next press.
+        check(actions.Unsubscribe(first) && actions.Unsubscribe(second) && actions.Unsubscribe(late));
+
+        std::promise<void> entered, release, retiring;
+        auto released = release.get_future();
+        const auto waiting = actions.Subscribe("late.keys", "first", [&] { entered.set_value(); released.wait(); });
+        auto delivering = std::async(std::launch::async, [&] { actions.Process(65); });
+        entered.get_future().wait();
+        auto removed = std::async(std::launch::async, [&] { retiring.set_value(); return actions.Unsubscribe(waiting); });
+        retiring.get_future().wait();
+        const bool waited = removed.wait_for(std::chrono::milliseconds(15)) == std::future_status::timeout;
+        release.set_value();
+        delivering.get();
+        check(waited && removed.get());
+
+        const auto beforeRemoval = actions.Subscribe("late.keys", "first", [&] { order.push_back('D'); });
+        actions.RefreshBindings();
+        actions.Process(65, gameplay);
+        check(api->Unregister(keyProvider) == Status::Ok);
+        actions.RefreshBindings();
+        actions.Process(65, gameplay);
+        check(order == "ABABCD" && gameplayChecks == 3 && actions.Unsubscribe(beforeRemoval));
         check(settings.SetInt("provider.mod", "count", 7) == Status::Ok);
         check(settings.SetFloat("provider.mod", "scale", 0.75) == Status::Ok);
         check(settings.SetEnum("provider.mod", "mode", "b") == Status::Ok);
@@ -164,6 +275,75 @@ int main()
             settings.Reset("osf.animation", "launch.camera") == Status::Ok);
         check(client.GetEnum("osf.animation", "launch.camera", camera) == Status::Ok && camera.empty());
         check(api->Unregister(animationToken) == Status::Ok);
+        API::Providers::Registration replacementToken{};
+        check(api->Register("replacement", schema, R"({"enabled":false,"count":8,"mode":"b","caption":"Saved"})", save, &persistence, &replacementToken) == Status::Ok);
+        auto detached = backend.FindMod("replacement");
+        const char* replacementSchema = R"({"groups":{"New":[
+            {"key":"added","type":"bool","default":false},
+            {"key":"caption","type":"string","default":"Fresh","maxLength":16},
+            {"key":"count","type":"int","default":2,"min":0,"max":3},
+            {"key":"enabled","type":"string","default":"Changed type"},
+            {"key":"mode","type":"enum","default":"a","options":{"a":"A"}}
+        ]}})";
+        const auto writesBeforeReplace = persistence.writes;
+        check(api->Register("replacement", replacementSchema, "{}", save, &persistence, &replacementToken) == Status::Ok);
+        const auto replaced = backend.FindMod("replacement");
+        check(replaced->schema->groups[0].id == "New" && std::get<SettingDefinition>(replaced->schema->groups[0].controls[0]).key == "added");
+        check(std::get<std::string>(*replaced->GetValue("caption")) == "Saved" && std::get<std::int64_t>(*replaced->GetValue("count")) == 2);
+        check(std::get<std::string>(*replaced->GetValue("enabled")) == "Changed type" && std::get<EnumValue>(*replaced->GetValue("mode")).value == "a");
+        check(!replaced->GetValue("binding") && !std::get<bool>(*replaced->GetValue("added")) && persistence.writes == writesBeforeReplace);
+        check(std::get<std::int64_t>(*detached->GetValue("count")) == 8 && std::get<EnumValue>(*detached->GetValue("mode")).value == "b");
+        check(std::get<std::int64_t>(*backend.FindMod("replacement")->GetValue("count")) == 2);
+        check(api->Unregister(replacementToken) == Status::Ok);
+        replacementToken = 0;
+        check(api->Register("replacement", schema, "{}", save, &persistence, &replacementToken) == Status::Ok);
+        check(std::get<bool>(*backend.FindMod("replacement")->GetValue("enabled")) && api->Unregister(replacementToken) == Status::Ok);
+
+        // Drive the same refresh the permanent dispatcher performs after runtime schema changes.
+        auto& diagnostics = DiagnosticsService::Get();
+        check(diagnostics.Report({.modId="other", .id="keep", .title="Unrelated issue"}));
+        const auto dependency = [&](std::string_view id = "dependency:dependency.provider") -> std::optional<ModIssue> {
+            for (const auto& issue : diagnostics.Snapshot())
+                if (issue.id == id) return issue;
+            return std::nullopt;
+        };
+        API::Providers::Registration consumerToken{}, providerToken{};
+        check(api->Register("dependency.consumer", R"({"dependencies":{"dependency.provider":"2.0.0","dependency.provider":"1.0.0"},"groups":{}})",
+            "{}", save, &persistence, &consumerToken) == Status::InvalidValue && !consumerToken);
+        check(api->Register("dependency.consumer", R"({"dependencies":{"dependency.provider":"2.0.0","osfsettings":"65535.65535.65535"},"groups":{}})",
+            "{}", save, &persistence, &consumerToken) == Status::Ok);
+        ReportCompatibilityIssues();
+        check(dependency() && dependency()->installedVersion.empty());
+        const auto selfDependency = dependency("dependency:osfsettings");
+        check(!backend.FindMod("osfsettings") && selfDependency && !selfDependency->installedVersion.empty() &&
+            selfDependency->requiredVersion == "65535.65535.65535");
+        auto providerSchema = nlohmann::json::parse(schema);
+        providerSchema["version"] = "2.0.0";
+        check(api->Register("dependency.provider", providerSchema.dump().c_str(), "{}", save, &persistence, &providerToken) == Status::Ok);
+        ReportCompatibilityIssues();
+        check(!dependency());
+        const auto schemaRevision = backend.SchemaRevision(), issueRevision = diagnostics.Revision();
+        check(settings.SetBool("dependency.provider", "enabled", false) == Status::Ok);
+        ReportCompatibilityIssues();
+        check(backend.SchemaRevision() == schemaRevision && diagnostics.Revision() == issueRevision);
+        providerSchema["version"] = "1.0.0";
+        check(api->Register("dependency.provider", providerSchema.dump().c_str(), "{}", save, &persistence, &providerToken) == Status::Ok);
+        ReportCompatibilityIssues();
+        check(dependency() && dependency()->installedVersion == "1.0.0" && dependency()->requiredVersion == "2.0.0");
+        const auto replacedRevision = backend.SchemaRevision();
+        API::Providers::Registration wrongOwner{};
+        check(api->Register("dependency.provider", providerSchema.dump().c_str(), "{}", save, &persistence, &wrongOwner) == Status::AlreadyRegistered);
+        check(backend.SchemaRevision() == replacedRevision);
+        check(api->Unregister(providerToken) == Status::Ok);
+        ReportCompatibilityIssues();
+        check(dependency() && dependency()->installedVersion.empty());
+        check(api->Register("dependency.consumer", R"({"dependencies":{"osfsettings":"0.0.0"},"groups":{}})",
+            "{}", save, &persistence, &consumerToken) == Status::Ok);
+        ReportCompatibilityIssues();
+        check(!dependency("dependency:osfsettings"));
+        check(api->Unregister(consumerToken) == Status::Ok);
+        ReportCompatibilityIssues();
+        check(!dependency() && diagnostics.Snapshot().size() == 1 && diagnostics.Snapshot()[0].id == "keep");
         std::cout << checks << " provider checks passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

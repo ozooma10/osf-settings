@@ -17,10 +17,10 @@ namespace OSFSettings
         bool Begin();
         InputResult ProcessInput(const RE::InputEvent* event);
         void End(bool cancel);
-        static bool IsActive() { return s_active.load(); }
+        static bool IsActive() { return s_activeEditors.load() != 0; }
 
     private:
-        inline static std::atomic_bool s_active{};
+        inline static std::atomic_uint s_activeEditors{};
         std::mutex m_mutex;
         RE::BSInputEventSingleUser* m_input{};
         std::uint64_t m_hotkeyBlock{};

@@ -2,18 +2,33 @@
 
 #include "Settings/SettingsSchema.h"
 
+#include <span>
 #include <utility>
+#include <variant>
 
 namespace OSFSettings
 {
-    // Scalars use the same types as the movie bridge; int64 settings remain strings.
-    using RowValue = std::variant<bool, double, std::string>;
+    // Scalars use the same types as the movie bridge; int64 settings remain NUL-terminated strings.
+    // String pointers borrow from the definition, value, or a stack buffer during the callback only.
+    using RowValue = std::variant<bool, double, const char*>;
 
-    struct SettingRow
+    struct SettingRowSink
     {
-        std::vector<std::pair<const char*, RowValue>> fields;
-        std::vector<EnumOption> options;
+        void* context{};
+        void (*field)(void*, const char*, RowValue){};
+        void (*options)(void*, std::span<const EnumOption>){};
     };
 
-    SettingRow MakeSettingRow(const SettingDefinition& setting, const SettingValue& value);
+    void VisitSettingRow(const SettingDefinition& setting, const SettingValue& value, SettingRowSink sink);
+
+    template <class OnField, class OnOptions>
+    void VisitSettingRow(const SettingDefinition& setting, const SettingValue& value, OnField&& onField, OnOptions&& onOptions)
+    {
+        struct State { OnField& field; OnOptions& options; } state{ onField, onOptions };
+        VisitSettingRow(setting, value, {
+            &state,
+            [](void* ctx, const char* name, RowValue v) { static_cast<State*>(ctx)->field(name, v); },
+            [](void* ctx, std::span<const EnumOption> opts) { static_cast<State*>(ctx)->options(opts); }
+        });
+    }
 }

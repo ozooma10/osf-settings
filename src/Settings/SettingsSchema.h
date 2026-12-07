@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 #include <filesystem>
+#include <map>
+#include <span>
 #include <vector>
 
 #include "SettingValue.h"
@@ -48,6 +50,10 @@ namespace OSFSettings
         KeyBinding defaultValue;
         bool allowUnbound{ true };
         bool allowMouse{};
+        std::string contextualAction;
+        bool gamepad{};
+        bool alternate{};
+        std::string contextLabel;
     };
 
     struct StringDefinition
@@ -65,6 +71,11 @@ namespace OSFSettings
         std::optional<std::string> defaultKey; // Native key name; omitted means unbound.
         std::optional<std::string> menu; // Registered native menu name to show on release.
         std::string group; // Resolved display group; omitted declarations use the first group.
+        // Contextual hotkeys only: the player-facing context name, and the key settings holding
+        // the keyboard/mouse primary and alternate slots (controller slots add ".gamepad").
+        std::string context;
+        std::string bindingKey;
+        std::string alternateKey;
     };
 
     struct ActionDefinition
@@ -73,6 +84,7 @@ namespace OSFSettings
         std::string label;
         std::string hint;
         std::string confirmation; // Empty means invoke without a confirmation dialog.
+        std::string button;       // Verb on the row's button. Empty means the localized "Run".
     };
 
     struct MenuDefinition
@@ -99,6 +111,8 @@ namespace OSFSettings
     bool IsValidIdentifier(std::string_view id);
     // Lowercases ASCII letters only, for case-insensitive identifier comparison.
     std::string FoldAscii(std::string_view text);
+    // The controller setting that pairs with a contextual hotkey's keyboard/mouse setting.
+    inline std::string GamepadKey(std::string_view key) { return std::string(key) + ".gamepad"; }
     bool IsValidString(std::string_view text, std::uint32_t maxLength);
     bool IsValidValue(const SettingDefinition& setting, const SettingValue& value);
 
@@ -109,6 +123,14 @@ namespace OSFSettings
         std::vector<std::variant<SettingDefinition, ActionDefinition>> controls;
     };
 
+    struct DependencyRequirement
+    {
+        std::optional<SettingsVersion> minimum; // Empty: any installed version satisfies it.
+        bool optional{}; // Check the minimum only when the provider is installed.
+        std::uint32_t nexusModId{}; // The consumer's link to the provider, used when the provider supplies none.
+    };
+    using DependencyVersions = std::map<std::string, DependencyRequirement>;
+
     struct ModSchema
     {
         std::string id;
@@ -117,13 +139,64 @@ namespace OSFSettings
         std::vector<SettingsGroup> groups;
         std::vector<HotkeyDefinition> hotkeys;
         std::vector<MenuDefinition> menus;
-        std::optional<SettingsVersion> expectedSettingsVersion;
+        std::optional<SettingsVersion> version; // This mod's own release; omitted means unknown.
+        std::uint32_t nexusModId{};
+        DependencyVersions dependencies; // Minimum versions keyed by settings mod id.
+        std::string extends; // Settings mod id whose page shows this mod's controls; empty means its own.
+        bool extendsOptional{}; // The host may be absent; this mod is then hidden instead of reported.
+        std::string page; // Resolved page owner; equals id unless extends resolved to another mod.
+        bool hidden{}; // Resolved: an optional extension whose host is not installed shows nowhere.
         SettingDefinition* FindSetting(std::string_view key);
         const SettingDefinition* FindSetting(std::string_view key) const;
         ActionDefinition* FindAction(std::string_view actionId);
         const ActionDefinition* FindAction(std::string_view actionId) const;
         SettingValues DefaultValues() const;
     };
+
+    // Owned by the store alongside a registered schema. Rebuild after replacing its groups.
+    class SettingKeyIndex
+    {
+    public:
+        void Build(const ModSchema& schema);
+        std::size_t Size() const noexcept { return m_exact.size(); }
+        const SettingDefinition* Find(const ModSchema& schema, std::string_view key) const;
+        const SettingDefinition* FindFolded(const ModSchema& schema, std::string_view foldedKey, bool& ambiguous) const;
+    private:
+        struct Position
+        {
+            std::size_t group, control;
+            const SettingDefinition& Get(const ModSchema& schema) const
+            {
+                return std::get<SettingDefinition>(schema.groups[group].controls[control]);
+            }
+        };
+        std::vector<Position> m_exact;
+        struct FoldedKey { std::string key; Position position; };
+        std::vector<FoldedKey> m_folded;
+    };
+
+    struct GroupContribution
+    {
+        std::size_t modIndex;
+        const SettingsGroup* group;
+    };
+    struct PageGroup
+    {
+        const ModSchema* page;
+        std::string label;
+        std::string source; // Set only when one contributor supplies the entire group.
+        std::vector<GroupContribution> contributions;
+    };
+    // Each visible heading occurs once. Contributions borrow groups from the input snapshot.
+    std::vector<PageGroup> BuildPageGroups(std::span<const ModSchema* const> schemas);
+    // Points each schema's page at its extends host when that host is installed, visible and shows its own page
+    // (its own extends is empty, or names a mod that is missing or hidden). Otherwise the schema keeps its own page.
+    // A missing host is a dependency issue; a host that joins another mod's page is an extension issue.
+    // An optional extension whose host is missing is hidden instead, and nothing is reported.
+    void ResolvePages(std::span<ModSchema* const> schemas);
+    // Indexes into schemas in load order, with each page owner followed by its contributors, so a page's own groups always come before the ones another mod added to it. 
+    // Hidden schemas are left out.
+    std::vector<std::size_t> PageOrder(std::span<const ModSchema* const> schemas);
 
     struct ModSettings
     {
@@ -139,6 +212,6 @@ namespace OSFSettings
         std::filesystem::path file;
         std::string message;
         bool schema{}; // The schema file or directory failed, so the mod has no page.
-        std::optional<SettingsVersion> expectedSettingsVersion; // Retained even if newer controls cannot load.
+        DependencyVersions dependencies; // Valid metadata survives unsupported controls/formats.
     };
 }

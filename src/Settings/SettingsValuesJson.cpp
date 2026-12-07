@@ -8,7 +8,7 @@
 
 namespace OSFSettings::SettingsJson
 {
-    SettingValues LoadValues(const std::filesystem::path& path, const ModSchema& schema, std::vector<SettingsLoadError>& errors)
+    SettingValues LoadValues(const std::filesystem::path& path, const ModSchema& schema, const SettingKeyIndex& keys, std::vector<SettingsLoadError>& errors)
     {
         SettingValues values;
         try {
@@ -30,7 +30,7 @@ namespace OSFSettings::SettingsJson
             if (saved == document.end() || !saved->is_object()) throw std::runtime_error("values must be an object");
 
             for (const auto& [key, value] : saved->items()) {
-                const auto* setting = schema.FindSetting(key);
+                const auto* setting = keys.Find(schema, key);
                 if (!setting) {
                     continue; // Removed or unknown settings are ignored.
                 }

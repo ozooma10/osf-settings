@@ -10,6 +10,7 @@ Ship `Data/SFSE/Plugins/OSF/Settings/schemas/mymod.json` with your mod:
 
 ```json
 {
+  "$schema": "https://raw.githubusercontent.com/ozooma10/osf-settings/refs/heads/main/sdk/osf-settings.schema.json",
   "title": "My mod",
   "groups": {
     "General": [
@@ -27,7 +28,7 @@ Ship `Data/SFSE/Plugins/OSF/Settings/schemas/mymod.json` with your mod:
 The filename without `.json` is your mod ID: `mymod.json` gives `mymod`.
 OSF builds your mod's configuration menu from this file. Schemas load at startup; restart Starfield after editing them.
 
-Player values are saved separately for each mod in `<Documents>/My Games/Starfield/OSF/Settings/<modId>.json`. Documents is resolved through Windows, including redirected locations such as OneDrive. Values are shared across save games, mod-manager profiles, and game installations using that Documents folder. Launcher history is stored in the same folder in `internal.json`, so the mod id `internal` is reserved.
+Player values are saved separately for each mod in `<Documents>/My Games/Starfield/OSF/Settings/<modId>.json`. Documents is resolved through Windows, including redirected locations such as OneDrive. Values are shared across save games, mod-manager profiles, and game installations using that Documents folder. Launcher history and the optional last menu page are stored in the same folder in `internal.json`, so the mod id `internal` is reserved.
 
 Ship just the schema file; OSF Settings manages your mod's values file.
 
@@ -37,11 +38,11 @@ Display text can be translated with separate [localization catalogs](LOCALIZATIO
 
 ### Schema fields and types
 
-- The required root field is `groups`. `title` defaults to the mod ID; `description` is optional. `schemaVersion` is optional and must be `1` when present.
+- The required root field is `groups`. `title` defaults to the mod ID; `description` is optional. `schemaVersion` is optional and must be `1` when present. `extends` puts the controls on [another mod's page](#extend-another-mods-page).
 - The mod ID comes from the schema filename without `.json`.
 - Mod IDs use 1–128 lowercase ASCII letters, digits, `.`, `_`, or `-`; `.` and `..` are invalid. Windows device names such as `con`, `nul`, `com1`, and `lpt1` are rejected, including names followed by an extension such as `nul.extra`.
 - Group names become headings. Groups and their controls appear in authored order.
-- Every setting needs `key`, `type`, and `default`. Keys must be nonempty and unique across the mod. API lookups use exact, case-sensitive keys.
+- Every setting needs `key`, `type`, and `default`. Keys must be nonempty and unique across the mod, ignoring ASCII case. API lookups use exact, case-sensitive keys.
 - Optional `label` defaults to the key. `hint` adds help text.
 
 | Type | Default example | Additional fields |
@@ -57,7 +58,7 @@ Defaults must satisfy the setting's type and limits.
 
 Float `step` controls the editor increment; writes need not be multiples of it.
 
-Enum option values are unique, nonempty strings; the default and API values must match a value exactly. Options appear in authored order. Use an object to give each value a display label:
+Enum option values are strings, unique ignoring ASCII case; the default and API values must match a value exactly. An empty string is allowed when explicitly declared as an option. Options appear in authored order. Use an object to give each value a display label:
 
 ```json
 {
@@ -189,6 +190,39 @@ Bool saved = OSFSettings.SetBool("mymod", "enabled", !enabled)
 
 See the [instance](../examples/papyrus/OSFSettingsExample.psc) and [Global](../examples/papyrus/OSFSettingsExampleGlobal.psc) examples, with their [schema](../examples/papyrus/papyrusexample.json), for all value types, hotkeys, and action callbacks.
 
+## Extend another mod's page
+
+A mod that builds on another mod can put its settings on that mod's page instead of a page of its own. Add a root `extends` naming the host's mod ID:
+
+```json
+{
+  "title": "Base Mod - Combat Extras",
+  "extends": "basemod",
+  "groups": {
+    "Combat": [
+      { "key": "recoil", "type": "float", "default": 0.5, "label": "Extra recoil" }
+    ]
+  }
+}
+```
+
+Save this as `Data/SFSE/Plugins/OSF/Settings/schemas/basemod_combatextras.json`. 
+Only the page changes: your mod ID is still your filename, your values still live in `<modId>.json`, and API calls use your own ID: `GetFloat("basemod_combatextras", "recoil")`. 
+Actions and hotkeys also retain their original owner. Contributed settings identify their source in the details pane.
+
+`extends` makes the host a dependency: if it is not installed, your settings appear on their own page and Mod Issues reports the host as missing.
+Add an explicit `dependencies` entry when you need a minimum version instead. A mod cannot extend itself. The host must show its own page: extending a mod that itself extends another installed mod leaves your settings on their own page, and Mod Issues reports it.
+
+### Optional integrations
+
+For settings that only matter when the host is installed, make the host optional:
+
+```json
+"extends": { "mod": "basemod", "optional": true }
+```
+
+With the host installed this behaves exactly like `"extends": "basemod"`. Without it, no missing-host warning is reported and your controls, hotkeys and launchers are hidden. 
+
 ## Action buttons
 
 Declare a `type: "action"` control inside a group in your `schemas/mymod.json` settings schema:
@@ -202,6 +236,7 @@ Declare a `type: "action"` control inside a group in your `schemas/mymod.json` s
         "type": "action",
         "id": "rescan",
         "label": "Rescan animation files",
+        "button": "Rescan",
         "hint": "Reload the available animation list.",
         "confirmation": "Rescan animation files now?"
       }
@@ -210,7 +245,9 @@ Declare a `type: "action"` control inside a group in your `schemas/mymod.json` s
 }
 ```
 
-`type: "action"`, `id` and `label` are required. API calls use exact spelling. `hint` and `confirmation` are optional.
+`type: "action"`, `id` and `label` are required. API calls use exact spelling. `hint`, `confirmation` and `button` are optional.
+
+The row shows a button. `button` is the short verb on it, such as `Play` or `Rescan`, at most 64 bytes; without it the button says Run in the player's language. While the action runs, the button shows progress, and a check or cross beside it marks the last result.
 
 ### C++ action handlers
 

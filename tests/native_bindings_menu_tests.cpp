@@ -25,7 +25,7 @@ namespace
     unsigned stockLoads{};
     bool registeredAfterStock{};
     bool stopVisitor{};
-    std::vector<OSFSettings::ModSettings> sourceMods;
+    OSFSettings::SettingsService::SnapshotPtr sourceMods{ std::make_shared<const std::vector<OSFSettings::SettingsService::ModSnapshot>>() };
     unsigned localizationInitializations{};
 
     template<class Char>
@@ -103,14 +103,17 @@ namespace
 namespace OSFSettings
 {
     SettingsService& SettingsService::Get() { static SettingsService service; return service; }
-    std::vector<ModSettings> SettingsService::Snapshot() const { return sourceMods; }
+    SettingsService::SnapshotPtr SettingsService::Snapshot() const { return sourceMods; }
     namespace Localization { void Initialize() { ++localizationInitializations; } }
     namespace NativeHotkeys
     {
+        bool zetaVisible = true;
         const Action* FindAction(std::string_view event)
         {
-            static Action action;
-            return registered.contains(std::string(event)) ? &action : nullptr;
+            static const Action visible;
+            static const Action optional{ "zeta/open", "zeta", "open", {}, [](std::string_view) { return zetaVisible; } };
+            if (!registered.contains(std::string(event))) return nullptr;
+            return event == optional.event ? &optional : &visible;
         }
     }
 }
@@ -177,16 +180,26 @@ int main()
         }
         check(InstallHooks(), "all three real CALL5 hooks install");
 
-        std::vector<OSFSettings::ModSettings> mods(3);
-        mods[0].schema.id = "zeta"; mods[0].schema.title = "Zeta";
-        mods[0].schema.hotkeys = {{"open", "Ouvrir réglages", std::nullopt}};
-        mods[1].schema.id = "alpha"; mods[1].schema.title = "alpha";
-        mods[1].schema.hotkeys = {{"second", "Declared first", std::nullopt}, {"first", "Declared second", std::nullopt}, {"invalid", "Invalid", std::nullopt}};
-        mods[2].schema.id = "empty"; mods[2].schema.title = "Empty";
+        auto mods = std::make_shared<std::vector<OSFSettings::SettingsService::ModSnapshot>>(3);
+        for (auto& m : *mods) {
+            auto schema = std::make_shared<OSFSettings::ModSchema>();
+            m.schema = schema;
+            m.values = std::make_shared<OSFSettings::SettingValues>();
+        }
+        auto makeMod = [](std::string id, std::string title, std::vector<OSFSettings::HotkeyDefinition> hotkeys) {
+            auto schema = std::make_shared<OSFSettings::ModSchema>();
+            schema->id = std::move(id);
+            schema->title = std::move(title);
+            schema->hotkeys = std::move(hotkeys);
+            return OSFSettings::SettingsService::ModSnapshot{ std::move(schema), std::make_shared<OSFSettings::SettingValues>() };
+        };
+        (*mods)[0] = makeMod("zeta", "Zeta", {{"open", "Ouvrir réglages", std::nullopt}});
+        (*mods)[1] = makeMod("alpha", "alpha", {{"second", "Declared first", std::nullopt}, {"first", "Declared second", std::nullopt}, {"invalid", "Invalid", std::nullopt}});
+        (*mods)[2] = makeMod("empty", "Empty", {});
         registered = {"zeta/open", "alpha/second", "alpha/first"};
         sourceMods = mods;
-        BuildLabels(mods);
-        check(g_order.size() == 3 && g_order.at("alpha/second") == 0 && g_order.at("alpha/first") == 1 && g_order.at("zeta/open") == 2,
+        BuildLabels(sourceMods);
+        check(g_order.size() == 3 && g_order.at("alpha/second").order == 0 && g_order.at("alpha/first").order == 1 && g_order.at("zeta/open").order == 2,
             "sort mods by title, preserve declaration order, omit unregistered actions");
 
         Translator translator{};
@@ -227,15 +240,25 @@ int main()
         emitted.clear(); dividers.clear(); contexts.clear(); previous = Context::kCount;
         publish(&state, rows.data());
         check(emitted.size() == rows.size() && dividers.size() == 3, "rebuild does not duplicate rows or headers");
+        OSFSettings::NativeHotkeys::zetaVisible = false;
+        emitted.clear(); previous = Context::kCount;
+        publish(&state, rows.data());
+        check(emitted == std::vector<const BindingDefinition*>{&rows[3], &rows[1], &rows[2], &rows[4], &rows[5]},
+            "an optional action whose host disappeared is absent from both native sections");
+        OSFSettings::NativeHotkeys::zetaVisible = true;
+        emitted.clear(); previous = Context::kCount;
+        publish(&state, rows.data());
+        check(emitted.size() == rows.size() && emitted[2] == &rows[0],
+            "the same Controls definitions become rebindable when the host returns");
 
         stopVisitor = true; emitted.clear(); previous = Context::kCount;
         publish(&state, rows.data());
         check(emitted.size() == 1 && !g_modRow, "native early-stop result is respected");
         stopVisitor = false;
-        registered.clear(); BuildLabels(mods); emitted.clear(); dividers.clear(); previous = Context::kCount;
+        registered.clear(); BuildLabels(sourceMods); emitted.clear(); dividers.clear(); previous = Context::kCount;
         check(publish(&state, rows.data()) == 1 && emitted.size() == 1 && dividers == std::vector<std::string>{"MainGameplay"}, "empty registry leaves the native iteration in charge");
         const auto initialized = localizationInitializations;
-        sourceMods.clear();
+        sourceMods = std::make_shared<const std::vector<OSFSettings::SettingsService::ModSnapshot>>();
         load(&translator, &parser);
         check(localizationInitializations == initialized + 1 && g_order.empty() && loadedLabels.at(L"$OSFModBindings") == L"Mod Bindings",
             "localization initializes without any schema or registered hotkey");

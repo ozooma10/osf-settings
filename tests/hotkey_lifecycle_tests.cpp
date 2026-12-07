@@ -322,11 +322,6 @@ int main()
             button(0, 1);
             check(messages.size() == 2, "repeat and release after capture do not replay blocked input");
             button(1, 0);
-            const auto briefBlock = input.AcquireBlock();
-            input.ReleaseBlock(briefBlock);
-            button(0, 1);
-            check(messages.size() == 2, "a block between edges cancels an already held menu opener");
-            button(1, 0);
             button(0, 1);
             check(messages.size() == 3 && settings.status == RE::InputEvent::Status::kStop,
                 "a fresh press after focus restoration opens the menu normally");

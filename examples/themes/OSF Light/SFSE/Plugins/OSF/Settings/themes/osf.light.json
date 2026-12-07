@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "name": "Light",
+  "colors": {
+    "background": "#F5F4EB",
+    "nativeBacking": "#263B44",
+    "ink": "#F7F5EB",
+    "text": "#182D35",
+    "muted": "#425F69",
+    "selectionFill": "#214F60",
+    "selectionText": "#FFFFF5",
+    "selectionMuted": "#D2E5EC",
+    "row": "#DDE6E4",
+    "rowHover": "#C5DAD9",
+    "sidebar": "#E3EAE4",
+    "panel": "#FCFBF6",
+    "panelHover": "#D2E1DD",
+    "panelBorder": "#9DB3B5",
+    "line": "#79939A",
+    "accent": "#874911",
+    "selectionAccent": "#FFD594",
+    "reserved": "#566F75",
+    "issueError": "#A12B39",
+    "issueWarning": "#805200",
+    "warningPressed": "#6F4700",
+    "ornamentGold": "#926434",
+    "ornamentBlue": "#547D92",
+    "ornamentRed": "#99585B",
+    "modalShade": "#1B3036",
+    "badges": [
+      "#654B7E",
+      "#285B79",
+      "#44632D",
+      "#82445C",
+      "#85501E",
+      "#474F81"
+    ]
+  }
+}

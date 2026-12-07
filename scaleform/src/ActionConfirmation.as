@@ -10,6 +10,7 @@ package
         public var row:Object;
         private var heading:TextField;
         private var message:TextField;
+        private var help:TextField;
         private var choices:Array = [];
         private var selected:int = 0;
         private var acceptBlocked:Boolean;
@@ -26,16 +27,12 @@ package
         public function ActionConfirmation(finished:Function)
         {
             done = finished;
-            graphics.beginFill(0, 0.85); graphics.drawRect(-4096, -4096, 10000, 10000); graphics.endFill();
-            graphics.beginFill(MenuStyle.ROW); graphics.lineStyle(1, MenuStyle.LINE);
-            // A compact centered box; the message scrolls when it outgrows it.
-            graphics.drawRect(BOX_X, BOX_Y, BOX_WIDTH, BOX_HEIGHT); graphics.endFill();
             var left:Number = BOX_X + 36, inner:Number = BOX_WIDTH - 72;
             heading = MenuStyle.field("", left, BOX_Y + 30, inner, MenuStyle.DETAIL_TITLE_SIZE + 20, MenuStyle.DETAIL_TITLE_SIZE + 3);
             addChild(heading);
-            message = MenuStyle.field("", left, BOX_Y + 96, inner, BOX_HEIGHT - 226, MenuStyle.DETAIL_BODY_SIZE, MenuStyle.MUTED);
+            message = MenuStyle.field("", left, BOX_Y + 96, inner, BOX_HEIGHT - 226, MenuStyle.DETAIL_BODY_SIZE);
             message.multiline = message.wordWrap = true; addChild(message);
-            addChild(MenuStyle.field(tr("actions.confirmControls"), left, BOX_Y + BOX_HEIGHT - 46, inner, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE, MenuStyle.MUTED));
+            help = MenuStyle.field(tr("actions.confirmControls"), left, BOX_Y + BOX_HEIGHT - 46, inner, MenuStyle.SMALL_SIZE + 12, MenuStyle.SMALL_SIZE); addChild(help);
             for (var i:int = 0; i < 2; ++i) {
                 var choice:Sprite = new Sprite(); choice.x = left + i * (CHOICE_WIDTH + 20); choice.y = BOX_Y + BOX_HEIGHT - 116;
                 choice.name = String(i); choice.buttonMode = true; choice.mouseChildren = false;
@@ -46,7 +43,18 @@ package
                 choice.addEventListener(MouseEvent.CLICK, mouseClick);
             }
             addEventListener(MouseEvent.MOUSE_WHEEL, scroll);
-            visible = false;
+            visible = false; applyPalette();
+        }
+        public function applyPalette():void
+        {
+            graphics.clear();
+            graphics.beginFill(MenuPalette.active.modalShade, 0.85); graphics.drawRect(-4096, -4096, 10000, 10000); graphics.endFill();
+            graphics.beginFill(MenuPalette.active.row); graphics.lineStyle(1, MenuPalette.active.line);
+            // A compact centered box; the message scrolls when it outgrows it.
+            graphics.drawRect(BOX_X, BOX_Y, BOX_WIDTH, BOX_HEIGHT); graphics.endFill();
+            heading.textColor = MenuPalette.active.text;
+            message.textColor = help.textColor = MenuPalette.active.muted;
+            draw();
         }
         public function open(value:Object, held:Boolean):void
         {
@@ -91,9 +99,9 @@ package
         {
             for (var i:int = 0; i < choices.length; ++i) {
                 var choice:Sprite = choices[i]; choice.graphics.clear();
-                choice.graphics.beginFill(i == selected ? MenuStyle.WHITE : MenuStyle.INK);
+                choice.graphics.beginFill(i == selected ? MenuPalette.active.selectionFill : MenuPalette.active.ink);
                 choice.graphics.drawRect(0, 0, CHOICE_WIDTH, CHOICE_HEIGHT); choice.graphics.endFill();
-                TextField(choice.getChildAt(0)).textColor = i == selected ? MenuStyle.INK : MenuStyle.WHITE;
+                TextField(choice.getChildAt(0)).textColor = i == selected ? MenuPalette.active.selectionText : MenuPalette.active.text;
             }
         }
     }

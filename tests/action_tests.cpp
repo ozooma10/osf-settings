@@ -30,14 +30,15 @@ int main()
     };
     try {
         const auto document = Json::parse(R"({"schemaVersion":1,"groups":{"Maintenance":[
-            {"type":"action","id":"scan","label":"Rescan files","hint":"Reload the index","confirmation":"Rescan now?"},
+            {"type":"action","id":"scan","label":"Rescan files","hint":"Reload the index","confirmation":"Rescan now?","button":"Rescan"},
             {"type":"action","id":"run","label":"Start scene"}]}})");
         std::string error;
         const auto schema = SettingsJson::ParseSchema(document, "actions", error);
         check(schema && schema->groups.size() == 1 && schema->groups[0].controls.size() == 2, "action-only group is retained");
         check(!schema->FindSetting("scan") && schema->FindAction("scan") && schema->FindAction("run"), "actions are not value definitions");
         check(schema->FindAction("scan")->confirmation == "Rescan now?" && schema->FindAction("run")->confirmation.empty(), "confirmation is optional and preserved");
-        for (const auto* field : {"type", "id", "label", "hint", "confirmation"}) {
+        check(schema->FindAction("scan")->button == "Rescan" && schema->FindAction("run")->button.empty(), "button verb is optional and preserved");
+        for (const auto* field : {"type", "id", "label", "hint", "confirmation", "button"}) {
             auto bad = document; bad["groups"]["Maintenance"][0][field] = 42;
             check(!SettingsJson::ParseSchema(bad, "actions", error), "nontext action metadata rejected");
         }
@@ -49,6 +50,14 @@ int main()
         check(!SettingsJson::ParseSchema(bad, "actions", error), "case-ambiguous action ids rejected");
         bad = document; bad["groups"]["Maintenance"][0]["confirmation"] = "";
         check(!SettingsJson::ParseSchema(bad, "actions", error), "explicit empty confirmation rejected");
+        bad = document; bad["groups"]["Maintenance"][0]["button"] = "";
+        check(!SettingsJson::ParseSchema(bad, "actions", error), "explicit empty button rejected");
+        bad = document; bad["groups"]["Maintenance"][0]["button"] = std::string(65, 'a');
+        check(!SettingsJson::ParseSchema(bad, "actions", error), "button verb is limited to 64 bytes");
+        bad = document; bad["groups"]["Maintenance"][0]["button"] = std::string(64, 'a');
+        check(SettingsJson::ParseSchema(bad, "actions", error).has_value(), "64-byte button verb accepted");
+        bad = document; bad["groups"]["Maintenance"][0]["button"] = "Re\nscan";
+        check(!SettingsJson::ParseSchema(bad, "actions", error), "button verb is single-line");
         bad = document; bad["groups"]["Maintenance"][0]["confirmation"] = std::string("no\0yes", 6);
         check(!SettingsJson::ParseSchema(bad, "actions", error), "confirmation cannot hide text after a NUL");
         for (const auto* field : {"default", "value", "key", "requires", "group"}) {
@@ -186,8 +195,7 @@ int main()
         using ApiStatus = API::Status;
         API::Client client;
         check(client.CompleteAction(1, true) == ApiStatus::NotReady, "unattached public client is safe");
-        std::uint32_t version = 99;
-        check(!OSFSettings_RequestAPI(0x20000, &version) && version == 0, "unsupported ABI resets version output");
+        std::uint32_t version{};
         auto* api = static_cast<API::ISettings*>(OSFSettings_RequestAPI(API::kVersion, &version));
         check(api && client.Attach(api, version), "settings export negotiates the shared interface");
         auto& exportedService = ActionService::Get(); exportedService.Initialize(mods);
@@ -201,6 +209,10 @@ int main()
         check(client.RegisterAction("actions", "scan", native, &context) == ApiStatus::AlreadyRegistered, "duplicate ABI registration rejected");
         exportedService.Invoke("actions", "scan", token);
         check(context.calls == 1 && exportedService.Status("actions", "scan").message == "Native completed.", "public callback context and completion round trip");
+        const auto actionSnapshot = exportedService.Snapshot();
+        check(actionSnapshot.size() == 2 && actionSnapshot[1].mod == "actions" && actionSnapshot[1].id == "scan" &&
+            actionSnapshot[1].status.state == ActionState::Succeeded && actionSnapshot[1].status.message == "Native completed.",
+            "action snapshot exposes current states without touching settings schemas");
         check(client.CompleteAction(token, true) == ApiStatus::UnknownInvocation, "ABI rejects duplicate completion");
         check(client.CompleteAction(0, true) == ApiStatus::InvalidArgument, "zero invocation rejected");
         std::cout << checks << " action checks passed\n";

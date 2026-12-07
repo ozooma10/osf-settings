@@ -31,13 +31,14 @@ namespace OSFSettings::Plugin
     bool OnLoad()
     {
         const auto* messaging = SFSE::GetMessagingInterface();
-        if (!messaging || !Runtime::Get().Initialize() || !messaging->RegisterListener(OnMessage)) return false;
+        if (!messaging || !Runtime::Initialize() || !messaging->RegisterListener(OnMessage)) return false;
         if (!Papyrus::Install()) REX::ERROR("Papyrus native registration hook is unavailable");
         if (!PauseMenu::Install()) REX::ERROR("Pause menu hook is unavailable");
         if (!NativeHotkeys::Install()) REX::ERROR("Native hotkey registration is unavailable");
         if (!NativeBindingsMenu::Install()) REX::ERROR("Mod bindings presentation is unavailable");
         if (!NativeBindingEditor::Install()) REX::ERROR("Native binding editor is unavailable");
         if (!HotkeyInput::Install()) REX::ERROR("Native hotkey input hook is unavailable");
+        else if (!HotkeyInput::InstallContextTranslation()) REX::WARN("Contextual hotkey translation is unavailable");
         return true;
     }
 }

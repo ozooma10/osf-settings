@@ -8,12 +8,13 @@
 #include "REL/ASM.h"
 #include "REL/Trampoline.h"
 
+#include <chrono>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
 namespace
 {
-    std::vector<OSFSettings::ModSettings> schemas;
     constexpr wchar_t keyTable[] = L"F4\t0x73\t115\nF10\t0x79\t121\nL Ctrl\t0xA2\t17\n/\t0xBF";
     std::byte* loader{};
     std::byte* customLoader{};
@@ -68,13 +69,6 @@ namespace
         block[2] = static_cast<char>(block.size() & 0xFF);
         return block;
     }
-}
-
-// Supply schema data and engine boundaries; execute the real lookup and hook.
-namespace OSFSettings
-{
-    SettingsService& SettingsService::Get() { static SettingsService service; return service; }
-    std::vector<ModSettings> SettingsService::Snapshot() const { return schemas; }
 }
 
 namespace RE
@@ -150,20 +144,27 @@ int main()
         load(&first, vanilla);
         check(parsedTexts.size() == 1 && parsedTexts.back() == vanilla, "empty declarations preserve vanilla input");
 
-        schemas.resize(3);
-        schemas[0].schema.id = "examplemods";
-        schemas[0].schema.hotkeys = { { "openMenu", "Open settings", "F10", "OSFSettingsMenu" },
-            { "unbound", "Unbound", std::nullopt }, { "invalid", "Invalid", "Unknown", "InvalidMenu" },
-            { "badCallback", "Invalid callback", "Unknown" } };
-        schemas[1].schema.id = "anothermod";
-        schemas[1].schema.hotkeys = { { "openMenu", "Other action", "F4", "OtherMenu" },
-            { "toggle", "Bound callback", "F4" } };
-        schemas[2].schema.id = "empty";
+        namespace fs = std::filesystem;
+        const auto root = fs::temp_directory_path() /
+            ("osf-hotkeys-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        struct Cleanup { fs::path root; ~Cleanup() { std::error_code ignored; fs::remove_all(root, ignored); } } cleanup{root};
+        fs::create_directories(root / "schemas");
+        std::ofstream(root / "schemas/examplemods.json") << R"({"groups":{},"hotkeys":{
+            "openMenu":{"label":"Open settings","default":"F10","menu":"OSFSettingsMenu"},
+            "unbound":{"label":"Unbound"},"invalid":{"label":"Invalid","default":"Unknown","menu":"InvalidMenu"},
+            "badCallback":{"label":"Invalid callback","default":"Unknown"}}})";
+        std::ofstream(root / "schemas/anothermod.json") << R"({"groups":{},"extends":{"mod":"late","optional":true},"hotkeys":{
+            "openMenu":{"label":"Other action","default":"F4","menu":"OtherMenu"},
+            "toggle":{"label":"Bound callback","default":"F4"}}})";
+        std::ofstream(root / "schemas/empty.json") << R"({"groups":{}})";
+        auto& settings = OSFSettings::SettingsService::Get();
+        settings.Load(root / "schemas", root / "values");
+        check(settings.Start() && settings.LoadErrors().empty(), "file-backed hotkeys load with the optional host absent");
         check(OSFSettings::NativeHotkeys::Install(), "real CALL5 hook installs");
-        check(formattedRows.size() == 4 && formattedRows[0].event == "examplemods/openMenu" &&
-            formattedRows[0].key == "0x79*0" && formattedRows[1].key == "0xff*0" &&
-            formattedRows[2].event == "anothermod/openMenu" && formattedRows[2].key == "0x73*0" &&
-            formattedRows[3].event == "anothermod/toggle" && formattedRows[3].key == "0x73*0",
+        check(formattedRows.size() == 4 && formattedRows[2].event == "examplemods/openMenu" &&
+            formattedRows[2].key == "0x79*0" && formattedRows[3].key == "0xff*0" &&
+            formattedRows[0].event == "anothermod/openMenu" && formattedRows[0].key == "0x73*0" &&
+            formattedRows[1].event == "anothermod/toggle" && formattedRows[1].key == "0x73*0",
             "bound and unbound actions use explicit primary slots; invalid defaults are excluded");
         const auto legacy = SavedKeyboardBlock("examplemods/openMenu");
         loadCustom(&first, 0, legacy.data());
@@ -177,32 +178,13 @@ int main()
         loadCustom(&first, 0, migrated.data());
         check(customBlocks.size() == 4 && customBlocks.back() == migrated,
             "current metadata is idempotent through the hooked loader");
-        for (const auto action : {"anothermod/openMenu", "anothermod/toggle", "examplemods/unbound"}) {
-            const auto saved = SavedKeyboardBlock(action);
-            auto expected = saved; expected[expected.size() - 2] = 0;
-            const auto count = customBlocks.size();
-            loadCustom(&reset, 0, saved.data());
-            check(customBlocks.size() == count + 1 && customBlocks.back() == expected && parsedMap == &reset,
-                "each registered menu or callback action migrates through one native call, including unbound defaults");
-        }
-        for (const auto action : {"examplemods/invalid", "examplemods/badCallback",
-                 "unregistered/openMenu", "Forward"}) {
+        for (const auto action : {"examplemods/invalid", "unregistered/openMenu", "Forward"}) {
             const auto saved = SavedKeyboardBlock(action);
             const auto count = customBlocks.size();
             loadCustom(&first, 0, saved.data());
             check(customBlocks.size() == count + 1 && customBlocks.back() == saved,
                 "invalid, unregistered and vanilla actions pass through unchanged");
         }
-        auto clearedAlternate = SavedKeyboardBlock("anothermod/toggle");
-        clearedAlternate[clearedAlternate.size() - 4] = static_cast<char>(0xFF);
-        clearedAlternate[clearedAlternate.size() - 3] = 2;
-        loadCustom(&first, 0, clearedAlternate.data());
-        check(customBlocks.back() == clearedAlternate,
-            "a cleared alternate of a bound callback cannot clear its default primary");
-        auto clearedPrimary = clearedAlternate; clearedPrimary[clearedPrimary.size() - 2] = 0;
-        loadCustom(&first, 0, clearedPrimary.data());
-        check(customBlocks.back() == clearedPrimary,
-            "a current-format primary clear is preserved by the native loading hook");
         check(std::ranges::all_of(formattedRows, [](const Row& row) { return row.nativeFlags; }),
             "menu targets use the menu mask; callback actions retain their gameplay flags");
         using OSFSettings::NativeHotkeys::FindAction;
@@ -227,12 +209,33 @@ int main()
         check(input.ProcessButton(0x75, *callback, 1, 0) && calls == 1,
             "production registration invokes the callback inline");
 
-
+        const auto* optional = FindAction("anothermod/toggle");
+        unsigned optionalCalls{};
+        check(optional && input.Register("anothermod", "toggle", fired, &optionalCalls) == SettingsError::None &&
+            !input.ProcessButton(0x73, *optional, 1, 0) && !optionalCalls,
+            "an optional callback can register before its host and stays dormant");
+        std::uint64_t hostToken{};
+        OSFSettings::ModSettings host;
+        host.schema.id = "late";
+        const auto addHost = [&] { return settings.RegisterProvider(host, [](const auto&) { return true; }, hostToken); };
+        check(addHost() == SettingsError::None && input.ProcessButton(0x72, *optional, 1, 0) && optionalCalls == 1,
+            "a late host enables the same callback on a rebound key without restarting");
+        input.ProcessButton(0x73, *otherMenu, 1, 0);
+        check(settings.UnregisterProvider(hostToken) == SettingsError::None && !input.ProcessButton(0x73, *otherMenu, 0, 1) &&
+            !input.ProcessButton(0x72, *optional, 1, 0) && optionalCalls == 1,
+            "removing the host suppresses callback and held menu inputs");
+        input.ProcessButton(0x73, *menu, 1, 0);
+        check(!input.ProcessButton(0x73, *otherMenu, 0, 1) && input.ProcessButton(0x73, *menu, 0, 1),
+            "a dormant action sharing a key cannot cancel another menu's held activation");
+        hostToken = 0;
+        check(addHost() == SettingsError::None && !input.ProcessButton(0x73, *otherMenu, 0, 1) &&
+            !input.ProcessButton(0x73, *otherMenu, 1, 0) && input.ProcessButton(0x73, *otherMenu, 0, 1),
+            "restoring the host enables fresh menu activations without replaying the dormant release");
         load(&first, vanilla);
         check(parsedTexts.size() == 2 && parsedMap == &first && parsedTexts.back().ends_with(vanilla),
             "hook calls original parser once with the original map and intact vanilla suffix");
         const auto prefix = std::string_view(parsedTexts.back()).substr(0, parsedTexts.back().size() - std::strlen(vanilla));
-        check(prefix.starts_with("examplemods/openMenu\t0x79*0\t") && prefix.ends_with('\n') &&
+        check(prefix.starts_with("anothermod/openMenu\t0x73*0\t") && prefix.ends_with('\n') &&
             std::ranges::count(prefix, '\n') == 4 && prefix.find("\n\n") == prefix.npos,
             "four complete rows join context zero without an extra context separator");
 

@@ -1,5 +1,6 @@
 #include "Papyrus.h"
 #include "Subscriptions.h"
+#include "Input/ContextHotkeys.h"
 #include "Values.h"
 #include "Actions.h"
 #include "Issues.h"
@@ -152,6 +153,11 @@ namespace OSFSettings::Papyrus
         bool RegisterForChangesStatic(VM& vm, std::uint32_t, std::monostate, String script, String mod) { 
             return RegisterTarget("RegisterForChangesStatic", Global(vm, script), Subscriptions::Kind::Changes, mod); 
         }
+        bool SetContextHotkeyEnabled(VM&, std::uint32_t, std::monostate, String mod, String id, bool enabled)
+        {
+            return Report("SetContextHotkeyEnabled", mod.c_str(), id.c_str(),
+                ContextHotkeys::Get().SetEnabled(FoldAscii(mod.c_str()), id.c_str(), enabled));
+        }
         bool RegisterHotkey(VM& vm, std::uint32_t, std::monostate, Object object, String mod, String key) { 
             return RegisterTarget("RegisterHotkey", Instance(vm, object), Subscriptions::Kind::Hotkey, mod, key); 
         }
@@ -213,6 +219,7 @@ namespace OSFSettings::Papyrus
             vm.BindNativeMethod(Script, "ResetMod", &ResetMod, false, false);
             vm.BindNativeMethod(Script, "RegisterForChanges", &RegisterForChanges, false, false);
             vm.BindNativeMethod(Script, "RegisterForChangesStatic", &RegisterForChangesStatic, false, false);
+            vm.BindNativeMethod(Script, "SetContextHotkeyEnabled", &SetContextHotkeyEnabled, false, false);
             vm.BindNativeMethod(Script, "RegisterHotkey", &RegisterHotkey, false, false);
             vm.BindNativeMethod(Script, "RegisterHotkeyStatic", &RegisterHotkeyStatic, false, false);
             vm.BindNativeMethod(Script, "RegisterAction", &RegisterAction, false, false);
@@ -244,6 +251,7 @@ namespace OSFSettings::Papyrus
         public:
             RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override
             {
+                ContextHotkeys::Get().ResetWorld();
                 Listeners().Clear();
                 ActionHandlers().ClearSession();
                 Listeners().Resume();
@@ -252,6 +260,7 @@ namespace OSFSettings::Papyrus
             RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent& event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
             {
                 if (event.opening && event.menuName == "MainMenu") {
+                    ContextHotkeys::Get().ResetWorld();
                     Listeners().Clear();
                     ActionHandlers().ClearSession();
                     Listeners().Resume();
@@ -282,7 +291,6 @@ namespace OSFSettings::Papyrus
         RE::TESLoadGameEvent::GetEventSource()->RegisterSink(events);
         RE::UI::GetSingleton()->RegisterSink<RE::MenuOpenCloseEvent>(events);
         installed = true;
-        return;
     }
 
 }

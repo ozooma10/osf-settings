@@ -1,12 +1,13 @@
 #include "Runtime.h"
 #include "Compatibility.h"
 #include "SettingsDispatcher.h"
+#include "Settings/Localization.h"
 #include "Actions/ActionService.h"
 #include "Diagnostics/DiagnosticsService.h"
 #include "Launcher/LauncherService.h"
 #include "Utils/Paths.h"
 
-namespace OSFSettings
+namespace OSFSettings::Runtime
 {
     namespace
     {
@@ -21,19 +22,21 @@ namespace OSFSettings
         }
     }
 
-    Runtime &Runtime::Get()
+    ThemeStore& Themes()
     {
-        static Runtime instance;
-        return instance;
+        static ThemeStore themes;
+        return themes;
     }
 
-    bool Runtime::Initialize() noexcept
+    bool Initialize() noexcept
     {
         if (!Paths::Initialize()) return false;
         const auto schemaDir = Paths::SchemasDir();
         REX::INFO("Loading schemas from {}", schemaDir.string());
         auto& settings = SettingsService::Get();
         settings.Load(schemaDir, Paths::UserDataDir());
+        Themes().Load(schemaDir.parent_path() / "themes", Paths::UserDataDir());
+        REX::INFO("Menu themes: {} installed, preferred '{}'", Themes().Installed().size(), Themes().Preferred());
         const auto errors = settings.LoadErrors();
         const auto mods = settings.Snapshot();
 
@@ -44,19 +47,19 @@ namespace OSFSettings
         ReportLoadIssues();
 
         std::size_t settingCount = 0;
-        for (const auto& mod : mods) {
-            for (const auto& [key, value] : mod.values) {
-                REX::INFO("Loaded {} / {} = {} (current value)", mod.schema.id, key, LogText(value));
-                settingCount++;
-            }
+        std::vector<const ModSchema*> schemas;
+        schemas.reserve(mods->size());
+        for (const auto& mod : *mods) {
+            schemas.push_back(mod.schema.get());
+            settingCount += mod.values->size();
         }
-        REX::INFO("OSF Settings Loaded: {} mod(s), {} setting(s), {} load error(s)", mods.size(), settingCount, errors.size());
+        REX::INFO("OSF Settings Loaded: {} mod(s), {} setting(s), {} load error(s)", mods->size(), settingCount, errors.size());
         if (!SettingsDispatcher::Install()) {
             REX::ERROR("Settings notification dispatcher is unavailable");
             return false;
         }
-        ActionService::Get().Initialize(mods);
-        LauncherService::Get().Initialize(mods);
+        ActionService::Get().Initialize(schemas);
+        LauncherService::Get().Initialize(schemas);
         LauncherService::Get().LoadHistory(Paths::UserDataDir());
         if (!settings.Start()) {
             REX::ERROR("Settings service cannot start before its schemas are loaded");
@@ -65,9 +68,19 @@ namespace OSFSettings
         return true;
     }
 
-    void Runtime::ReportLoadIssues()
+    void ReportLoadIssues()
     {
         ReportCompatibilityIssues();
+        for (const auto& [file, reason] : Themes().Errors()) {
+            ModIssue issue;
+            issue.modId = "osfsettings";
+            issue.id = "theme:" + file;
+            issue.title = tr("appearance.issueTitle", {{"file", file}});
+            issue.impact = tr("appearance.issueImpact");
+            issue.nextSteps = tr("appearance.issueFix");
+            issue.reason = reason;
+            DiagnosticsService::Get().Report(std::move(issue));
+        }
         for (auto& issue : SchemaLoadIssues(SettingsService::Get().LoadErrors())) {
             if (!DiagnosticsService::Get().Report(std::move(issue))) {
                 REX::ERROR("Could not report a schema load failure in Mod Issues");
@@ -75,7 +88,7 @@ namespace OSFSettings
         }
     }
 
-    SettingsError Runtime::SetValue(std::string_view mod, std::string_view key, SettingValue value)
+    SettingsError SetValue(std::string_view mod, std::string_view key, SettingValue value)
     {
         const auto result = SettingsService::Get().SetValue(mod, key, value);
         if (result == SettingsError::None) {

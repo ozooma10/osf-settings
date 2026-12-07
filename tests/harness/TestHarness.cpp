@@ -88,7 +88,10 @@ namespace OSFSettings::TestHarness
                 std::uint32_t acceptanceBinding = 255;
                 std::uint32_t freeTestKey = 255;
                 auto menuBindings = Json::object();
+                auto inputContexts = Json::array();
                 if (const auto* map = RE::ControlMap::GetSingleton()) {
+                    for (const auto& context : map->GetActiveInputContexts())
+                        inputContexts.push_back(std::string(RE::ControlMap::GetInputContextName(context.inputContextID)));
                     bool occupied[256]{};
                     for (const auto& entry : map->GetMappings(RE::ControlMap::InputContextID::kMainGameplay,
                         RE::InputEvent::DeviceType::kKeyboard)) {
@@ -121,6 +124,7 @@ namespace OSFSettings::TestHarness
                 }
                 std::scoped_lock lock(g_mutex);
                 g_state["openKeyCode"] = std::move(binding);
+                g_state["activeInputContexts"] = std::move(inputContexts);
                 g_state["testHotkeyCode"] = testBinding;
                 g_state["acceptanceHotkeyCode"] = acceptanceBinding;
                 g_state["freeTestKey"] = freeTestKey;
@@ -158,6 +162,25 @@ namespace OSFSettings::TestHarness
         } catch (...) {}
     }
 
+    void ObserveInputMapping(const RE::InputEvent* event) noexcept
+    {
+        if (!event || event->eventType != RE::InputEvent::EventType::kButton) return;
+        const auto* button = static_cast<const RE::ButtonEvent*>(event);
+        if (button->value > 0 && button->heldDownSecs != 0) return;
+        const bool keyboard = event->deviceType == RE::InputEvent::DeviceType::kKeyboard;
+        if (!keyboard && (event->deviceType != RE::InputEvent::DeviceType::kGamepad || button->idCode != 0x80)) return;
+        try {
+            std::scoped_lock lock(g_mutex);
+            if (keyboard && (button->idCode <= 0 || button->idCode >= 255 || g_state["openKeyCode"] != button->idCode)) return;
+            auto& edges = g_state[keyboard ? "openingKeyQueueEdges" : "gamepadQueueEdges"];
+            edges.push_back({{"observedAtMs", ::GetTickCount64()}, {"key", button->idCode},
+                {"deviceID", button->deviceID}, {"userEvent", button->strUserEvent.c_str()}, {"disabled", button->disabled},
+                {"menuOpen", g_state["menuOpen"]},
+                {"value", button->value}, {"held", button->heldDownSecs}});
+            if (edges.size() > 32) edges.erase(edges.begin());
+        } catch (...) {}
+    }
+
     void ObserveInput(const RE::ButtonEvent* event, bool hotkey) noexcept
     {
         if (!event) return;
@@ -170,6 +193,18 @@ namespace OSFSettings::TestHarness
             input = {{"sequence", sequence}, {"pressSequence", presses}, {"observedAtMs", ::GetTickCount64()},
                 {"device", static_cast<std::uint32_t>(event->deviceType)}, {"key", event->idCode},
                 {"userEvent", event->QUserEvent().c_str()}, {"value", event->value}, {"held", event->heldDownSecs}};
+            // Preserve the edges across menu transitions, even if a different event arrives before polling.
+            using Device = RE::InputEvent::DeviceType;
+            const bool forward = event->deviceType == Device::kKeyboard && event->idCode == 'W';
+            const bool rightMouse = event->deviceType == Device::kMouse && event->idCode == 1;
+            if ((forward || rightMouse) && (event->value == 0 || event->heldDownSecs == 0)) {
+                auto& edges = g_state[forward ? "forwardEdges" : "rightMouseEdges"];
+                auto edge = input;
+                edge["menuOpen"] = g_state["menuOpen"];
+                edge["handler"] = hotkey ? "hotkey" : "menu";
+                edges.push_back(std::move(edge));
+                if (edges.size() > 32) edges.erase(edges.begin());
+            }
         } catch (...) {}
     }
 

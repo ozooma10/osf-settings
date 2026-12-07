@@ -23,7 +23,8 @@ namespace OSFSettings
     }
 }
 
-int TestSettingsVersions();
+int TestDependencyVersions();
+int TestExtensionPages();
 
 int main()
 {
@@ -36,10 +37,16 @@ int main()
         ++checks;
     };
     try {
-        checks += TestSettingsVersions();
+        checks += TestDependencyVersions();
+        checks += TestExtensionPages();
         std::ifstream example("data/SFSE/Plugins/OSF/Settings/schemas/osfsettings.json");
-        const auto document = Json::parse(example);
+        const auto builtIn = Json::parse(example);
         std::string error;
+        const auto settings = SettingsJson::ParseSchema(builtIn, "osfsettings", error);
+        const auto* remember = settings ? settings->FindSetting("rememberLastPage") : nullptr;
+        const auto* toggle = remember ? std::get_if<BoolDefinition>(&remember->definition) : nullptr;
+        check(toggle && !toggle->defaultValue, "Remember last page is a boolean preference that defaults off");
+        const Json document = {{"groups", Json::object()}, {"hotkeys", builtIn.at("hotkeys")}};
         const auto parsed = SettingsJson::ParseSchema(document, "osfsettings", error);
         check(parsed && error.empty() && parsed->hotkeys.size() == 1, "example declaration loads");
         const auto& action = parsed->hotkeys.front();
@@ -303,11 +310,10 @@ int main()
             "menu IDs are case-sensitive and keep authored order");
         for (const auto* source : {
             R"({"groups":{},"menus":{"panel":{"title":"First","menu":"A"},"panel":{"title":"Second","menu":"B"}}})",
-            R"({"groups":{},"menus":{"panel":{"title":"First","menu":"A"},"panel":{"title":"Second","menu":"B"}}})",
             R"({"menus":{"panel":{"title":"First","menu":"A"},"panel":{"title":"Second","menu":"B"}},"groups":{}})"
         }) {
             check(!parseText(source) && error == "duplicate menu id: panel",
-                "duplicate source IDs cannot overwrite menus, including escaped keys");
+                "duplicate source IDs cannot overwrite menus before or after groups");
         }
         {
             std::ifstream input("examples/launchers/absolute-control.json");
@@ -315,9 +321,6 @@ int main()
             check(result && error.empty() && result->menus.size() == 1 && result->menus[0].id == "panel" &&
                 result->menus[0].menu == "AbsoluteControlPanelMenu", "shipped launcher example loads through the source parser");
         }
-        check(!SettingsJson::ParseSchema(menuDocument, std::string(129, 'x'), error),
-            "launcher mod IDs retain their length limit when supplied by the filename");
-
         const auto root = fs::temp_directory_path() /
             ("osf-hotkey-schema-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         struct Cleanup

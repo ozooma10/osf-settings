@@ -6,6 +6,7 @@
 #include "Input/KeyActions.h"
 #include "REX/LOG.h"
 #include <nlohmann/json.hpp>
+#include <mutex>
 #include <sstream>
 
 namespace OSFSettings::API::Providers
@@ -44,6 +45,10 @@ namespace OSFSettings::API::Providers
                         [id = std::string(mod), save, context](const SettingValues& values) {
                             try {
                                 const auto encoded = SettingsJson::EncodeValues(values).dump();
+                                // Existing SDK providers may share an unsynchronized backend across registrations.
+                                // Serialize entry into their callbacks while leaving readers and JSON encoding independent.
+                                static std::mutex callbacks;
+                                std::lock_guard lock(callbacks);
                                 return save(id.c_str(), encoded.c_str(), context);
                             } catch (const std::exception& error) {
                                 REX::WARN("Settings provider {}: {}", id, error.what());

@@ -51,11 +51,21 @@ function New-Candidate([string]$Name, [string]$Fault = '') {
     @{ archive='candidate.zip'; sha256=$hash; revision=('a' * 40); configuration='windows/x64/releasedbg; test_harness=n' } | ConvertTo-Json | Set-Content -LiteralPath $manifest
     return $manifest
 }
+$catalogs = Join-Path $repo 'data/SFSE/Plugins/OSF/Settings/translations'
+$english = (Get-Content (Join-Path $catalogs 'en/osfsettings.json') -Raw | ConvertFrom-Json -AsHashtable).ui
+$japanese = (Get-Content (Join-Path $catalogs 'ja/osfsettings.json') -Raw | ConvertFrom-Json -AsHashtable).ui
+foreach ($key in $english.Keys) {
+    if ([string]::IsNullOrWhiteSpace($japanese[$key])) { throw "Missing Japanese UI string: $key" }
+    $expected = [regex]::Matches($english[$key], '\{\w+\}') | Select-Object -ExpandProperty Value | Sort-Object
+    $actual = [regex]::Matches($japanese[$key], '\{\w+\}') | Select-Object -ExpandProperty Value | Sort-Object
+    if (($expected -join ',') -cne ($actual -join ',')) { throw "Japanese placeholder mismatch: $key" }
+}
+Check ($english.Count -eq $japanese.Count) 'Bundled Japanese UI catalog matches English keys and placeholders'
 $good = New-Candidate 'valid'
 $candidate = Test-ReleaseArchive $good
-Check ($candidate.files -eq 14) 'Valid archive has all expected payloads'
+Check ($candidate.files -eq 10) 'Valid archive contains the expected 10 payload files'
 $preserved = Test-ReleaseReinstall $candidate.archive (Join-Path $scratch 'reinstall')
-Check ($preserved.Count -eq 4) 'Archive overlay preserves simulated Documents state and another mod schema'
+Check ($preserved.Count -eq 8) 'Reinstall preserves root documentation, personal settings, theme preferences and standalone mod files'
 foreach ($fault in @(
     @('traversal','Unexpected or duplicate'), @('duplicate','Unexpected or duplicate'),
     @('test-dll','Instrumented DLL'), @('test-movie','Development movie'),
@@ -126,6 +136,7 @@ $fake = Join-Path $scratch 'harness'
 foreach ($directory in @('scripts', 'artifacts', 'settings/packaging', 'settings/tools')) { [IO.Directory]::CreateDirectory((Join-Path $fake $directory)) | Out-Null }
 Copy-Item -LiteralPath $suite -Destination $fake
 Copy-Item -LiteralPath (Join-Path $Harness 'scripts/Common.ps1') -Destination (Join-Path $fake 'scripts')
+Copy-Item -LiteralPath (Join-Path $Harness 'scripts/Cleanup.ps1') -Destination (Join-Path $fake 'scripts')
 Copy-Item -LiteralPath (Join-Path $repo 'packaging/ReleaseValidation.ps1') -Destination (Join-Path $fake 'settings/packaging')
 Copy-Item -LiteralPath (Join-Path $repo 'tools/SmokeBench.ps1') -Destination (Join-Path $fake 'settings/tools')
 $settings = Join-Path $fake 'settings'
@@ -136,7 +147,7 @@ $settings = Join-Path $fake 'settings'
 @('artifacts/', 'settings/') | Set-Content (Join-Path $fake '.gitignore')
 @'
 [CmdletBinding()]
-param([string]$Action, [string]$Scenario, [switch]$SkipBuild, [switch]$Acceptance, [string]$AcceptancePhase, [switch]$LargeText,
+param([string]$Action, [string]$Scenario, [switch]$Interactive, [switch]$SkipBuild, [switch]$Acceptance, [string]$AcceptancePhase, [switch]$LargeText,
     [switch]$Keybindings, [switch]$TextInput, [switch]$TranslationRegistration, [switch]$NativeBindings, [string]$ResultPath)
 $ErrorActionPreference = 'Stop'
 $mode = $env:OSF_RELEASE_SELFTEST_MODE
@@ -149,13 +160,7 @@ $code = switch ($mode) { failed { 1 } blocked { 2 } crashed { 7 } default { 0 } 
 $outcome = switch ($code) { 0 { 'passed' } 1 { 'failed' } default { 'blocked' } }
 $result = @{ scenario='SettingsSmoke'; path=$path; outcome=$outcome; startedAt=$started.ToString('o'); finishedAt=[DateTimeOffset]::UtcNow.ToString('o') }
 if ($AcceptancePhase -eq 'Features') { $result.settingsFeatures = @{ values=$true; actions=$true; launchers=$true; providers=$true; largeText=[bool]$LargeText } }
-switch ($mode) {
-    'stale-receipt' { $result.startedAt = $started.AddDays(-1).ToString('o') }
-    'reversed-times' { $result.finishedAt = $started.AddSeconds(-10).ToString('o') }
-    'wrong-scenario' { $result.scenario = 'CharacterStudioSmoke' }
-    'contradictory-receipt' { $result.outcome = 'failed' }
-}
-if ($mode -ne 'missing-receipt') { $result | ConvertTo-Json | Set-Content -LiteralPath $ResultPath }
+$result | ConvertTo-Json | Set-Content -LiteralPath $ResultPath
 if ($mode -eq 'malformed-receipt') { '{' | Set-Content -LiteralPath $ResultPath }
 if ($mode -in @('source-changed','working-tree-changed')) { 'edited' | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'settings/identity.txt') }
 if ($mode -eq 'harness-changed') { 'edited' | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'identity.txt') }
@@ -174,11 +179,23 @@ if ($LASTEXITCODE) { throw 'Harness plan failed.' }
 Check ($cases.Count -gt 0 -and ($advertised -join ',') -ceq ($cases -join ',')) 'Release runner advertises exactly the harness cases'
 $coverage = @(Get-Content (Join-Path $repo 'tests/smoke-coverage.json') -Raw | ConvertFrom-Json)
 Check (@($coverage.runtime | Where-Object { $_ -notin $cases }).Count -eq 0) 'Every advertised coverage case exists in the harness'
+$unattendedReceipt = Join-Path $scratch 'unattended-result.json'
+& pwsh -NoProfile -File (Join-Path $fake 'Test-SettingsRelease.ps1') -ResultPath $unattendedReceipt > (Join-Path $scratch 'unattended.log') 2>&1
+Check ($LASTEXITCODE -ne 0 -and -not (Test-Path $unattendedReceipt)) 'Interactive suite rejects unattended invocation before running fixtures'
+
+foreach ($wrapper in 'test-release.ps1', 'test-smoke.ps1') {
+    $blockedOutput = Join-Path $scratch ("unattended-" + $wrapper)
+    $blockedLog = Join-Path $scratch ("unattended-" + $wrapper + '.log')
+    & pwsh -NoProfile -File (Join-Path $repo "tools/$wrapper") -RunGame -Harness $fake -OutputDirectory $blockedOutput > $blockedLog 2>&1
+    Check ($LASTEXITCODE -ne 0 -and -not (Test-Path $blockedOutput) -and
+        (Get-Content $blockedLog -Raw).Contains('requires -RunGame -Interactive')) "$wrapper rejects game input without explicit interactive opt-in before starting work"
+}
 $oldMode = $env:OSF_RELEASE_SELFTEST_MODE
 try {
-    foreach ($mode in @('passed', 'filtered', 'failed', 'blocked', 'crashed', 'build-fail', 'source-changed', 'harness-changed',
-        'missing-receipt', 'stale-receipt', 'reversed-times', 'wrong-scenario', 'contradictory-receipt', 'malformed-receipt',
-        'working-tree', 'working-tree-changed', 'dirty-release', 'wrong-project', 'skip-build')) {
+    # Receipt faults are unit-tested in smoke_bench_tests.ps1; one malformed receipt proves the coordinator checks them.
+    # The other modes cover the coordinator's own decisions: exit codes, build failure and source or harness edits.
+    foreach ($mode in @('passed', 'filtered', 'failed', 'blocked', 'crashed', 'build-fail', 'malformed-receipt', 'source-changed',
+        'harness-changed', 'working-tree', 'working-tree-changed', 'dirty-release', 'wrong-project', 'skip-build')) {
         $env:OSF_RELEASE_SELFTEST_MODE = $mode
         'fixture' | Set-Content (Join-Path $settings 'identity.txt')
         'fixture' | Set-Content (Join-Path $fake 'identity.txt')
@@ -186,8 +203,11 @@ try {
         $identity = Get-SmokeSourceIdentity $settings
         $receipt = Join-Path $scratch "$mode-result.json"
         $expectedProject = if ($mode -eq 'wrong-project') { $source } else { $settings }
-        $arguments = @('-NoProfile', '-File', (Join-Path $fake 'Test-SettingsRelease.ps1'), '-ResultPath', $receipt, '-ExpectedSettingsProject', $expectedProject)
-        if ($mode -in @('filtered', 'failed')) { $arguments += @('-Cases', 'acceptance-normal,acceptance-large') }
+        # Only this disposable coordinator has a fake runner: Interactive tests
+        # its opt-in contract without launching a game or calling input helpers.
+        $arguments = @('-NoProfile', '-File', (Join-Path $fake 'Test-SettingsRelease.ps1'), '-Interactive', '-ResultPath', $receipt, '-ExpectedSettingsProject', $expectedProject)
+        # Edits are detected after the run, so two cases are enough to reach that check.
+        if ($mode -in @('filtered', 'failed', 'harness-changed', 'working-tree-changed')) { $arguments += @('-Cases', 'acceptance-normal,acceptance-large') }
         if ($mode -like 'working-tree*') { $arguments += '-WorkingTree' }
         if ($mode -eq 'skip-build') { $arguments += '-SkipBuild' }
         & pwsh @arguments > (Join-Path $scratch "$mode.log") 2>&1
@@ -226,6 +246,7 @@ foreach ($directory in @('scripts','scenarios','artifacts')) { [IO.Directory]::C
 Copy-Item (Join-Path $Harness 'Test-Starfield.ps1') $entry
 Copy-Item (Join-Path $fake 'config.psd1') $entry
 Copy-Item (Join-Path $Harness 'scripts/Common.ps1') (Join-Path $entry 'scripts')
+Copy-Item (Join-Path $Harness 'scripts/Cleanup.ps1') (Join-Path $entry 'scripts')
 @'
 function Initialize-Harness {}
 function Build-Harness {}
@@ -252,7 +273,7 @@ try {
         $env:OSF_RELEASE_SELFTEST_MODE = $mode
         $receipt = Join-Path $scratch "entry-$mode.json"
         $started = [DateTimeOffset]::UtcNow
-        & pwsh -NoProfile -File (Join-Path $entry 'Test-Starfield.ps1') -ResultPath $receipt > (Join-Path $scratch "entry-$mode.log") 2>&1
+        & pwsh -NoProfile -File (Join-Path $entry 'Test-Starfield.ps1') -Scenario SettingsSmoke -Interactive -ResultPath $receipt > (Join-Path $scratch "entry-$mode.log") 2>&1
         $code = $LASTEXITCODE
         $expected = switch ($mode) { passed { 0 } scenario-failed { 1 } startup-blocked { 2 } }
         Check ($code -eq $expected) "Real entrypoint returns the expected $mode exit code"

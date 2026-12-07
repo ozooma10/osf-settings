@@ -4,7 +4,7 @@ Run from the repository root with the existing XMake configuration. XMake builds
 selected tests before running them, so a separate build command is unnecessary.
 
 ```powershell
-# All 24 native suites, including SDK, service, security and key coverage.
+# Every native suite, including SDK, service, security and key coverage.
 xmake test -j4
 
 # One area, or several related suites in one invocation.
@@ -22,8 +22,8 @@ xmake test -j4 'osfsettings-launcher-tests/*'
 | `tests/diagnostics` | Issues, diagnostics service and API |
 | `tests/papyrus` | Papyrus values, actions and subscriptions |
 
-Keep build outputs warm. Four compilation jobs worked on the profiling host;
-avoid forced rebuilds or serial builds unless investigating a concrete issue.
+Keep build outputs warm and use `-j4`: unlimited parallel test builds run the
+compiler out of heap space. Avoid forced rebuilds or serial builds unless investigating a concrete issue.
 Shared build/API changes warrant the whole suite; ordinary local changes should
 select their relevant coverage once. A passing unchanged rerun adds little evidence.
 
@@ -42,20 +42,29 @@ building the test core library. Plugin builds generate the same files through
 validates referenced keys and writes `build/generated/English.{h,as}`, rewriting
 only outputs whose content changed.
 
-The historical `osfsettings-tests` aggregate used the removed `HotkeyService` API.
-Its still-supported SDK, service and key checks now have standalone targets.
-The store suite runs its previously excluded store section; generic schema
-validation lives in the schema suite. The old
-hotkey fixture described removed subscription/unregister/suppression semantics;
-current registration, callback, block, lifecycle and Papyrus suites cover the
-supported contract. No compatibility implementation was added for the removed API.
-
 Binding-snapshot checks exercise both queued and inline `TaskQueue::AddTask`
 execution, missing maps/contexts, invalidation and lifetime handling. They follow
 CommonLib's current task contract; they do not establish in-game threading safety.
 Preview fixtures explicitly mark required keys with `allowUnbound: false`.
 Checks use throwing functions or explicit failure counters and remain active with
 `NDEBUG` in `releasedbg`; passing tests are not disabled C assertions.
+
+## Coverage ownership
+
+Keep shared behavior in its owning fixture rather than repeating it:
+
+- `default_inheritance_tests.cpp` covers unchanged writes and actual `Reset` /
+  `ResetMod` behavior across every setting type and schema updates. Repeating
+  `Set(default)` in each type fixture adds no reset coverage.
+- `native/settings_tests.cpp` keeps type-specific validation and serialization,
+  plus a shared store save-failure/retry case. Service and API tests retain their
+  distinct error mapping, notification and snapshot checks.
+- `security_tests.cpp` checks real temporary-file cleanup by enumerating the
+  directory. The writer uses unique `.tmp.*` names; checking that a fixed `.tmp`
+  path is absent does not prove cleanup. Stale-file preservation stays covered.
+- Schema/store tests own general parsing rules, including version syntax, enum
+  collisions and NUL rejection. Preview-exporter tests focus on row output, key
+  resolution and propagation of representative parser failures.
 
 ## Menu previews
 
@@ -77,27 +86,43 @@ pwsh -NoProfile -File tools/preview-menu.ps1 -BuildOnly
 ```
 
 Exporter regressions include declared empty enum choices/defaults, their labels,
-single-choice editability and rejection of undeclared or duplicate empty values.
+and single-choice editability. Native store tests cover rejection of undeclared
+or duplicate empty values.
 The Papyrus suite also checks empty choices through getters, setters, invalid-write
 preservation and reload with a non-empty schema default.
 
-```powershell
-pwsh -NoProfile -File tools/test-menu-preview.ps1
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -LargeText
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -Bindings
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -LargeText -Bindings
+During editing, run the check that exercises the change. Add `-LargeText` to any
+command to select the accessibility layout.
 
-# Same checks, with rendered PNGs and the original visual settling interval.
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -Capture
-pwsh -NoProfile -File tools/test-menu-preview.ps1 -LargeText -Capture
+```powershell
+# Menu interaction, including editing, search and device switching.
+./tools/test-menu-preview.ps1
+
+# Enter Keybindings directly from the sidebar and check its initial state.
+./tools/test-menu-preview.ps1 -Bindings
+
+# Render a single screen, then stop.
+./tools/test-menu-preview.ps1 -Screen mixed-controls
+./tools/test-menu-preview.ps1 -LargeText -Bindings -Screen keybindings
 ```
 
-Routine checks skip screenshot encoding, advance on rendered frames and expected
-asynchronous results, and fail a stalled step after two seconds. All behavioral
-assertions remain enabled. The runner reads appended log data every 50 ms.
-The overall timeout is 30 seconds, or 60 seconds when capturing the full sequence.
-`-Capture` writes `build/preview/normal-*.png` or `large-*.png`; ordinary runs do not
-refresh old captures. Do not run previews concurrently: they share prepared assets.
+Use `-Screen` with a capture name such as `default`, `keybindings-scroll`,
+`issues-long` or `mod-page-interfaces`. Names match the PNG filenames from
+a full pass, without the size prefix or file extension. A focused run checks
+the steps leading to the requested screen and writes one PNG. The general route
+covers the full Keybindings sequence. The direct-entry probe accepts
+`-Screen keybindings`, `keybindings-keyboard` or `keybindings-legend`.
+
+For final visual review, `./tools/test-smoke.ps1` collects both text sizes and
+their direct-entry views. To refresh just the full general screenshots, use
+`./tools/test-menu-preview.ps1 -Capture` for normal text and add `-LargeText`
+for large text.
+
+Checks, full captures and individual screens have independent receipts. For
+example, `build/preview/normal/general/screen-mixed-controls` holds the focused
+PNG and log. A matching pass is reused when its inputs and recorded outputs
+still match. `-Force` reruns the requested case. Run previews one at a time
+because they share prepared assets.
 The previews exercise settings-panel edit sessions and an isolated instance of
 the production `NativeGameplayOptions` bridge with synthetic native data. This
 does not establish registration or interaction with installed Gameplay Options mods.
@@ -115,20 +140,17 @@ Preview, large-text and harness flags participate in movie fingerprints.
 
 ## Game acceptance
 
-For a single automated development entrypoint, including uncommitted changes,
-use `pwsh -NoProfile -File tools/test-smoke.ps1 -RunGame`. The
-[release validation guide](../docs/RELEASE_VALIDATION.md) describes coverage, isolation, report
-formats and remaining acceptance gaps. Omit `-RunGame` for an offline run.
+`tools/test-smoke.ps1` runs every offline layer, and `-RunGame -Interactive` adds
+the harness's game suite. `tools/test-release.ps1` validates a committed release
+candidate. The [release validation guide](../packaging/RELEASE_VALIDATION.md) owns both
+runners: stages, the coverage map, reports, exit codes, the game-suite receipt
+contract, the runner contract tests and the remaining acceptance gaps.
 
-`smoke-coverage.json` inventories 19 feature areas across all 24 native suites,
-four preview variants and 13 game cases. The coverage stage rejects empty or
-duplicate feature entries, unknown references and unmapped tests in any layer.
-JSON and Markdown reports show each feature's native, preview and game result
-separately; an offline pass leaves its game checks `not-run`.
-
-This inventory maps features to suites; it is not a measured line/branch coverage
-percentage or a claim that every behavior in a feature has been tested. In
-particular, Gameplay Options currently has preview coverage only.
+What the coverage map does not show: Gameplay Options currently has preview
+coverage only.
+The normal preview stage tests the native row exporter. Both text sizes then
+exercise shared headings, contributor attribution and launcher ownership in the rendered menu.
+Dependency versions and shared pages have no dedicated game cases in this inventory.
 
 The normal/large Features cases exercise value editors, action consumers,
 launcher handoff and runtime providers through real game input. They include a
@@ -141,40 +163,17 @@ automatic cancellation on focus loss is not established. Preview deactivation
 checks cover cleanup only when Flash receives `Event.DEACTIVATE`.
 
 Focused development
-runs use the sibling `Test-Starfield.ps1 -Scenario SettingsSmoke -Acceptance
+runs use the sibling `Test-Starfield.ps1 -Scenario SettingsSmoke -Interactive -Acceptance
 -AcceptancePhase Features` (add `-LargeText` for accessibility text).
 When the opening hotkey is unbound, game scenarios enter through Pause and assign
 a temporary unused key with native capture. They stop the owned session and
 restore the original Controls bytes afterward, including on failure.
 
-The [release runner](../tools/test-release.ps1) combines native and preview
-checks, production archive verification, disposable reinstall checks, and a
-clean-commit check. Commit first: uncommitted or untracked files block packaging
-and validation. Run `pwsh -NoProfile -File tools/test-release.ps1` for the
-offline pass. Reports and screenshots go under `build/release-validation`; exit
-code 0 means every requested stage passed, and the report's `scope` says whether
-the in-game suite was part of it. `-Plan` lists the stages and the in-game cases;
-that case list is read from the sibling harness's `Test-SettingsRelease.ps1 -Plan`,
-so this repo never carries its own copy.
-
-The smoke and release runners include the native preview-exporter regression
-checks in their normal-preview stage after executing the Ruffle preview.
+Production localization acceptance must use the engine's observed language,
+not just an edited INI. Starfield represents overridden string settings with an
+uppercase `S` prefix (`SLanguage:General`); the language lookup regression covers
+both the default and overridden forms.
 
 Native assertions and Ruffle previews do not replace input, controller, lifecycle
-or menu-handoff acceptance in Starfield. Add `-RunGame` to run the harness suite
-as the `runtime` stage (`-Harness` points at a checkout other than the sibling
-`OSF Test Harness`). The suite receives `-ResultPath` and writes its JSON summary
-there; the stage requires a fresh build of the packaged commit and matching source
-content, every advertised case exactly once, and a fresh, hashed result per case.
-Missing, stale, changed or contradictory evidence blocks acceptance.
-Focused rechecks use the harness directly, `Test-SettingsRelease.ps1 -Cases ...`;
-a filtered summary is never a complete suite. Game orchestration and its results
-are owned by that project.
-
-`pwsh -NoProfile -File tests/release_validation_tests.ps1` checks malformed-archive
-rejection and archive overlay behavior with synthetic fixtures. It requires the
-sibling harness (or `-Harness`) and runs its real suite coordinator in a disposable
-tree with a fake game runner. A second fixture checks the real single-run
-entrypoint's result publication with simulated environment/game helpers.
-No game is launched. These checks and `tests/smoke_bench_tests.ps1` also run as the
-release runner's first validation stage. See the guide for the audit and limits.
+or menu-handoff acceptance in Starfield. Game orchestration and its results are
+owned by the sibling `OSF Test Harness` project.

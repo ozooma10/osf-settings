@@ -4,13 +4,13 @@
 #include "Settings/Localization.h"
 #include "RE/B/BSScaleformManager.h"
 #include "RE/B/BSScaleformTranslator.h"
+#include "RE/C/ControlMap.h"
 #include "RE/S/SettingsDataModel.h"
 #include "REL/THook.h"
 #include "REX/CONVERT.h"
 #include "Harness/TranslationRegistration.h"
 
 #include <algorithm>
-#include <cctype>
 #include <map>
 #include <optional>
 
@@ -41,29 +41,33 @@ namespace OSFSettings::NativeBindingsMenu
         std::optional<VisitHook> g_visitHook;
         std::optional<ContextNameHook> g_contextNameHook;
         std::optional<LoadTranslationsHook> g_loadTranslationsHook;
-        std::map<std::string, std::size_t, std::less<>> g_order;
+        struct OrderedAction
+        {
+            std::size_t order;
+            const NativeHotkeys::Action* action;
+        };
+        std::map<std::string, OrderedAction, std::less<>> g_order;
         std::map<std::wstring, std::wstring, std::less<>> g_labels;
         std::vector<Translator::Translation> g_translations;
         thread_local bool g_modRow = false;
 
-        void BuildLabels(std::vector<ModSettings> mods)
+        void BuildLabels(const SettingsService::SnapshotPtr& mods)
         {
-            const auto titleKey = [](const ModSettings& mod) {
-                auto title = mod.schema.title;
-                std::ranges::transform(title, title.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                return std::pair{ std::move(title), mod.schema.id };
-            };
-            std::ranges::sort(mods, {}, titleKey);
+            std::vector<const ModSchema*> sorted;
+            sorted.reserve(mods->size());
+            for (const auto& mod : *mods) sorted.push_back(mod.schema.get());
+            std::ranges::sort(sorted, {}, [](const ModSchema* schema) { return std::pair{ FoldAscii(schema->title), std::string_view(schema->id) }; });
             g_order.clear();
             g_translations.clear();
             g_labels.clear();
-            for (const auto& mod : mods) {
-                for (const auto& hotkey : mod.schema.hotkeys) {
-                    const auto event = NativeHotkeys::EventName(mod.schema.id, hotkey.id);
-                    if (!NativeHotkeys::FindAction(event)) continue;
+            for (const auto* schema : sorted) {
+                for (const auto& hotkey : schema->hotkeys) {
+                    const auto event = NativeHotkeys::EventName(schema->id, hotkey.id);
+                    const auto* action = NativeHotkeys::FindAction(event);
+                    if (!action || action->contextual) continue;
                     std::wstring name, label;
-                    if (!REX::UTF8_TO_UTF16(event, name) || !REX::UTF8_TO_UTF16(tr("bindings.actionLabel", {{"mod", mod.schema.title}, {"action", hotkey.label}}), label)) continue;
-                    g_order.emplace(event, g_order.size());
+                    if (!REX::UTF8_TO_UTF16(event, name) || !REX::UTF8_TO_UTF16(tr("bindings.actionLabel", {{"mod", schema->title}, {"action", hotkey.label}}), label)) continue;
+                    g_order.emplace(event, OrderedAction{ g_order.size(), action });
                     // Original context tokens also occur in native conflict text.
                     for (const auto* context : { L"MainGameplay", kModContextLabel }) {
                         const auto token = std::wstring(L"$") + context + L"_" + name;
@@ -109,8 +113,8 @@ namespace OSFSettings::NativeBindingsMenu
             mods.reserve(g_order.size());
             for (const auto& row : definitions) {
                 const auto found = g_order.find(std::string_view(row.event));
-                if (row.context == Context::kMainGameplay && found != g_order.end()) {
-                    mods.emplace_back(found->second, &row);
+                if (row.context == Context::kMainGameplay && found != g_order.end() && found->second.action->IsVisible()) {
+                    mods.emplace_back(found->second.order, &row);
                 }
             }
             std::ranges::stable_sort(mods, {}, &decltype(mods)::value_type::first);
@@ -159,13 +163,12 @@ namespace OSFSettings::NativeBindingsMenu
             return g_visitHook->GetEnabled();
         }
 
-        BuildLabels(SettingsService::Get().Snapshot());
         if (RE::BSScaleformManager::GetSingleton()) {
             REX::ERROR("Mod bindings presentation must install before Scaleform initialization");
             return false;
         }
         if (!InstallHooks()) return false;
-        REX::INFO("Mod bindings presentation installed for {} actions", g_order.size());
+        REX::INFO("Mod bindings presentation installed");
         return true;
     }
 }

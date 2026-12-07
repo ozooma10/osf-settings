@@ -14,11 +14,13 @@ package
         public static const HEIGHT:Number = KEY_HEIGHT * 6;
         private static const LABEL_SIZE:Number = CONFIG::largeText ? 18 : 15;
         private var keys:Array = [];
+        private var legendLabels:Array = [];
         private var choose:Function;
         private var previousRows:Array;
         private var previousVisible:Array;
         private var previousSelection:Object;
         private var previousFilter:int;
+        private var usage:Object;
         private static var names:Object = {};
         public function KeyboardMap(select:Function)
         {
@@ -39,13 +41,29 @@ package
             row([100,101,102],["4","5","6"],19,3); row([97,98,99],["1","2","3"],19,4); addKey(13,tr("keys.enter"),22,4,1,2);
             addKey(96,"0",19,5,2); addKey(110,".",21,5);
             // The navigation cluster's empty row holds the legend.
-            legendItem(tr("bindings.game"),MenuStyle.MUTED,15.5,3); legendItem(tr("bindings.mod"),MenuStyle.ACCENT,17,3);
+            legendItem(tr("bindings.game"),15.5,3); legendItem(tr("bindings.mod"),17,3);
+            paintLegend();
         }
-        private function legendItem(text:String, color:uint, column:Number, row:Number):void
+        private function legendItem(text:String, column:Number, row:Number):void
         {
-            graphics.beginFill(color); graphics.drawRect(column * KEY_WIDTH + 6,row * KEY_HEIGHT + KEY_HEIGHT / 2 - 3,18,3); graphics.endFill();
-            var label:TextField = MenuStyle.field("",column * KEY_WIDTH + 28,row * KEY_HEIGHT + 3,KEY_WIDTH * (column == 17 ? 1.1 : 1) - 2,KEY_HEIGHT - 8,LABEL_SIZE - 1,MenuStyle.MUTED,true);
-            addChild(label); MenuStyle.fit(label,text);
+            var label:TextField = MenuStyle.field("",column * KEY_WIDTH + 28,row * KEY_HEIGHT + 3,KEY_WIDTH * (column == 17 ? 1.1 : 1) - 2,KEY_HEIGHT - 8,LABEL_SIZE - 1,MenuPalette.active.muted,true);
+            addChild(label); MenuStyle.fit(label,text); legendLabels.push(label);
+        }
+        private function paintLegend():void
+        {
+            graphics.clear();
+            for (var i:int = 0; i < legendLabels.length; ++i) {
+                var label:TextField = legendLabels[i];
+                label.textColor = MenuPalette.active.muted;
+                graphics.beginFill(i == 0 ? MenuPalette.active.muted : MenuPalette.active.accent);
+                graphics.drawRect(label.x - 22, 3 * KEY_HEIGHT + KEY_HEIGHT / 2 - 3, 18, 3);
+                graphics.endFill();
+            }
+        }
+        public function applyPalette():void
+        {
+            paintLegend(); previousRows = null;
+            for each (var key:Object in keys) delete key.state;
         }
         private function row(codes:Array, labels:Array, x:Number, y:Number):void
         {
@@ -55,7 +73,7 @@ package
         {
             var key:Sprite = new Sprite(); key.x = column * KEY_WIDTH; key.y = row * KEY_HEIGHT;
             key.name = "key_" + code; key.buttonMode = true;
-            var label:TextField = MenuStyle.field(text,3,3,width * KEY_WIDTH - 11,KEY_HEIGHT - 8,LABEL_SIZE,MenuStyle.WHITE,true);
+            var label:TextField = MenuStyle.field(text,3,3,width * KEY_WIDTH - 11,KEY_HEIGHT - 8,LABEL_SIZE,MenuPalette.active.text,true);
             key.addChild(label); key.addEventListener(MouseEvent.CLICK,function(event:MouseEvent):void { choose(int(code)); });
             keys.push({clip:key,code:code,label:label,width:width * KEY_WIDTH - 5,height:height * KEY_HEIGHT - 4}); addChild(key);
             if (code >= 96 && code <= 111) names[code] = tr("keys.numpad", {key:text});
@@ -72,21 +90,17 @@ package
         public function update(rows:Array, visibleRows:Array, selected:Object, filter:int):void
         {
             if (previousRows == rows && previousVisible == visibleRows && previousSelection == selected && previousFilter == filter) return;
-            previousRows = rows; previousVisible = visibleRows; previousSelection = selected; previousFilter = filter;
-            var visibleSet:Dictionary = new Dictionary(), usage:Object = {};
-            for each (var row:Object in visibleRows) visibleSet[row] = true;
-            // Accumulate usage once instead of scanning every binding for every key.
-            for each (row in rows) {
-                var flags:uint = 1 | (row.mod ? 2 : 0) | (visibleSet[row] ? 4 : 0) | (row == selected ? 8 : 0);
-                for each (var record:Object in row.records) {
-                    if (!KeybindingsData.bound(record.key)) continue;
-                    var recordFlags:uint = flags | (record.visibleInControls === false ? 32 : 0);
-                    if (record.device == 0) mark(usage, record.key, recordFlags);
-                    if (record.device != 2 && KeybindingsData.modified(record.modifier)) mark(usage, record.modifier, recordFlags);
-                }
+            if (previousRows != rows || previousVisible != visibleRows) {
+                usage = {};
+                var visibleSet:Dictionary = new Dictionary();
+                for each (var row:Object in visibleRows) visibleSet[row] = true;
+                for each (row in rows) markRow(usage, row, 1 | (row.mod ? 2 : 0) | (visibleSet[row] ? 4 : 0));
             }
+            previousRows = rows; previousVisible = visibleRows; previousSelection = selected; previousFilter = filter;
+            var highlight:Object = {};
+            if (selected) markRow(highlight, selected, 8);
             for each (var key:Object in keys) {
-                flags = uint(usage[key.code]) | (filter == key.code ? 16 : 0);
+                var flags:uint = uint(usage[key.code]) | uint(highlight[key.code]) | (filter == key.code ? 16 : 0);
                 if (key.state === flags) continue;
                 key.state = flags;
                 var owned:Boolean = Boolean(flags & 1), mod:Boolean = Boolean(flags & 2), shown:Boolean = Boolean(flags & 4);
@@ -97,14 +111,24 @@ package
                 clip.alpha = shown || active || filtered ? 1 : .45;
                 clip.graphics.clear();
                 // The ring sits in the gap between keys so it still shows on a selected white key.
-                if (filtered) { clip.graphics.lineStyle(2,MenuStyle.WHITE); clip.graphics.drawRect(-3,-3,key.width + 6,key.height + 6); }
-                clip.graphics.lineStyle(1,active ? MenuStyle.WHITE : reserved ? MenuStyle.ROW : MenuStyle.LINE);
-                clip.graphics.beginFill(active ? MenuStyle.WHITE : reserved ? MenuStyle.INK : MenuStyle.ROW); clip.graphics.drawRect(0,0,key.width,key.height); clip.graphics.endFill();
-                key.label.textColor = active ? MenuStyle.INK : reserved ? MenuStyle.RESERVED : MenuStyle.WHITE;
+                if (filtered) { clip.graphics.lineStyle(2,MenuPalette.active.text); clip.graphics.drawRect(-3,-3,key.width + 6,key.height + 6); }
+                clip.graphics.lineStyle(1,active ? MenuPalette.active.selectionFill : reserved ? MenuPalette.active.row : MenuPalette.active.line);
+                clip.graphics.beginFill(active ? MenuPalette.active.selectionFill : reserved ? MenuPalette.active.ink : MenuPalette.active.row); clip.graphics.drawRect(0,0,key.width,key.height); clip.graphics.endFill();
+                key.label.textColor = active ? MenuPalette.active.selectionText : reserved ? MenuPalette.active.reserved : MenuPalette.active.text;
                 if (owned) {
-                    clip.graphics.lineStyle(); clip.graphics.beginFill(reserved ? MenuStyle.RESERVED : mod ? MenuStyle.ACCENT : MenuStyle.MUTED);
+                    var modMark:uint = active ? MenuPalette.active.selectionAccent : MenuPalette.active.accent;
+                    clip.graphics.lineStyle(); clip.graphics.beginFill(reserved ? MenuPalette.active.reserved : mod ? modMark : MenuPalette.active.muted);
                     clip.graphics.drawRect(4,key.height - 5,key.width - 8,3); clip.graphics.endFill();
                 }
+            }
+        }
+        private function markRow(target:Object, row:Object, flags:uint):void
+        {
+            for each (var record:Object in row.records) {
+                if (!KeybindingsData.bound(record.key)) continue;
+                var recordFlags:uint = flags | (record.visibleInControls === false ? 32 : 0);
+                if (record.device == 0) mark(target, record.key, recordFlags);
+                if (record.device != 2 && KeybindingsData.modified(record.modifier)) mark(target, record.modifier, recordFlags);
             }
         }
         private function mark(usage:Object, code:uint, flags:uint):void

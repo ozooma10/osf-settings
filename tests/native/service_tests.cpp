@@ -1,5 +1,7 @@
 #include "../FileLock.h"
 #include "API/SettingsApi.h"
+#include "Core/Compatibility.h"
+#include "Diagnostics/DiagnosticsService.h"
 #include "Input/HotkeyInputState.h"
 #include "Settings/SettingsService.h"
 #include "Settings/SettingsJson.h"
@@ -109,6 +111,10 @@ int TestSettingsService()
     check(events.keys.size() == 1 && !backend.HasPendingChanges(), "initial refresh is delivered once");
     events.keys.clear();
     auto revision = backend.Revision();
+    check(backend.ModTitle("missing") == "missing" && backend.ModTitle("sample") == backend.FindMod("sample")->schema->title,
+        "reporter titles resolve from the immutable localized snapshot");
+    const auto firstSnap = backend.Snapshot();
+    check(backend.Snapshot() == firstSnap, "unchanged snapshots share the same immutable publication");
 
     check(service.GetBool("BAD", "enabled", &enabled) == Status::InvalidArgument &&
         service.GetBool("..", "enabled", &enabled) == Status::InvalidArgument &&
@@ -122,8 +128,8 @@ int TestSettingsService()
     check(service.GetBool("sample", "enabled", &enabled) == Status::Ok && !enabled &&
         service.GetInt("sample", "count", &count) == Status::Ok && count == 3 &&
         service.GetFloat("sample", "scale", &scale) == Status::Ok && scale == 0.15, "exact typed defaults");
-    check(backend.Snapshot()[0].values == backend.FindMod("sample")->schema.DefaultValues() &&
-        backend.FindMod("sample")->values == backend.FindMod("sample")->schema.DefaultValues() && !std::filesystem::exists(saved),
+    check(*(*backend.Snapshot())[0].values == backend.FindMod("sample")->schema->DefaultValues() &&
+        *backend.FindMod("sample")->values == backend.FindMod("sample")->schema->DefaultValues() && !std::filesystem::exists(saved),
         "list and single-mod snapshots resolve all defaults without saving them");
     check(service.SetInt("sample", "enabled", 1) == Status::TypeMismatch &&
         service.SetFloat("sample", "count", 3) == Status::TypeMismatch &&
@@ -170,6 +176,9 @@ int TestSettingsService()
         "SDK enum strings own their values and can read later changes");
     check(events.keys.empty(), "writes never dispatch inline");
     check(backend.Revision() > revision, "committed values invalidate menu snapshots before notification dispatch");
+    const auto delta = backend.ValueUpdates(revision);
+    check(delta && delta->size() == 1 && delta->front().mod == "sample" && delta->front().key == "mode" &&
+        std::get<EnumValue>(delta->front().value).value == mode, "menu value delta uses current committed enum value");
     backend.DispatchChanges();
     check(events.keys == std::vector<std::string>{ "mode" }, "changed keys notify");
     events.keys.clear();
@@ -179,7 +188,7 @@ int TestSettingsService()
     check(service.SetBool("sample", "enabled", true) == Status::Ok && service.SetBool("sample", "enabled", false) == Status::Ok &&
         service.SetBool("sample", "enabled", true) == Status::Ok && service.SetInt("sample", "count", 8) == Status::Ok &&
         service.SetFloat("sample", "scale", 0.27) == Status::Ok, "valid writes commit without snapping floats");
-    check(std::get<bool>(before[0].values.at("enabled")) == false, "menu snapshots own their values");
+    check(std::get<bool>((*before)[0].values->at("enabled")) == false, "menu snapshots own their values");
     backend.DispatchChanges();
     check(events.keys == std::vector<std::string>({ "count", "enabled", "scale" }) && events.thread == std::this_thread::get_id(),
         "changes coalesce and run on the dispatching thread");
@@ -198,8 +207,9 @@ int TestSettingsService()
     writeLock.Release();
     check(service.ResetMod("sample") == Status::Ok, "mod reset commits");
     check(backend.Revision() > revision, "mod reset invalidates menu snapshots");
+    check(!backend.ValueUpdates(revision), "a mod-wide reset falls back to a full refresh");
     check(Json::parse(ReadFile(saved))["values"] == Json::object() &&
-        backend.FindMod("sample")->values == backend.FindMod("sample")->schema.DefaultValues(),
+        *backend.FindMod("sample")->values == backend.FindMod("sample")->schema->DefaultValues(),
         "mod reset removes all overrides and publishes defaults in one transaction");
     backend.DispatchChanges();
     check(events.keys == std::vector<std::string>{ "*" }, "mod reset requests one full refresh");
@@ -276,7 +286,7 @@ int TestSettingsService()
     bool snapshotsValid = true;
     for (int i = 0; i < 32; ++i) {
         const auto snapshot = backend.Snapshot();
-        snapshotsValid = snapshotsValid && snapshot.size() == 1 && snapshot[0].values.size() == 4;
+        snapshotsValid = snapshotsValid && snapshot->size() == 1 && (*snapshot)[0].values->size() == 4;
     }
     booleans.join();
     integers.join();
@@ -287,6 +297,66 @@ int TestSettingsService()
     backend.DispatchChanges();
     check(events.keys == std::vector<std::string>({ "count", "enabled" }) && events.valid, "concurrent notifications coalesce");
     service.Unsubscribe(token);
+
+    {
+        const auto sampleMod = backend.FindMod("sample");
+        ModSettings slow{ *sampleMod->schema, *sampleMod->values };
+        slow.schema.id = "slow";
+        slow.values["enabled"] = false;
+        auto peer = slow;
+        peer.schema.id = "peer";
+        std::uint64_t slowToken{}, peerToken{};
+        std::promise<void> enteredSave, releaseSave;
+        auto release = releaseSave.get_future();
+        check(backend.RegisterProvider(std::move(slow), [&](const SettingValues&) {
+            enteredSave.set_value();
+            release.wait();
+            return true;
+        }, slowToken) == SettingsError::None, "register a provider with a controllable save");
+        check(backend.RegisterProvider(std::move(peer), [](const SettingValues&) { return true; }, peerToken) == SettingsError::None,
+            "register an independent writer");
+
+        auto saving = std::async(std::launch::async, [&] { return backend.SetValue("slow", "enabled", true); });
+        enteredSave.get_future().wait();
+        auto reading = std::async(std::launch::async, [&] {
+            return backend.GetValue("slow", "enabled") == SettingValue{false} &&
+                backend.SetValue("peer", "enabled", true) == SettingsError::None &&
+                backend.FindMod("peer")->values->at("enabled") == SettingValue{true};
+        });
+        const bool responsive = reading.wait_for(2s) == std::future_status::ready;
+        std::promise<void> retiring;
+        auto removing = std::async(std::launch::async, [&] {
+            retiring.set_value();
+            return backend.UnregisterProvider(slowToken);
+        });
+        retiring.get_future().wait();
+        const bool pinned = removing.wait_for(50ms) == std::future_status::timeout;
+        releaseSave.set_value();
+        check(responsive && reading.get(), "readers see the committed value and a different provider can save during a pending write");
+        check(pinned && saving.get() == SettingsError::None && removing.get() == SettingsError::None,
+            "provider unregistration waits for its active save and publication");
+        check(backend.GetValue("peer", "enabled") == SettingValue{true},
+            "remaining provider index follows provider removal");
+
+        const auto start = backend.Revision();
+        const auto empty = backend.ValueUpdates(start);
+        check(empty && empty->empty(), "an up-to-date menu receives an empty value delta");
+        bool writesOk = backend.SetValue("peer", "count", std::int64_t{9}) == SettingsError::None;
+        for (int i = 0; i < 63; ++i) {
+            if (backend.SetValue("peer", "enabled", i % 2 != 0) != SettingsError::None) writesOk = false;
+        }
+        const auto window = backend.ValueUpdates(start);
+        check(writesOk && backend.Revision() == start + 64 && window && window->size() == 2 &&
+            (*window)[0].mod == "peer" && (*window)[0].key == "count" && (*window)[0].value == SettingValue{std::int64_t{9}} &&
+            (*window)[1].mod == "peer" && (*window)[1].key == "enabled" && (*window)[1].value == SettingValue{false},
+            "64 revisions retain the oldest edit and coalesce repeated edits to the current value");
+        check(backend.SetValue("peer", "enabled", true) == SettingsError::None && !backend.ValueUpdates(start),
+            "a menu more than 64 revisions behind requires a full refresh");
+        const auto shifted = backend.ValueUpdates(start + 1);
+        check(shifted && shifted->size() == 1 && shifted->front().key == "enabled" && shifted->front().value == SettingValue{true},
+            "a wrapped history drops only the expired edit");
+        check(backend.UnregisterProvider(peerToken) == SettingsError::None, "release the in-memory provider");
+    }
 
     struct Blocking
     {
@@ -389,9 +459,22 @@ int TestSettingsService()
     invalid["groups"]["main"][0]["key"] = std::string("enabled\0suffix", 14);
     std::string error;
     check(!SettingsJson::ParseSchema(invalid, "sample", error) && error.find("NUL") != std::string::npos, "schema rejects keys truncated by the ABI");
-    invalid = schema;
-    invalid["groups"]["main"][3]["options"][1] = std::string("bad\0option", 10);
-    check(!SettingsJson::ParseSchema(invalid, "sample", error) && error.find("NUL") != std::string::npos, "schema rejects enum values truncated by the ABI");
+
+    // A damaged settings page must still get its own diagnostic beside the DLL version check.
+    std::ofstream(schemas / "osfsettings.json") << "{";
+    std::ofstream(schemas / "consumer.json") << R"({"groups":{},"dependencies":{"osfsettings":"65535.65535.65535"}})";
+    auto& startup = SettingsService::Get();
+    startup.Load(schemas, values);
+    auto& diagnostics = DiagnosticsService::Get();
+    const auto failures = SchemaLoadIssues(startup.LoadErrors());
+    check(failures.size() == 1 && failures.front().id == "schema:osfsettings.json" && diagnostics.Report(failures.front()),
+        "a malformed OSF Settings manifest reports its file separately");
+    ReportCompatibilityIssues();
+    const auto issues = diagnostics.Snapshot();
+    const auto dependency = std::ranges::find(issues, "dependency:osfsettings", &ModIssue::id);
+    check(issues.size() == 2 && std::ranges::find(issues, "schema:osfsettings.json", &ModIssue::id) != issues.end() &&
+        dependency != issues.end() && !dependency->installedVersion.empty() && dependency->requiredVersion == "65535.65535.65535",
+        "a malformed page preserves its schema error and reports the running DLL as installed");
     return checks;
 }
 

@@ -35,7 +35,8 @@ namespace OSFSettings
 
         Block AcquireBlock();
         bool ReleaseBlock(Block block);
-        bool Blocked();
+        bool Blocked() const { return m_blocked.load(); }
+        bool HasListener(std::string_view event);
 
         // The native handler resolves the action before passing it here.
         bool ProcessButton(std::uint32_t key, const NativeHotkeys::Action& action, float value, float heldSeconds,
@@ -55,15 +56,22 @@ namespace OSFSettings
             std::function<void()> callback;
             std::atomic_bool active{ true };
         };
+        struct Subscribers
+        {
+            std::vector<Listener> native;
+            std::vector<std::shared_ptr<Observer>> observers;
+        };
+        Subscribers& EditSubscribers(const std::string& event);
         SettingsError Validate(std::string_view mod, std::string_view id) const;
 
         std::mutex m_mutex;
         Declarations m_declarations;
-        std::map<std::string, std::vector<Listener>, std::less<>> m_callbacks;
+        std::map<std::string, std::shared_ptr<Subscribers>, std::less<>> m_subscribers;
         std::map<Subscription, std::shared_ptr<Observer>> m_observers;
         Subscription m_nextSubscription{ 1 };
         bool m_initialized{};
         std::set<Block> m_blocks;
+        std::atomic_bool m_blocked{};
         Block m_nextBlock{ 1 };
         // Native device type, device instance, and device-local button code.
         std::map<std::array<std::uint32_t, 3>, std::string> m_pressed;

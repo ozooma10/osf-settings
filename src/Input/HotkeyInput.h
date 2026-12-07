@@ -2,5 +2,7 @@
 
 namespace OSFSettings::HotkeyInput
 {
+    bool GameplayInputAllowed();
+    bool InstallContextTranslation();
     bool Install(); // Called once from Plugin::OnLoad, before MenuControls exists.
 }

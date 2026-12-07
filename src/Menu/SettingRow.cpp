@@ -1,64 +1,76 @@
 #include "SettingRow.h"
 #include "FloatSlider.h"
 
+#include <charconv>
+
 namespace OSFSettings
 {
-    SettingRow MakeSettingRow(const SettingDefinition& setting, const SettingValue& value)
+    void VisitSettingRow(const SettingDefinition& setting, const SettingValue& value, SettingRowSink sink)
     {
-        SettingRow row;
-        auto& fields = row.fields;
-        fields.emplace_back("requiresRestart", setting.requiresRestart);
+        const auto emit = [&](const char* name, RowValue field) { sink.field(sink.context, name, field); };
+        const auto emitInt = [&](const char* name, std::int64_t number) {
+            char buffer[32];
+            const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer) - 1, number);
+            *end = '\0';
+            emit(name, static_cast<const char*>(buffer));
+        };
+        emit("requiresRestart", setting.requiresRestart);
         if (const auto* boolean = std::get_if<BoolDefinition>(&setting.definition)) {
-            fields.emplace_back("type", std::string("bool"));
-            fields.emplace_back("value", std::get<bool>(value));
-            fields.emplace_back("defaultValue", boolean->defaultValue);
-            fields.emplace_back("editable", true);
+            emit("type", "bool");
+            emit("value", std::get<bool>(value));
+            emit("defaultValue", boolean->defaultValue);
+            emit("editable", true);
         } else if (const auto* integer = std::get_if<IntDefinition>(&setting.definition)) {
-            fields.emplace_back("type", std::string("int"));
-            fields.emplace_back("value", std::to_string(std::get<std::int64_t>(value)));
-            fields.emplace_back("defaultValue", std::to_string(integer->defaultValue));
-            if (integer->minimum) fields.emplace_back("minimum", std::to_string(*integer->minimum));
-            if (integer->maximum) fields.emplace_back("maximum", std::to_string(*integer->maximum));
+            emit("type", "int");
+            emitInt("value", std::get<std::int64_t>(value));
+            emitInt("defaultValue", integer->defaultValue);
+            if (integer->minimum) emitInt("minimum", *integer->minimum);
+            if (integer->maximum) emitInt("maximum", *integer->maximum);
             // AS3 Number must preserve both bounds; BSSlider stores its range as uint32.
-            fields.emplace_back("editable", integer->minimum && integer->maximum && *integer->minimum < *integer->maximum &&
+            emit("editable", integer->minimum && integer->maximum && *integer->minimum < *integer->maximum &&
                 *integer->minimum >= -kMaxSafeInteger && *integer->maximum <= kMaxSafeInteger &&
                 *integer->maximum - *integer->minimum <= 4294967295LL);
         } else if (const auto* floating = std::get_if<FloatDefinition>(&setting.definition)) {
-            fields.emplace_back("type", std::string("float"));
-            fields.emplace_back("value", std::get<double>(value));
-            fields.emplace_back("defaultValue", floating->defaultValue);
-            if (floating->minimum) fields.emplace_back("minimum", *floating->minimum);
-            if (floating->maximum) fields.emplace_back("maximum", *floating->maximum);
+            emit("type", "float");
+            emit("value", std::get<double>(value));
+            emit("defaultValue", floating->defaultValue);
+            if (floating->minimum) emit("minimum", *floating->minimum);
+            if (floating->maximum) emit("maximum", *floating->maximum);
             const auto slider = MakeFloatSlider(*floating);
-            fields.emplace_back("editable", slider.has_value());
-            fields.emplace_back("decimals", static_cast<double>(slider ? slider->decimals : -1));
+            emit("editable", slider.has_value());
+            emit("decimals", static_cast<double>(slider ? slider->decimals : -1));
             if (slider) {
-                fields.emplace_back("sliderMinimum", static_cast<double>(slider->minimum));
-                fields.emplace_back("sliderMaximum", static_cast<double>(slider->maximum));
-                fields.emplace_back("sliderStep", static_cast<double>(slider->step));
-                fields.emplace_back("sliderScale", static_cast<double>(slider->scale));
-                fields.emplace_back("sliderSteps", static_cast<double>(slider->steps));
+                emit("sliderMinimum", static_cast<double>(slider->minimum));
+                emit("sliderMaximum", static_cast<double>(slider->maximum));
+                emit("sliderStep", static_cast<double>(slider->step));
+                emit("sliderScale", static_cast<double>(slider->scale));
+                emit("sliderSteps", static_cast<double>(slider->steps));
             }
         } else if (const auto* text = std::get_if<StringDefinition>(&setting.definition)) {
-            fields.emplace_back("type", std::string("string"));
-            fields.emplace_back("value", std::get<std::string>(value));
-            fields.emplace_back("defaultValue", text->defaultValue);
-            fields.emplace_back("maxLength", static_cast<double>(text->maxLength));
-            fields.emplace_back("editable", true);
+            emit("type", "string");
+            emit("value", std::get<std::string>(value).c_str());
+            emit("defaultValue", text->defaultValue.c_str());
+            emit("maxLength", static_cast<double>(text->maxLength));
+            emit("editable", true);
         } else if (const auto* binding = std::get_if<KeyDefinition>(&setting.definition)) {
-            fields.emplace_back("type", std::string("key"));
-            fields.emplace_back("value", static_cast<double>(std::get<KeyBinding>(value).keyCode));
-            fields.emplace_back("defaultValue", static_cast<double>(binding->defaultValue.keyCode));
-            fields.emplace_back("editable", true);
-            fields.emplace_back("allowUnbound", binding->allowUnbound);
-            fields.emplace_back("allowMouse", binding->allowMouse);
+            emit("type", "key");
+            emit("value", static_cast<double>(std::get<KeyBinding>(value).keyCode));
+            emit("defaultValue", static_cast<double>(binding->defaultValue.keyCode));
+            emit("editable", true);
+            emit("allowUnbound", binding->allowUnbound);
+            emit("allowMouse", binding->allowMouse);
+            if (!binding->contextualAction.empty()) {
+                emit("contextualAction", binding->contextualAction.c_str());
+                emit("gamepad", binding->gamepad);
+                emit("alternateSlot", binding->alternate);
+                emit("contextLabel", binding->contextLabel.c_str());
+            }
         } else if (const auto* enumeration = std::get_if<EnumDefinition>(&setting.definition)) {
-            fields.emplace_back("type", std::string("enum"));
-            fields.emplace_back("value", std::get<EnumValue>(value).value);
-            fields.emplace_back("defaultValue", enumeration->defaultValue.value);
-            fields.emplace_back("editable", enumeration->options.size() > 1);
-            row.options = enumeration->options;
+            emit("type", "enum");
+            emit("value", std::get<EnumValue>(value).value.c_str());
+            emit("defaultValue", enumeration->defaultValue.value.c_str());
+            emit("editable", enumeration->options.size() > 1);
+            if (sink.options && !enumeration->options.empty()) sink.options(sink.context, enumeration->options);
         }
-        return row;
     }
 }

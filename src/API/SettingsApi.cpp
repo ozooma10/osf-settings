@@ -1,5 +1,6 @@
 #include "SettingsApi.h"
 #include "../../sdk/OSFSettingsRegistry.h"
+#include "Input/ContextHotkeys.h"
 #include "Input/HotkeyInputState.h"
 #include "Settings/Localization.h"
 #include "Settings/SettingsService.h"
@@ -26,6 +27,7 @@ namespace OSFSettings::API
         case SettingsError::InternalError: return Status::InternalError;
         case SettingsError::UnknownHotkey: return Status::UnknownHotkey;
         case SettingsError::AlreadyRegistered: return Status::AlreadyRegistered;
+        case SettingsError::Unavailable: return Status::Unavailable;
         }
         return Status::InternalError;
     }
@@ -120,16 +122,16 @@ namespace OSFSettings::API
             std::vector<Mod> mods;
             std::vector<ModView> views;
 
-            explicit RegistryProjection(const std::vector<ModSettings>& snapshot, const char* selected)
+            explicit RegistryProjection(std::span<const SettingsService::ModSnapshot> snapshot)
             {
                 // Size once so no later growth invalidates a published pointer.
-                const auto count = selected ? 1u : Count(snapshot.size());
+                const auto count = Count(snapshot.size());
                 mods.resize(count);
                 views.reserve(count);
                 for (const auto& mod : snapshot) {
-                    if (selected && mod.schema.id != selected) continue;
                     auto& backing = mods[views.size()];
-                    const auto& schema = mod.schema;
+                    const auto& schema = *mod.schema;
+                    const auto& values = *mod.values;
                     const auto groupCount = Count(schema.groups.size());
                     backing.groups.resize(groupCount);
                     backing.views.reserve(groupCount);
@@ -142,7 +144,7 @@ namespace OSFSettings::API
                             const auto* valueSetting = std::get_if<SettingDefinition>(&control);
                             if (!valueSetting) continue;
                             const auto& setting = *valueSetting;
-                            data.settings.push_back(Describe(setting, mod.values.at(setting.key), data.options[data.settings.size()]));
+                            data.settings.push_back(Describe(setting, values.at(setting.key), data.options[data.settings.size()]));
                         }
                         backing.views.push_back({ Text(group.id), Text(group.label), Elements(data.settings), settingCount });
                     }
@@ -173,15 +175,18 @@ namespace OSFSettings::API
     {
         if (!callback || (mod && !IsValidModId(mod))) return Status::InvalidArgument;
         if (!m_service.IsReady()) return Status::NotReady;
-        std::vector<ModSettings> snapshot;
+        SettingsService::SnapshotPtr all;
+        std::optional<SettingsService::ModSnapshot> single;
+        std::span<const SettingsService::ModSnapshot> entries;
         if (mod) {
-            auto found = m_service.FindMod(mod);
-            if (!found) return Status::UnknownMod;
-            snapshot.push_back(std::move(*found));
+            single = m_service.FindMod(mod);
+            if (!single) return Status::UnknownMod;
+            entries = std::span{ &*single, 1 };
         } else {
-            snapshot = m_service.Snapshot();
+            all = m_service.Snapshot();
+            entries = *all;
         }
-        const RegistryProjection projection(snapshot, mod);
+        const RegistryProjection projection(entries);
         const RegistryView view{ Elements(projection.views), Count(projection.views.size()) };
         callback(view, context);
         return Status::Ok;
@@ -216,11 +221,20 @@ namespace OSFSettings::API
     template <class T>
     Status SettingsApi::ReadText(const char* mod, const char* key, char* out, std::uint32_t capacity, std::uint32_t* required) noexcept
     {
-        if (!required || (!out && capacity)) return Status::InvalidArgument;
-        T value;
-        if (const auto status = Read(mod, key, &value); status != Status::Ok) return status;
-        if constexpr (std::is_same_v<T, EnumValue>) return CopyOut(value.value, out, capacity, required);
-        else return CopyOut(value, out, capacity, required);
+        if (!required || (!out && capacity) || !mod || !IsValidModId(mod) || !key || !*key) return Status::InvalidArgument;
+        if (!m_service.IsReady()) return Status::NotReady;
+        return m_service.InspectSetting(mod, key, false, [&](const auto& setting) {
+            if (!setting) return ToStatus(setting.error());
+            using Definition = std::conditional_t<std::is_same_v<T, EnumValue>, EnumDefinition, StringDefinition>;
+            const auto* definition = std::get_if<Definition>(&setting->definition.definition);
+            if (!definition) return Status::TypeMismatch;
+            const auto& values = setting->mod.values;
+            const auto saved = values.find(key);
+            const T* text = saved == values.end() ? &definition->defaultValue : std::get_if<T>(&saved->second);
+            if (!text) return Status::TypeMismatch;
+            if constexpr (std::is_same_v<T, EnumValue>) return CopyOut(text->value, out, capacity, required);
+            else return CopyOut(*text, out, capacity, required);
+        });
     }
 
     Status SettingsApi::GetKey(const char* mod, const char* key, std::uint32_t* out) noexcept
@@ -291,6 +305,16 @@ namespace OSFSettings::API
         if (!IsValidIdentifier(id)) return Status::InvalidArgument;
         if (!m_service.IsReady()) return Status::NotReady;
         return ToStatus(m_input.Register(mod, id, callback, context));
+    }
+
+    Status SettingsApi::SetContextHotkeyEnabled(const char* mod, const char* id, bool enabled) noexcept
+    {
+        if (!mod || !id || !IsValidModId(mod) || !IsValidIdentifier(id)) return Status::InvalidArgument;
+        try {
+            return ToStatus(ContextHotkeys::Get().SetEnabled(mod, id, enabled));
+        } catch (...) {
+            return Status::InternalError;
+        }
     }
 
     Status SettingsApi::AcquireHotkeyBlock(HotkeyBlock* out) noexcept

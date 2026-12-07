@@ -22,15 +22,23 @@ namespace OSFSettings
     }
     LauncherService& LauncherService::Get() { static auto* service = new LauncherService; return *service; }
 
-    void LauncherService::Initialize(const std::vector<ModSettings>& mods)
+    void LauncherService::Initialize(std::span<const ModSchema* const> schemas)
     {
-        for (const auto& mod : mods) {
-            for (const auto& menu : mod.schema.menus) {
-                if (Register({ mod.schema.id, menu.id, mod.schema.title, menu.title, menu.description, menu.menu, {} }) != LauncherError::None) {
-                    REX::WARN("Launcher {}/{}: could not register schema menu", mod.schema.id, menu.id);
+        for (const auto* schema : schemas) {
+            for (const auto& menu : schema->menus) {
+                if (Register({ schema->id, menu.id, schema->title, menu.title, menu.description, menu.menu, {} }) != LauncherError::None) {
+                    REX::WARN("Launcher {}/{}: could not register schema menu", schema->id, menu.id);
                 }
             }
         }
+    }
+
+    void LauncherService::Initialize(const std::vector<ModSettings>& mods)
+    {
+        std::vector<const ModSchema*> schemas;
+        schemas.reserve(mods.size());
+        for (const auto& mod : mods) schemas.push_back(&mod.schema);
+        Initialize(schemas);
     }
 
     LauncherError LauncherService::Register(LaunchDestination destination)
@@ -58,6 +66,7 @@ namespace OSFSettings
         std::lock_guard lock(m_mutex);
         for (auto& entry : m_destinations) {
             if (entry.mod != mod || entry.id != id) continue;
+            if (entry.available == available && entry.reason == reason) return LauncherError::None;
             entry.available = available;
             entry.reason = std::move(reason);
             ++m_revision;
@@ -98,6 +107,7 @@ namespace OSFSettings
         std::lock_guard lock(m_mutex);
         m_dataPath = directory / "internal.json";
         m_historyDirty = false;
+        m_lastPage = {};
         m_recent.clear();
         m_revision++;
         const auto warn = [&](std::string_view problem) { REX::WARN("Launcher history {}: {}", m_dataPath.string(), problem); };
@@ -109,6 +119,13 @@ namespace OSFSettings
         }
         const auto document = nlohmann::json::parse(input, nullptr, false);
         if (document.is_discarded()) return warn("invalid JSON");
+        const auto last = document.find("lastPage");
+        if (last != document.end() && last->is_object()) {
+            const auto page = last->find("page"), section = last->find("section");
+            if (page != last->end() && page->is_string() && section != last->end() && section->is_string()) {
+                m_lastPage = { page->get<std::string>(), section->get<std::string>() };
+            }
+        }
         const auto history = document.find("recentLaunchers");
         if (history == document.end() || !history->is_array() || history->size() > 256) return warn("invalid history format");
         std::vector<std::pair<std::string, std::string>> recent;
@@ -132,7 +149,8 @@ namespace OSFSettings
         for (const auto& [mod, id] : m_recent) {
             recent.push_back({{"mod", mod}, {"id", id}});
         }
-        const nlohmann::json document = {{"recentLaunchers", recent}};
+        nlohmann::json document = {{"recentLaunchers", recent}};
+        if (m_lastPage != MenuPage{}) document["lastPage"] = {{"page", m_lastPage.page}, {"section", m_lastPage.section}};
         std::string error;
         if (!Persistence::WriteAtomic(m_dataPath, document.dump(2) + '\n', error)) {
             REX::WARN("Launcher history {}: {}", m_dataPath.string(), error);
@@ -141,14 +159,25 @@ namespace OSFSettings
         m_historyDirty = false;
     }
 
+    MenuPage LauncherService::LastPage() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_lastPage;
+    }
+
+    void LauncherService::RecordPage(MenuPage page)
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_lastPage != page) {
+            m_lastPage = std::move(page);
+            m_historyDirty = true;
+        }
+        SaveHistory();
+    }
+
     bool LauncherService::RecordOpened(std::string_view mod, std::string_view id)
     {
         std::lock_guard lock(m_mutex);
-        return RecordOpenedLocked(mod, id);
-    }
-
-    bool LauncherService::RecordOpenedLocked(std::string_view mod, std::string_view id)
-    {
         const auto entry = std::ranges::find_if(m_destinations, [&](const auto& value) { return value.mod == mod && value.id == id; });
         if (entry == m_destinations.end() || !entry->available) return false;
         const auto identity = std::pair{ std::string(mod), std::string(id) };

@@ -2,29 +2,25 @@ package
 {
     import flash.display.Sprite;
     import flash.text.TextField;
-    import flash.text.TextFormat;
 
     // The round initials badge shared by interface cards and Home's detail card.
     public final class Badge extends Sprite
     {
-        public static const MORE:uint = 0x9DC4D6;
-        private static const COLORS:Array = [0xB39BCF, 0x8DB8CD, 0xA1BD7D, 0xCE99B2, 0xD4AB72, 0xA3A8DC];
         private var diameter:Number;
         private var label:TextField;
 
         public function Badge(text:String, size:Number)
         {
             diameter = size; mouseEnabled = false; mouseChildren = false;
-            label = MenuStyle.field(text, 9, 0, size - 18, size, size * 0.32, MORE, true);
-            var format:TextFormat = label.defaultTextFormat; format.align = "center";
-            label.defaultTextFormat = format; label.setTextFormat(format);
+            label = MenuStyle.field(text, 9, 0, size - 18, size, size * 0.32, -1, true);
+            MenuStyle.align(label, "center");
             label.y = (size - label.textHeight) / 2 - 2; addChild(label);
         }
         public static function color(identity:String):uint
         {
             var hash:uint = 5381;
             for (var i:int = 0; i < identity.length; ++i) hash = uint(hash * 33 + identity.charCodeAt(i));
-            return COLORS[hash % COLORS.length];
+            return MenuPalette.active.badges[hash % MenuPalette.active.badges.length];
         }
         public static function initials(title:String):String
         {

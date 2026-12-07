@@ -16,6 +16,30 @@ The movie includes its observation fragment only with `CONFIG::testHarness` enab
 Production files retain small calls at the existing observation points; the headers in
 `src/Harness/` make those calls no-ops in normal builds. Keep test logic in this folder.
 
+## Contextual hotkeys in game
+
+With the local harness prepared, pass an installed `--test_harness=y` Settings build to
+the focused keyboard scenario. It uses the pinned disposable save and a temporary MO2
+profile. The fixture expects W for Forward in gameplay and Up in menus, and Tab for
+the Data Menu.
+
+```powershell
+pwsh -NoProfile -File tests/harness/Test-ContextHotkeys.ps1 -StagedSettings '../OSF Test Harness/staging/OSF Settings' -Interactive
+```
+
+The run records callback counts, the action names on W down and up, the menu's open
+state at each edge, and screenshots. It checks conflicts with one and two registered
+listeners, a callback that opens Settings during a held press, and a fresh press
+after the release. Results are under the sibling harness's `artifacts/*-ContextHotkeys`.
+
+Use `-Device Mouse` for automated right-mouse input or `-Device SimulatedGamepad`
+for the controller routing test. Both record the native binding before activation,
+compare both conflict cases against that baseline, and check the press and release
+around a callback that opens Settings. The gamepad fixture converts a bounded W
+gesture into a right-stick click before Starfield translates the queued button.
+This covers the game control map, Settings routing and callback delivery. Windows
+controller discovery and polling require a separate device-level run.
+
 ## Translation registration checks
 
 `TranslationRegistration.cpp` adds opt-in checks for Starfield 1.16.244.0.
@@ -35,7 +59,7 @@ from real Flash text fields and native row clips. An additional private resource
 load during construction tests merging; it is not proof of an in-session translator
 reload. The extracted helpers have host coverage; the translation-registration
 runtime check passed in `20260921-004831-687-SettingsSmoke`. See
-[release validation](../../docs/RELEASE_VALIDATION.md) for current checks and acceptance gaps.
+[release validation](../../packaging/RELEASE_VALIDATION.md) for current checks and acceptance gaps.
 
 ## Building and observations
 
@@ -68,7 +92,9 @@ thread-safe settings service. It does not access engine-owned UI objects there.
 `valuesDirectory` identifies the isolated store. `openKeyCode` comes from the actual main ControlMap binding sampled on the verified
 game-thread drain. `testHotkeyCode` samples the main `learning/testHotkey` binding,
 and `freeTestKey` selects an unused keyboard key from F6/F7/F8/F11 in MainGameplay
-(255 means none). `ui.capture.saving` tracks the native save in progress.
+(255 means none). `activeInputContexts` records the context stack sampled with those bindings.
+`openingKeyQueueEdges` records translations of the configured opening key before the menu handler filters them.
+`ui.capture.saving` tracks the native save in progress.
 `hotkeyInput` and `menuInput` record normal native callbacks and
 include `sequence` and initial-down `pressSequence`. `learning` contains typed values
 from the settings service. `ui` contains the selected mod/group/setting, visible row
@@ -147,6 +173,26 @@ It contains no vanilla overrides and is enabled only in the private acceptance
 profile. Do not ship the acceptance ESM or scripts in a release archive.
 
 Run the sibling harness's `Test-SettingsRelease.ps1` for the complete automated
-suite, or `tools/test-release.ps1 -RunGame` to run it as the release runner's
-`runtime` stage. See [game acceptance](../README.md#game-acceptance) for the
+suite, or `tools/test-release.ps1 -RunGame -Interactive` to run it as the release runner's
+`runtime` stage. See the [release validation guide](../../packaging/RELEASE_VALIDATION.md) for the
 receipt contract and the remaining manual gates.
+
+## Performance
+
+For standalone CPU timings, build `osfsettings-performance` and run it with
+the fixture directory and output JSON path. Create the output directory first.
+`tools/performance-fixtures.py ROOT INVENTORY [--game-executable PATH]` copies
+the local game's keyboard-name table into the installed fixture. It defaults
+to the standard Steam installation path. For an older fixture with named keys,
+pass the extracted `keyboard-table.utf16` as the profiler's third argument.
+`ROOT/shared-page` contains one host and 39 extensions, each contributing
+ten distinct groups of 25 controls. The report's `page_groups` measurement
+builds headings from an existing native snapshot and counts pages, headings,
+contributions and controls. Snapshot creation has its own timing.
+`python -B tests/host_profiler_tests.py` exercises this workflow offline.
+
+The narrow `performanceMenu` test operation queues show/hide on the already-guarded
+native lane; `Test-ContextHotkeys.ps1` uses it to close the menu that a held W opened.
+
+`countText` remains an empty compatibility observation: the old separate count
+widget was removed; current counts live in sidebar/Home labels.
