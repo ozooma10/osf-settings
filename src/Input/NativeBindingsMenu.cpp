@@ -51,19 +51,22 @@ namespace OSFSettings::NativeBindingsMenu
         std::vector<Translator::Translation> g_translations;
         thread_local bool g_modRow = false;
 
-        void BuildLabels(std::vector<ModSettings> mods)
+        void BuildLabels(const SettingsService::SnapshotPtr& mods)
         {
-            std::ranges::sort(mods, {}, [](const ModSettings& mod) { return std::pair{ FoldAscii(mod.schema.title), std::string_view(mod.schema.id) }; });
+            std::vector<const ModSchema*> sorted;
+            sorted.reserve(mods->size());
+            for (const auto& mod : *mods) sorted.push_back(mod.schema.get());
+            std::ranges::sort(sorted, {}, [](const ModSchema* schema) { return std::pair{ FoldAscii(schema->title), std::string_view(schema->id) }; });
             g_order.clear();
             g_translations.clear();
             g_labels.clear();
-            for (const auto& mod : mods) {
-                for (const auto& hotkey : mod.schema.hotkeys) {
-                    const auto event = NativeHotkeys::EventName(mod.schema.id, hotkey.id);
+            for (const auto* schema : sorted) {
+                for (const auto& hotkey : schema->hotkeys) {
+                    const auto event = NativeHotkeys::EventName(schema->id, hotkey.id);
                     const auto* action = NativeHotkeys::FindAction(event);
                     if (!action || action->contextual) continue;
                     std::wstring name, label;
-                    if (!REX::UTF8_TO_UTF16(event, name) || !REX::UTF8_TO_UTF16(tr("bindings.actionLabel", {{"mod", mod.schema.title}, {"action", hotkey.label}}), label)) continue;
+                    if (!REX::UTF8_TO_UTF16(event, name) || !REX::UTF8_TO_UTF16(tr("bindings.actionLabel", {{"mod", schema->title}, {"action", hotkey.label}}), label)) continue;
                     g_order.emplace(event, OrderedAction{ g_order.size(), action });
                     // Original context tokens also occur in native conflict text.
                     for (const auto* context : { L"MainGameplay", kModContextLabel }) {
@@ -92,7 +95,7 @@ namespace OSFSettings::NativeBindingsMenu
             TestHarness::BeforeTranslationLoad(translator);
             (*g_loadTranslationsHook)(translator, parser);
             Localization::Initialize();
-            BuildLabels(SettingsService::Get().SnapshotMetadata(SettingsService::Metadata::Hotkeys));
+            BuildLabels(SettingsService::Get().Snapshot());
             TestHarness::BeforeTranslationRegistration(translator, g_labels);
             const bool registered = translator->RegisterTranslations(g_translations);
             if (!registered) REX::ERROR("Mod bindings translation registration failed");

@@ -17,6 +17,7 @@
 #include <charconv>
 #include <chrono>
 #include <format>
+#include <unordered_map>
 #include <Windows.h>
 #undef ERROR
 #include "RE/U/UI.h"
@@ -45,11 +46,11 @@ namespace OSFSettings
         enum class Function : std::uintptr_t { GetRows = 1, SetBool, SetInt, SetFloat, SetEnum, Close, Startup, StartupFailed,
             SetKey, BeginKeyCapture, PollKeyCapture, CommitKeyCapture, CancelKeyCapture, BeginNativeBinding, EndNativeBinding, GetIssues,
             RequestBindings, PollBindings, TextInput, SetString, InvokeAction, Revision, Launch, GetLocalization, PollLaunch, OpenIssueModPage, Reset, GetGameplaySources,
-            CommitGameplayChange, CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage, GetValueUpdates };
+            CommitGameplayChange, CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage, GetValueUpdates, GetActionStates };
         // Movie-callable names and the dispatch id each one carries into Call.
         constexpr std::pair<const char*, Function> kMovieFunctions[]{
             { "getLocalization", Function::GetLocalization }, { "getRows", Function::GetRows },
-            { "getValueUpdates", Function::GetValueUpdates },
+            { "getValueUpdates", Function::GetValueUpdates }, { "getActionStates", Function::GetActionStates },
             { "getAppearance", Function::GetAppearance }, { "selectTheme", Function::SelectTheme },
             { "getLastPage", Function::GetLastPage }, { "setCurrentPage", Function::SetCurrentPage },
             { "getGameplaySources", Function::GetGameplaySources }, { "commitGameplayChange", Function::CommitGameplayChange },
@@ -91,9 +92,25 @@ namespace OSFSettings
             return error == std::errc{} && end == text.data() + text.size() ? std::optional(value) : std::nullopt;
         }
 
+        void Text(RE::Scaleform::GFx::Value& object, const char* name, const char* value)
+        {
+            object.SetMember(name, RE::Scaleform::GFx::Value(value));
+        }
+
         void Text(RE::Scaleform::GFx::Value& object, const char* name, const std::string& value)
         {
             object.SetMember(name, RE::Scaleform::GFx::Value(value.c_str()));
+        }
+
+        void FillActionState(RE::Scaleform::GFx::Value& row, const ActionStatus& state)
+        {
+            Text(row, "message", state.message);
+            Text(row, "actionState", state.state == ActionState::Running ? tr("actions.working") : !state.available ? tr("actions.stateUnavailable") :
+                state.state == ActionState::Succeeded ? tr("actions.stateCompleted") : state.state == ActionState::Failed ? tr("actions.stateFailed") : tr("actions.stateRun"));
+            // The row draws a button from these; actionState stays the readable status.
+            Text(row, "actionStatus", state.state == ActionState::Running ? "running" : !state.available ? "unavailable" :
+                state.state == ActionState::Succeeded ? "succeeded" : state.state == ActionState::Failed ? "failed" : "ready");
+            row.SetMember("editable", RE::Scaleform::GFx::Value(state.available));
         }
 
         using Context = RE::ControlMap::InputContextID;
@@ -325,6 +342,18 @@ namespace OSFSettings
             }
             break;
         }
+        case Function::GetActionStates: {
+            root->CreateArray(params.ret);
+            for (const auto& action : ActionService::Get().Snapshot()) {
+                RE::Scaleform::GFx::Value row;
+                root->CreateObject(&row);
+                Text(row, "mod", action.mod);
+                Text(row, "key", action.id);
+                FillActionState(row, action.status);
+                params.ret->PushBack(row);
+            }
+            break;
+        }
         case Function::InvokeAction: {
             ActionService::Invocation invocation{};
             auto result = ActionError::InvalidArgument;
@@ -467,17 +496,25 @@ namespace OSFSettings
         case Function::GetIssues: {
             const auto issues = DiagnosticsService::Get().Snapshot();
             root->CreateArray(params.ret);
+            if (issues.empty()) break;
+            const auto settings = SettingsService::Get().Snapshot();
+            std::unordered_map<std::string_view, std::string_view> titles;
+            titles.reserve(settings->size());
+            for (const auto& mod : *settings) {
+                if (!mod.schema->title.empty()) titles.emplace(mod.schema->id, mod.schema->title);
+            }
             for (const auto& issue : issues) {
                 RE::Scaleform::GFx::Value row;
                 root->CreateObject(&row);
                 Text(row, "type", "issue");
                 Text(row, "mod", issue.modId);
                 Text(row, "id", issue.id);
-                const auto reporter = SettingsService::Get().ModTitle(issue.modId);
+                const auto found = titles.find(issue.modId);
+                const char* reporter = found != titles.end() ? found->second.data() : issue.modId.c_str();
                 Text(row, "modTitle", reporter);
                 RE::Scaleform::GFx::Value affected;
                 root->CreateArray(&affected);
-                if (issue.affectedMods.empty()) affected.PushBack(RE::Scaleform::GFx::Value(reporter.c_str()));
+                if (issue.affectedMods.empty()) affected.PushBack(RE::Scaleform::GFx::Value(reporter));
                 for (const auto& name : issue.affectedMods) {
                     affected.PushBack(RE::Scaleform::GFx::Value(name.c_str()));
                 }
@@ -547,22 +584,24 @@ namespace OSFSettings
             root->CreateArray(params.ret);
             const auto section = ArgString(params, 0);
             const bool launchersOnly = section == "launchers";
-            const bool actionsOnly = section == "actions";
-            auto& service = SettingsService::Get();
-            const auto settings = launchersOnly ? service.SnapshotMetadata(SettingsService::Metadata::Manifests) :
-                actionsOnly ? service.SnapshotMetadata(SettingsService::Metadata::Actions) : service.Snapshot();
+            const auto settings = SettingsService::Get().Snapshot();
             std::vector<const ModSchema*> schemas;
-            schemas.reserve(settings.size());
-            for (const auto& mod : settings) schemas.push_back(&mod.schema);
+            std::unordered_map<std::string_view, const ModSchema*> byId;
+            schemas.reserve(settings->size());
+            byId.reserve(settings->size());
+            for (const auto& mod : *settings) {
+                schemas.push_back(mod.schema.get());
+                byId.emplace(mod.schema->id, mod.schema.get());
+            }
             // Fields shared by setting, action, and hotkey rows. The page is where the row is shown;
             // the mod is who owns it, which every read, write and reset still goes through.
-            const auto modRow = [root](const ModSettings& mod, const SettingsGroup& group, const PageGroup& heading,
+            const auto modRow = [root](const ModSchema& schema, const SettingsGroup& group, const PageGroup& heading,
                                        const std::string& key, const std::string& title) {
                 RE::Scaleform::GFx::Value row;
                 root->CreateObject(&row);
-                Text(row, "mod", mod.schema.id);
-                Text(row, "modTitle", mod.schema.title);
-                Text(row, "modDescription", mod.schema.description);
+                Text(row, "mod", schema.id);
+                Text(row, "modTitle", schema.title);
+                Text(row, "modDescription", schema.description);
                 Text(row, "page", heading.page->id);
                 Text(row, "pageTitle", heading.page->title);
                 Text(row, "group", group.id);
@@ -575,67 +614,58 @@ namespace OSFSettings
             const auto headings = launchersOnly ? std::vector<PageGroup>{} : BuildPageGroups(schemas);
             for (const auto& heading : headings) {
                 for (const auto& contribution : heading.contributions) {
-                    const auto& mod = settings[contribution.modIndex];
+                    const auto& mod = (*settings)[contribution.modIndex];
+                    const auto& schema = *mod.schema;
+                    const auto& values = *mod.values;
                     const auto& group = *contribution.group;
                     for (const auto& control : group.controls) {
                         if (const auto* action = std::get_if<ActionDefinition>(&control)) {
-                            const auto state = ActionService::Get().Status(mod.schema.id, action->id);
-                            auto row = modRow(mod, group, heading, action->id, action->label);
+                            const auto state = ActionService::Get().Status(schema.id, action->id);
+                            auto row = modRow(schema, group, heading, action->id, action->label);
                             Text(row, "type", "action");
                             Text(row, "hint", action->hint);
                             Text(row, "confirmation", action->confirmation);
-                            Text(row, "message", state.message);
-                            Text(row, "actionState", state.state == ActionState::Running ? tr("actions.working") : !state.available ? tr("actions.stateUnavailable") :
-                                state.state == ActionState::Succeeded ? tr("actions.stateCompleted") : state.state == ActionState::Failed ? tr("actions.stateFailed") : tr("actions.stateRun"));
-                            // The row draws a button from these; actionState stays the readable status.
-                            Text(row, "actionStatus", state.state == ActionState::Running ? "running" : !state.available ? "unavailable" :
-                                state.state == ActionState::Succeeded ? "succeeded" : state.state == ActionState::Failed ? "failed" : "ready");
+                            FillActionState(row, state);
                             Text(row, "button", action->button.empty() ? tr("actions.stateRun") : action->button);
-                            row.SetMember("editable", RE::Scaleform::GFx::Value(state.available));
                             params.ret->PushBack(row);
                             continue;
                         }
                         const auto& setting = std::get<SettingDefinition>(control);
-                        const auto value = mod.values.find(setting.key);
-                        if (value == mod.values.end()) continue;
-                        auto row = modRow(mod, group, heading, setting.key, setting.label);
+                        const auto value = values.find(setting.key);
+                        if (value == values.end()) continue;
+                        auto row = modRow(schema, group, heading, setting.key, setting.label);
                         Text(row, "hint", setting.hint);
-                        const auto presentation = MakeSettingRow(setting, value->second);
-                        for (const auto& [name, field] : presentation.fields) {
-                            std::visit([&](const auto& content) {
-                                using T = std::decay_t<decltype(content)>;
-                                if constexpr (std::is_same_v<T, std::string>) {
-                                    Text(row, name, content);
-                                } else {
+                        VisitSettingRow(setting, value->second,
+                            [&](const char* name, RowValue field) {
+                                std::visit([&](const auto& content) {
                                     row.SetMember(name, RE::Scaleform::GFx::Value(content));
+                                }, field);
+                            },
+                            [&](std::span<const EnumOption> optionList) {
+                                RE::Scaleform::GFx::Value options;
+                                root->CreateArray(&options);
+                                for (const auto& option : optionList) {
+                                    RE::Scaleform::GFx::Value choice;
+                                    root->CreateObject(&choice);
+                                    Text(choice, "value", option.value);
+                                    Text(choice, "label", option.label);
+                                    options.PushBack(choice);
                                 }
-                            }, field);
-                        }
+                                row.SetMember("options", options);
+                            });
                         if (const auto* binding = std::get_if<KeyDefinition>(&setting.definition)) {
                             if (!binding->contextualAction.empty()) {
-                                row.SetMember("contextEnabled", RE::Scaleform::GFx::Value(ContextHotkeys::Get().IsEnabled(mod.schema.id, binding->contextualAction)));
+                                row.SetMember("contextEnabled", RE::Scaleform::GFx::Value(ContextHotkeys::Get().IsEnabled(schema.id, binding->contextualAction)));
                             }
                             Text(row, "valueName", KeyName(std::get<KeyBinding>(value->second).keyCode));
                             Text(row, "defaultName", KeyName(binding->defaultValue.keyCode));
                         }
-                        if (!presentation.options.empty()) {
-                            RE::Scaleform::GFx::Value options;
-                            root->CreateArray(&options);
-                            for (const auto& option : presentation.options) {
-                                RE::Scaleform::GFx::Value choice;
-                                root->CreateObject(&choice);
-                                Text(choice, "value", option.value);
-                                Text(choice, "label", option.label);
-                                options.PushBack(choice);
-                            }
-                            row.SetMember("options", options);
-                        }
                         params.ret->PushBack(row);
                     }
-                    for (const auto& hotkey : mod.schema.hotkeys) {
+                    for (const auto& hotkey : schema.hotkeys) {
                         if (!hotkey.bindingKey.empty() || hotkey.group != group.id) continue;
-                        const auto event = NativeHotkeys::EventName(mod.schema.id, hotkey.id);
-                        auto row = modRow(mod, group, heading, hotkey.id, hotkey.label);
+                        const auto event = NativeHotkeys::EventName(schema.id, hotkey.id);
+                        auto row = modRow(schema, group, heading, hotkey.id, hotkey.label);
                         Text(row, "action", event);
                         row.SetMember("registered", RE::Scaleform::GFx::Value(NativeHotkeys::FindAction(event) != nullptr));
                         Text(row, "type", "hotkey");
@@ -646,19 +676,17 @@ namespace OSFSettings
                     }
                 }
             }
-            if (actionsOnly) break;
             for (const auto& destination : LauncherService::Get().Snapshot()) {
-                const auto owner = std::ranges::find(schemas, destination.mod, [](const ModSchema* schema) -> const std::string& { return schema->id; });
-                if (owner != schemas.end() && (*owner)->hidden) continue;
+                const auto owner = byId.find(destination.mod);
+                if (owner != byId.end() && owner->second->hidden) continue;
                 RE::Scaleform::GFx::Value row;
                 root->CreateObject(&row);
                 Text(row, "mod", destination.mod);
                 Text(row, "modTitle", destination.modTitle);
                 // An extension's interfaces open from the page its settings joined.
-                const auto page = owner != schemas.end() ? std::ranges::find(schemas, (*owner)->page,
-                    [](const ModSchema* schema) -> const std::string& { return schema->id; }) : schemas.end();
-                Text(row, "page", page != schemas.end() ? (*page)->id : destination.mod);
-                Text(row, "pageTitle", page != schemas.end() ? (*page)->title : destination.modTitle);
+                const auto page = owner != byId.end() ? byId.find(owner->second->page) : byId.end();
+                Text(row, "page", page != byId.end() ? page->second->id : destination.mod);
+                Text(row, "pageTitle", page != byId.end() ? page->second->title : destination.modTitle);
                 Text(row, "key", destination.id);
                 Text(row, "title", destination.title);
                 Text(row, "type", "launcher");

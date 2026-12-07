@@ -28,21 +28,31 @@ namespace OSFSettings
             const std::string* key; // Null requests a full refresh. Strings last through the callback.
         };
         using Changed = std::function<void(const Change&)>; // Callbacks must not throw.
+        struct ModSnapshot
+        {
+            std::shared_ptr<const ModSchema> schema;
+            std::shared_ptr<const SettingValues> values; // Complete effective values (overrides merged over defaults).
+            std::optional<SettingValue> GetValue(std::string_view key) const
+            {
+                if (!values) return std::nullopt;
+                const auto found = values->find(key);
+                return found != values->end() ? std::optional{ found->second } : std::nullopt;
+            }
+        };
+        using SnapshotPtr = std::shared_ptr<const std::vector<ModSnapshot>>;
 
         static SettingsService& Get();
 
         void Load(const std::filesystem::path& schemas, const std::filesystem::path& values);
         bool Start(); // After the notification dispatcher is installed. False when Load has not run.
         void Localize(const std::filesystem::path& directory, std::string_view language);
-        std::vector<ModSettings> Snapshot() const;
+        // Immutable, localized snapshot of all registered mods and their effective values.
+        SnapshotPtr Snapshot() const;
         std::string ModTitle(std::string_view id) const;
-        // Detached schema projections for callers that never consume control values.
-        enum class Metadata { Manifests, Hotkeys, Actions };
-        std::vector<ModSettings> SnapshotMetadata(Metadata fields) const;
         struct ValueUpdate { std::string mod, key; SettingValue value; };
         // A full refresh is required if the history expired or contains a mod-wide change.
         std::optional<std::vector<ValueUpdate>> ValueUpdates(std::uint64_t since) const;
-        std::optional<ModSettings> FindMod(std::string_view mod) const; // Localized copy of one mod.
+        std::optional<ModSnapshot> FindMod(std::string_view mod) const; // Immutable localized view of one mod.
         // Reads one stored record (sparse values, untranslated) under the service lock without copying it.
         // fn receives nullptr for an unknown mod and must not call back into the service.
         template <class F>
@@ -90,7 +100,8 @@ namespace OSFSettings
         };
 
         SettingsError Edit(std::string_view mod, std::optional<std::string_view> key, std::optional<SettingValue> value);
-        const ModSchema& Localized(const ModSchema& schema, const std::shared_ptr<const Localization::Catalog>& catalog) const;
+        void EnsureCatalog(const std::shared_ptr<const Localization::Catalog>& catalog) const;
+        void RebuildPublished(std::string_view replacedMod = {});
         void Notify(std::string_view mod, std::optional<std::string_view> key) noexcept;
         void Invoke(const std::shared_ptr<Listener>& listener, const std::string* key);
 
@@ -100,8 +111,8 @@ namespace OSFSettings
         std::shared_mutex m_registryMutex;
         std::condition_variable m_callbackFinished;
         SettingsStore m_store;
-        mutable std::shared_ptr<const Localization::Catalog> m_catalog;
-        mutable std::map<std::string, ModSchema, std::less<>> m_localized;
+        mutable std::shared_ptr<const Localization::Catalog> m_publishedCatalog;
+        mutable SnapshotPtr m_published{ std::make_shared<const std::vector<ModSnapshot>>() };
         std::map<Subscription, std::shared_ptr<Listener>> m_listeners;
         std::map<std::string, std::set<Subscription>, std::less<>> m_listenersByMod;
         std::set<Subscription> m_dirtyListeners;

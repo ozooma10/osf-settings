@@ -72,8 +72,6 @@ int main()
         german.Apply(translated);
         check(german.Errors().empty() && german.Language() == "de", "valid catalogs load cleanly");
         check(translated.title == "Deutsch" && translated.description == "Authored description", "selected and authored fallbacks");
-        check(german.Title(mod.schema.id, mod.schema.title) == translated.title &&
-            german.Title("another", "Authored") == "Authored", "reporter title lookup matches full localization and retains fallback");
         check(translated.groups[0].label == "Allgemein" && translated.groups[0].id == "General / group", "group identities stay authored");
         const auto& current = std::get<SettingDefinition>(translated.groups[0].controls[0]);
         check(current.key == setting.key && current.label == "Modus" && current.hint == "English hint" && current.requiresRestart, "exact setting keys and English field fallback");

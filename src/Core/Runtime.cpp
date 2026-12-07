@@ -47,16 +47,19 @@ namespace OSFSettings::Runtime
         ReportLoadIssues();
 
         std::size_t settingCount = 0;
-        for (const auto& mod : mods) {
-            settingCount += mod.values.size();
+        std::vector<const ModSchema*> schemas;
+        schemas.reserve(mods->size());
+        for (const auto& mod : *mods) {
+            schemas.push_back(mod.schema.get());
+            settingCount += mod.values->size();
         }
-        REX::INFO("OSF Settings Loaded: {} mod(s), {} setting(s), {} load error(s)", mods.size(), settingCount, errors.size());
+        REX::INFO("OSF Settings Loaded: {} mod(s), {} setting(s), {} load error(s)", mods->size(), settingCount, errors.size());
         if (!SettingsDispatcher::Install()) {
             REX::ERROR("Settings notification dispatcher is unavailable");
             return false;
         }
-        ActionService::Get().Initialize(mods);
-        LauncherService::Get().Initialize(mods);
+        ActionService::Get().Initialize(schemas);
+        LauncherService::Get().Initialize(schemas);
         LauncherService::Get().LoadHistory(Paths::UserDataDir());
         if (!settings.Start()) {
             REX::ERROR("Settings service cannot start before its schemas are loaded");

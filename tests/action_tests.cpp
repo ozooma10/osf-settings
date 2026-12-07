@@ -210,6 +210,10 @@ int main()
         check(client.RegisterAction("actions", "scan", native, &context) == ApiStatus::AlreadyRegistered, "duplicate ABI registration rejected");
         exportedService.Invoke("actions", "scan", token);
         check(context.calls == 1 && exportedService.Status("actions", "scan").message == "Native completed.", "public callback context and completion round trip");
+        const auto actionSnapshot = exportedService.Snapshot();
+        check(actionSnapshot.size() == 2 && actionSnapshot[1].mod == "actions" && actionSnapshot[1].id == "scan" &&
+            actionSnapshot[1].status.state == ActionState::Succeeded && actionSnapshot[1].status.message == "Native completed.",
+            "action snapshot exposes current states without touching settings schemas");
         check(client.CompleteAction(token, true) == ApiStatus::UnknownInvocation, "ABI rejects duplicate completion");
         check(client.CompleteAction(0, true) == ApiStatus::InvalidArgument, "zero invocation rejected");
         std::cout << checks << " action checks passed\n";

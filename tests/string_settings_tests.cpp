@@ -227,7 +227,7 @@ int main()
         check(client.Reset("osfui", "language") == Status::Ok && !backend.HasPendingChanges(), "unchanged reset is silent");
         client.SetString("osfui", "language", "de"); client.SetEnum("osfui", "mode", "en");
         check(client.ResetMod("osfui") == Status::Ok && TestJson::parse(Read(saved))["values"] == TestJson::object() &&
-            backend.FindMod("osfui")->values == backend.FindMod("osfui")->schema.DefaultValues(),
+            *backend.FindMod("osfui")->values == backend.FindMod("osfui")->schema->DefaultValues(),
             "mod reset restores strings and enums atomically and removes their overrides");
         backend.DispatchChanges();
         check(events.keys == std::vector<std::string>{"*"} && events.savedBeforePublish, "mod reset publishes full invalidation after save");

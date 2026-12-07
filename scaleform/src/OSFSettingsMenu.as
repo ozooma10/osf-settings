@@ -109,9 +109,10 @@ package
         private var editingIndex:int = -1;
         // Confirm or a pointer press on an inline setting starts editing across rows.
         private var editingPanel:Boolean = false;
-        private var dragRow:Object;
-        private var dragControl:Object;
-        private var dragOriginal:*;
+        private var sliderRow:Object;
+        private var sliderControl:Object;
+        private var sliderHeld:Boolean;
+        private var sliderOriginal:*;
         private var mouseSelectOnly:Boolean = false;
         private var captureRow:Object;
         private var captureBinding:MovieClip;
@@ -621,7 +622,7 @@ package
                     if (item.contextualAction) bindingsChanged = true;
                     else if (modID) settingsList.updateEntry(item);
                 }
-                if (previous[2] != next[2]) for each (var action:Object in BGSCodeObj.getRows("actions")) {
+                if (previous[2] != next[2]) for each (var action:Object in (BGSCodeObj.getActionStates ? BGSCodeObj.getActionStates() : BGSCodeObj.getRows("actions"))) {
                     item = actionRows[action.mod] && actionRows[action.mod][action.key];
                     if (!item) continue;
                     for (var field:String in action) item[field] = action[field];
@@ -912,6 +913,7 @@ package
         }
         private function finishValue():void
         {
+            commitSlider();
             clearValueEditing();
             decorate(); updateSelection();
         }
@@ -1033,6 +1035,7 @@ package
         private function selectionChanged(event:Event):void
         {
             if (refreshing || skipSection()) return;
+            if (sliderRow && sliderRow != current()) commitSlider();
             launcher.releaseAccept();
             syncValueEditing();
             // Mod page and copy feedback last until the next report; then the restart reminder returns.
@@ -1124,7 +1127,7 @@ package
             else if (NumericSetting.isSlider(row)) {
                 // SettingsOptionListEntry reports BSSlider.value / 100.
                 var value:* = NumericSetting.atPosition(row, Number(data.value) * 100);
-                if (dragRow == row) {
+                if (sliderRow == row) {
                     row.value = value;
                 } else edit(row, value);
             }
@@ -1138,7 +1141,7 @@ package
             if (value == row.value) return;
             if (row.appearance) { selectTheme(String(value)); return; }
             if (row.gameplayID !== undefined) {
-                if (!gameplayOptions.edit(row, value)) setStatus(tr("errors.save"), true);
+                if (!gameplayOptions.edit(row, value)) { settingsList.updateEntry(row); setStatus(tr("errors.save"), true); }
                 return;
             }
             saveSetting(row, value);
@@ -1156,7 +1159,7 @@ package
                 // Context slots belong to the published binding snapshot. Refresh both cells and their numeric records together.
                 if (!row.contextualAction) {
                     if (row.type == "key") row.valueName = NumericSetting.text(row, value);
-                    row.value = value; updateSelection();
+                    row.value = value; settingsList.updateEntry(row); updateSelection();
                 }
                 setStatus(tr("menu.autoSave"));
             } else {
@@ -1165,14 +1168,25 @@ package
             }
             requestedRefresh = true;
         }
-        private function sliderReleased(event:MouseEvent):void { commitDrag(); }
-        private function commitDrag():void
+        private function beginSliderHold(row:Object, control:Object = null, directional:Boolean = false):void
         {
-            if (!dragRow) return;
-            var row:Object = dragRow, value:* = row.value;
-            dragRow = dragControl = null;
-            row.value = dragOriginal;
-            if (value != dragOriginal) saveSetting(row, value);
+            if (sliderRow && sliderRow != row) commitSlider();
+            if (!sliderRow) {
+                sliderRow = row;
+                sliderOriginal = row.value;
+            }
+            if (control) sliderControl = control;
+            if (directional) sliderHeld = true;
+        }
+        private function sliderReleased(event:MouseEvent):void { if (sliderControl) commitSlider(); }
+        private function commitSlider():void
+        {
+            if (!sliderRow) return;
+            var row:Object = sliderRow, value:* = row.value;
+            sliderRow = sliderControl = null;
+            sliderHeld = false;
+            row.value = sliderOriginal;
+            if (value != sliderOriginal && row.editable) saveSetting(row, value);
         }
         private function beginAction(row:Object):void
         {
@@ -1209,7 +1223,7 @@ package
         // Native is closing the menu (or handing off to a launched one); take no more input.
         private function lockForClose():void
         {
-            commitDrag();
+            commitSlider();
             closing = true; syncInput();
             launcher.mouseEnabled = launcher.mouseChildren = false;
         }
@@ -1235,6 +1249,12 @@ package
         {
             if (name == "Accept") actionAcceptHeld = pressed;
             if (name == "Accept" && !pressed && releaseLauncherAccept()) return true;
+            if (!pressed && sliderHeld && (name == "Left" || name == "Right")) {
+                var activeClip:Object = options.FindClipForEntry(options.selectedIndex);
+                var handledRelease:Boolean = activeClip && activeClip.IsSlider() ? Boolean(activeClip.Slider_mc.ProcessUserEvent(name, false)) : false;
+                commitSlider();
+                return handledRelease;
+            }
             if (!initialized || closing) return false;
             if (pressed) noteMove(name);
             if (modalBusy() || searching()) return modalInput(name, pressed);
@@ -1244,7 +1264,12 @@ package
             if (bar.ProcessUserEvent(name, pressed)) return true;
             if (launcherPage() || !editingValue()) return false;
             var clip:Object = options.FindClipForEntry(options.selectedIndex);
-            return clip && clip.IsSlider() ? Boolean(clip.Slider_mc.ProcessUserEvent(name, pressed)) : false;
+            if (!clip || !clip.IsSlider()) return false;
+            if (pressed && (name == "Left" || name == "Right")) {
+                var row:Object = current();
+                if (row && NumericSetting.isSlider(row)) beginSliderHold(row, null, true);
+            }
+            return Boolean(clip.Slider_mc.ProcessUserEvent(name, pressed));
         }
         // The list entry clip that holds target, or null outside the list's entries.
         private function entryOf(target:DisplayObject):DisplayObject
@@ -1330,9 +1355,7 @@ package
             if (inlinePress && !editingValue()) beginValueEditing();
             if (inlinePress && editingValue() && NumericSetting.isSlider(item.row) &&
                 MovieClip(Object(entry).Slider_mc).contains(target)) {
-                dragControl = Object(entry).Slider_mc;
-                dragRow = item.row;
-                dragOriginal = dragRow.value;
+                beginSliderHold(item.row, Object(entry).Slider_mc, false);
             }
             if (event.type == MouseEvent.MOUSE_DOWN && mouseSelectOnly) event.stopImmediatePropagation();
         }
@@ -1485,7 +1508,7 @@ package
             ++frame;
             if (initialized && !closing) {
                 // The native slider can release outside the movie's mouse-up path.
-                if (dragRow && !dragControl.dragging) commitDrag();
+                if (sliderRow && sliderControl && !sliderControl.dragging && !sliderHeld) commitSlider();
                 launcher.advance();
                 nativeHotkeys.advance();
                 issueDetails.updateInteraction(issuesPage() && !nav.focused && !modalBusy(), actionAcceptHeld);
@@ -1495,13 +1518,13 @@ package
                 if (captureRow) pollBinding();
                 else if (!editingString() && !confirmingAction()) {
                     var observed:String = null;
-                    if (getTimer() >= nextRevisionPoll && !bindingBusy() && !settingsList.dragging) {
+                    if (getTimer() >= nextRevisionPoll && !bindingBusy() && !settingsList.dragging && !sliderRow) {
                         nextRevisionPoll = getTimer() + 250;
                         observed = String(BGSCodeObj.revision());
                         if (observed != revision) requestedRefresh = true;
                     }
-                    if (requestedRefresh && !bindingBusy() && !settingsList.dragging) refresh(true, observed);
-                    else decorate(!dragRow);
+                    if (requestedRefresh && !bindingBusy() && !settingsList.dragging && !sliderRow) refresh(true, observed);
+                    else decorate(!sliderRow);
                 }
                 // Captures and editors can change status without refreshing the list;
                 // native button widths can also settle after RefreshButtons returns.
@@ -1572,7 +1595,7 @@ package
         }
         private function focusLost(event:Event):void
         {
-            commitDrag();
+            commitSlider();
             issueDetails.cancelInteraction();
             finishValue();
             actionAcceptHeld = false;
@@ -1619,7 +1642,7 @@ package
         private function removed(event:Event):void
         {
             if (event.target != this) return;
-            commitDrag();
+            commitSlider();
             if (stringEditor) stringEditor.close();
             if (nativeHotkeys) nativeHotkeys.dispose();
             if (gameplayOptions) gameplayOptions.dispose();

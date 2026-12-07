@@ -61,14 +61,15 @@ int wmain(int argc, wchar_t** argv)
                         row["key"] = setting->key;
                         row["title"] = setting->label;
                         row["hint"] = setting->hint;
-                        const auto presentation = OSFSettings::MakeSettingRow(*setting, setting->DefaultValue());
-                        for (const auto& [name, field] : presentation.fields)
-                            std::visit([&](const auto& value) { row[name] = value; }, field);
-                        if (!presentation.options.empty()) {
-                            row["options"] = nlohmann::json::array();
-                            for (const auto& option : presentation.options)
-                                row["options"].push_back({ { "value", option.value }, { "label", option.label } });
-                        }
+                        OSFSettings::VisitSettingRow(*setting, setting->DefaultValue(),
+                            [&](const char* name, OSFSettings::RowValue field) {
+                                std::visit([&](const auto& value) { row[name] = value; }, field);
+                            },
+                            [&](std::span<const OSFSettings::EnumOption> options) {
+                                row["options"] = nlohmann::json::array();
+                                for (const auto& option : options)
+                                    row["options"].push_back({ { "value", option.value }, { "label", option.label } });
+                            });
                     } else {
                         const auto& action = std::get<OSFSettings::ActionDefinition>(control);
                         row.update({ { "key", action.id }, { "title", action.label }, { "hint", action.hint },

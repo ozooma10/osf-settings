@@ -22,15 +22,23 @@ namespace OSFSettings
     }
     LauncherService& LauncherService::Get() { static auto* service = new LauncherService; return *service; }
 
-    void LauncherService::Initialize(const std::vector<ModSettings>& mods)
+    void LauncherService::Initialize(std::span<const ModSchema* const> schemas)
     {
-        for (const auto& mod : mods) {
-            for (const auto& menu : mod.schema.menus) {
-                if (Register({ mod.schema.id, menu.id, mod.schema.title, menu.title, menu.description, menu.menu, {} }) != LauncherError::None) {
-                    REX::WARN("Launcher {}/{}: could not register schema menu", mod.schema.id, menu.id);
+        for (const auto* schema : schemas) {
+            for (const auto& menu : schema->menus) {
+                if (Register({ schema->id, menu.id, schema->title, menu.title, menu.description, menu.menu, {} }) != LauncherError::None) {
+                    REX::WARN("Launcher {}/{}: could not register schema menu", schema->id, menu.id);
                 }
             }
         }
+    }
+
+    void LauncherService::Initialize(const std::vector<ModSettings>& mods)
+    {
+        std::vector<const ModSchema*> schemas;
+        schemas.reserve(mods.size());
+        for (const auto& mod : mods) schemas.push_back(&mod.schema);
+        Initialize(schemas);
     }
 
     LauncherError LauncherService::Register(LaunchDestination destination)

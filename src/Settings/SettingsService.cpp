@@ -3,6 +3,7 @@
 #include "REX/LOG.h"
 
 #include <algorithm>
+#include <unordered_map>
 #include <utility>
 
 namespace OSFSettings
@@ -12,6 +13,13 @@ namespace OSFSettings
         bool ValidKey(std::string_view key)
         {
             return !key.empty() && key.find('\0') == std::string_view::npos;
+        }
+
+        std::shared_ptr<const ModSchema> LocalizedSchema(const ModSchema& schema, const std::shared_ptr<const Localization::Catalog>& catalog)
+        {
+            auto copy = std::make_shared<ModSchema>(schema);
+            if (catalog) catalog->Apply(*copy);
+            return copy;
         }
     }
 
@@ -27,6 +35,7 @@ namespace OSFSettings
         std::lock_guard lock(m_mutex);
         if (m_loaded) return;
         m_store.LoadAll(schemas, values);
+        RebuildPublished();
         m_loaded = true;
         ++m_bindingRevision;
         ++m_schemaRevision;
@@ -42,82 +51,62 @@ namespace OSFSettings
 
     bool SettingsService::IsReady() const noexcept { return m_ready.load(std::memory_order_acquire); }
 
-    const ModSchema& SettingsService::Localized(const ModSchema& schema, const std::shared_ptr<const Localization::Catalog>& catalog) const
+    void SettingsService::EnsureCatalog(const std::shared_ptr<const Localization::Catalog>& catalog) const
     {
-        if (m_catalog != catalog) {
-            m_localized.clear();
-            m_catalog = catalog;
+        if (m_publishedCatalog == catalog) return;
+        auto next = std::make_shared<std::vector<ModSnapshot>>();
+        next->reserve(m_store.Mods().size());
+        for (std::size_t i = 0; i < m_store.Mods().size(); ++i) {
+            next->push_back({ LocalizedSchema(m_store.Mods()[i].schema, catalog), (*m_published)[i].values });
         }
-        if (!catalog->HasOverlay(schema.id)) return schema;
-        const auto [entry, added] = m_localized.try_emplace(schema.id, schema);
-        if (added) catalog->Apply(entry->second);
-        return entry->second;
+        m_published = std::move(next);
+        m_publishedCatalog = catalog;
     }
 
-    std::vector<ModSettings> SettingsService::Snapshot() const
+    void SettingsService::RebuildPublished(std::string_view replacedMod)
+    {
+        const auto catalog = Localization::Get();
+        const bool reuseCatalog = m_publishedCatalog == catalog && m_published && !m_published->empty();
+        std::unordered_map<std::string_view, const ModSnapshot*> previous;
+        if (reuseCatalog) {
+            previous.reserve(m_published->size());
+            for (const auto& entry : *m_published) previous.emplace(entry.schema->id, &entry);
+        }
+        auto next = std::make_shared<std::vector<ModSnapshot>>();
+        next->reserve(m_store.Mods().size());
+        for (const auto& stored : m_store.Mods()) {
+            auto& record = m_store.m_records.at(stored.schema.id);
+            const auto found = previous.find(stored.schema.id);
+            const bool sameMod = found != previous.end() && stored.schema.id != replacedMod;
+            if (sameMod && found->second->schema->page == stored.schema.page && found->second->schema->hidden == stored.schema.hidden) {
+                record.resolved = found->second->values;
+                next->push_back(*found->second);
+                continue;
+            }
+            auto values = sameMod ? found->second->values :
+                std::make_shared<const SettingValues>(stored.values.size() == record.keys.Size() ? stored.values : stored.ResolvedValues());
+            record.resolved = values;
+            next->push_back({ LocalizedSchema(stored.schema, catalog), std::move(values) });
+        }
+        m_published = std::move(next);
+        m_publishedCatalog = catalog;
+    }
+
+    SettingsService::SnapshotPtr SettingsService::Snapshot() const
     {
         std::lock_guard lock(m_mutex);
-        std::vector<ModSettings> mods;
-        mods.reserve(m_store.Mods().size());
-        const auto catalog = Localization::Get();
-        for (const auto& stored : m_store.Mods()) {
-            mods.emplace_back(ModSettings{ Localized(stored.schema, catalog), stored.ResolvedValues() });
-        }
-        return mods;
+        EnsureCatalog(Localization::Get());
+        return m_published;
     }
 
     std::string SettingsService::ModTitle(std::string_view id) const
     {
         std::lock_guard lock(m_mutex);
-        const auto* mod = m_store.FindMod(id);
-        auto title = mod ? Localization::Get()->Title(id, mod->schema.title) : std::string{};
-        return title.empty() ? std::string(id) : std::move(title);
-    }
-
-    std::vector<ModSettings> SettingsService::SnapshotMetadata(Metadata fields) const
-    {
-        std::vector<ModSettings> result;
-        std::shared_ptr<const Localization::Catalog> catalog;
-        {
-            std::lock_guard lock(m_mutex);
-            catalog = Localization::Get();
-            result.reserve(m_store.Mods().size());
-            for (const auto& mod : m_store.Mods()) {
-                const auto& schema = mod.schema;
-                auto& copy = result.emplace_back().schema;
-                copy.id = schema.id;
-                copy.title = schema.title;
-                copy.hidden = schema.hidden;
-                copy.page = schema.page;
-                switch (fields) {
-                case Metadata::Manifests:
-                    copy.extends = schema.extends;
-                    copy.version = schema.version;
-                    copy.nexusModId = schema.nexusModId;
-                    copy.dependencies = schema.dependencies;
-                    break;
-                case Metadata::Hotkeys:
-                    copy.extendsOptional = schema.extendsOptional;
-                    copy.hotkeys = schema.hotkeys;
-                    break;
-                case Metadata::Actions:
-                    copy.description = schema.description;
-                    // Even an empty group can supply the heading for another mod's actions.
-                    for (const auto& group : schema.groups) {
-                        auto& out = copy.groups.emplace_back(SettingsGroup{ group.id, group.label, {} });
-                        for (const auto& control : group.controls) {
-                            if (const auto* action = std::get_if<ActionDefinition>(&control)) out.controls.emplace_back(*action);
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-        for (auto& mod : result) {
-            if (fields == Metadata::Manifests) mod.schema.title = catalog->Title(mod.schema.id, mod.schema.title);
-            else catalog->Apply(mod.schema);
-        }
-        return result;
+        EnsureCatalog(Localization::Get());
+        const auto found = m_store.m_records.find(id);
+        if (found == m_store.m_records.end()) return std::string(id);
+        const auto& title = (*m_published)[found->second.position].schema->title;
+        return title.empty() ? std::string(id) : title;
     }
 
     std::optional<std::vector<SettingsService::ValueUpdate>> SettingsService::ValueUpdates(std::uint64_t since) const
@@ -138,25 +127,41 @@ namespace OSFSettings
         return result;
     }
 
-    std::optional<ModSettings> SettingsService::FindMod(std::string_view mod) const
+    std::optional<SettingsService::ModSnapshot> SettingsService::FindMod(std::string_view mod) const
     {
         std::lock_guard lock(m_mutex);
-        const auto* stored = m_store.FindMod(mod);
-        if (!stored) return std::nullopt;
-        return ModSettings{ Localized(stored->schema, Localization::Get()), stored->ResolvedValues() };
+        EnsureCatalog(Localization::Get());
+        const auto found = m_store.m_records.find(mod);
+        if (found == m_store.m_records.end()) return std::nullopt;
+        return (*m_published)[found->second.position];
     }
 
     void SettingsService::Localize(const std::filesystem::path& directory, std::string_view language)
     {
         // Serialize catalog loads with each other and structural writes through publication.
-        // Catalog construction reads schema definitions only; readers can use the prior catalog.
+        // Catalog construction and schema localization run outside m_mutex so readers stay unblocked.
         std::unique_lock registry(m_registryMutex);
         auto catalog = std::make_shared<Localization::Catalog>(directory, language, m_store.Mods());
-        std::lock_guard lock(m_mutex);
-        Localization::Publish(std::move(catalog));
-        ++m_schemaRevision;
+        std::vector<std::shared_ptr<const ModSchema>> schemas;
+        schemas.reserve(m_store.Mods().size());
         for (const auto& mod : m_store.Mods()) {
-            Notify(mod.schema.id, std::nullopt);
+            schemas.push_back(LocalizedSchema(mod.schema, catalog));
+        }
+        SnapshotPtr retired;
+        {
+            std::lock_guard lock(m_mutex);
+            Localization::Publish(catalog);
+            auto next = std::make_shared<std::vector<ModSnapshot>>();
+            next->reserve(schemas.size());
+            for (std::size_t i = 0; i < schemas.size(); ++i) {
+                next->push_back({ std::move(schemas[i]), (*m_published)[i].values });
+            }
+            retired = std::exchange(m_published, std::move(next));
+            m_publishedCatalog = std::move(catalog);
+            ++m_schemaRevision;
+            for (const auto& mod : m_store.Mods()) {
+                Notify(mod.schema.id, std::nullopt);
+            }
         }
     }
 
@@ -188,11 +193,29 @@ namespace OSFSettings
         // Other writers of this mod wait here. Readers can continue using the previous committed map.
         auto saved = m_store.SaveEdit(record, key, std::move(value));
         if (saved.values) {
-            std::lock_guard lock(m_mutex);
-            m_store.m_mods[record.position].values.swap(*saved.values);
-            if (saved.result.changed) {
-                if (saved.affectsBindings) ++m_bindingRevision;
-                Notify(mod, key);
+            std::shared_ptr<const SettingValues> nextResolved;
+            if (key) {
+                const auto& modRecord = m_store.m_mods[record.position];
+                const auto* setting = record.keys.Find(modRecord.schema, *key);
+                auto updated = *record.resolved;
+                const auto entry = saved.values->find(setting->key);
+                updated.insert_or_assign(setting->key, entry != saved.values->end() ? entry->second : setting->DefaultValue());
+                nextResolved = std::make_shared<const SettingValues>(std::move(updated));
+            } else {
+                nextResolved = std::make_shared<const SettingValues>(m_store.m_mods[record.position].schema.DefaultValues());
+            }
+            record.resolved = nextResolved;
+            SnapshotPtr retired;
+            {
+                std::lock_guard lock(m_mutex);
+                m_store.m_mods[record.position].values.swap(*saved.values);
+                auto nextPublished = std::make_shared<std::vector<ModSnapshot>>(*m_published);
+                (*nextPublished)[record.position].values = std::move(nextResolved);
+                retired = std::exchange(m_published, std::move(nextPublished));
+                if (saved.result.changed) {
+                    if (saved.affectsBindings) ++m_bindingRevision;
+                    Notify(mod, key);
+                }
             }
         } else if (saved.result.code == SettingsError::SaveFailed) {
             REX::ERROR("Settings: {}", saved.result.error);
@@ -239,7 +262,7 @@ namespace OSFSettings
         const auto id = mod.schema.id;
         const auto result = m_store.RegisterProvider(std::move(mod), std::move(save), registration);
         if (result == SettingsError::None) {
-            m_localized.clear(); // Page ownership and visibility can change on other mods.
+            RebuildPublished(id);
             ++m_bindingRevision;
             ++m_schemaRevision;
             Notify(id, std::nullopt);
@@ -252,7 +275,7 @@ namespace OSFSettings
         std::unique_lock registry(m_registryMutex);
         std::lock_guard lock(m_mutex);
         if (const auto id = m_store.UnregisterProvider(registration)) {
-            m_localized.clear();
+            RebuildPublished();
             ++m_bindingRevision;
             ++m_schemaRevision;
             Notify(*id, std::nullopt);
@@ -283,9 +306,11 @@ namespace OSFSettings
 
     void SettingsService::Notify(std::string_view mod, std::optional<std::string_view> key) noexcept
     {
-        auto& change = m_recentChanges[m_revision++ % m_recentChanges.size()];
+        const auto revision = m_revision.load(std::memory_order_relaxed);
+        auto& change = m_recentChanges[revision % m_recentChanges.size()];
         change.first = mod;
         change.second = key.value_or("");
+        m_revision.store(revision + 1, std::memory_order_release);
         const auto byMod = m_listenersByMod.find(mod);
         if (byMod == m_listenersByMod.end()) return;
         for (const auto token : byMod->second) {

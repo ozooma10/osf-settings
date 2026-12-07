@@ -158,6 +158,7 @@ namespace OSFSettings
     {
     public:
         void Build(const ModSchema& schema);
+        std::size_t Size() const noexcept { return m_exact.size(); }
         const SettingDefinition* Find(const ModSchema& schema, std::string_view key) const;
         const SettingDefinition* FindFolded(const ModSchema& schema, std::string_view foldedKey, bool& ambiguous) const;
     private:

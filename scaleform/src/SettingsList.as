@@ -147,9 +147,19 @@ package
         {
             if (!MovieClip(list).visible) return;
             // Scrolling can recycle clips independently of our selection events. After a
-            // change, allow vanilla clip timelines and container layout to settle.
+            // change, allow vanilla clip timelines and container layout to settle; on idle
+            // frames still wake if a vanilla clip advances its timeline frame.
             if (!frameOnly || lastScroll != list.scrollPosition || lastPoolSize != list.totalEntryClips) settleFrames = 2;
-            else if (!ongoing && !hotkeys.busy && !settleFrames) return;
+            else if (!ongoing && !hotkeys.busy && !settleFrames) {
+                var animated:Boolean = false;
+                for (var j:int = 0; j < list.totalEntryClips; ++j) {
+                    var probe:MovieClip = list.GetClipByIndex(j) as MovieClip;
+                    if (!probe) continue;
+                    var existing:Object = views[probe];
+                    if (!existing || existing.frame != probe.currentFrame) { animated = true; break; }
+                }
+                if (!animated) return;
+            }
             else if (settleFrames) --settleFrames;
             lastScroll = list.scrollPosition;
             lastPoolSize = list.totalEntryClips;

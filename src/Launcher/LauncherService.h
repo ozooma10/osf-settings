@@ -5,12 +5,14 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace OSFSettings
 {
+    struct ModSchema;
     struct ModSettings;
     enum class LauncherError { None, InvalidArgument, AlreadyRegistered, UnknownLauncher, UnknownRequest };
     using LaunchCallback = std::function<void(const std::string&, const std::string&, std::uint64_t)>;
@@ -36,6 +38,7 @@ namespace OSFSettings
     {
     public:
         static LauncherService& Get();
+        void Initialize(std::span<const ModSchema* const> schemas);
         void Initialize(const std::vector<ModSettings>& mods);
         void LoadHistory(const std::filesystem::path& directory);
         MenuPage LastPage() const;

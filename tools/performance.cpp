@@ -77,12 +77,12 @@ int wmain(int argc, wchar_t** argv) {
         if (!service.Start()) throw std::runtime_error("service failed to start");
         if (const auto errors = service.LoadErrors(); !errors.empty())
             throw std::runtime_error(errors.front().file.string() + ": " + errors.front().message);
-        auto source = service.Snapshot();
+        const auto source = service.Snapshot();
         std::vector<std::pair<std::string,std::string>> keys;
-        for (const auto& mod : source) for (const auto& [key, value] : mod.values) keys.emplace_back(mod.schema.id, key);
-        result["mods"] = source.size(); result["settings"] = keys.size();
+        for (const auto& mod : *source) for (const auto& [key, value] : *mod.values) keys.emplace_back(mod.schema->id, key);
+        result["mods"] = source->size(); result["settings"] = keys.size();
         result["localize"] = Measure([&] { service.Localize(root / "translations", "ja"); }, 11);
-        result["snapshot"] = Measure([&] { auto copy = service.Snapshot(); observed += copy.size(); });
+        result["snapshot"] = Measure([&] { auto copy = service.Snapshot(); observed += copy->size(); });
         // Native input data used by getIssues() followed by getRows(), before GFx serialization.
         const auto collectIssues = [&] {
             const auto issues = DiagnosticsService::Get().Snapshot();
@@ -91,12 +91,12 @@ int wmain(int argc, wchar_t** argv) {
         result["menu_refresh_sources"] = Measure([&] {
             collectIssues();
             auto rows = service.Snapshot();
-            observed += rows.size();
+            observed += rows->size();
         });
         result["empty_issues"] = Measure(collectIssues, 41, 100);
         std::vector<const ModSchema*> schemas;
-        schemas.reserve(source.size());
-        for (const auto& mod : source) schemas.push_back(&mod.schema);
+        schemas.reserve(source->size());
+        for (const auto& mod : *source) schemas.push_back(mod.schema.get());
         std::size_t pages{}, headings{}, contributions{}, controls{};
         auto& framing = result["page_groups"];
         framing = Measure([&] {
@@ -118,9 +118,9 @@ int wmain(int argc, wchar_t** argv) {
         framing["headings"] = headings;
         framing["contributions"] = contributions;
         framing["controls"] = controls;
-        if (!source.empty()) {
-            result["find_mod"] = Measure([&] { auto copy = service.FindMod(source.back().schema.id); observed += copy->values.size(); });
-            result["overlay"] = Measure([&] { auto copy = source.back().schema; Localization::Get()->Apply(copy); observed += copy.groups.size(); });
+        if (!source->empty()) {
+            result["find_mod"] = Measure([&] { auto copy = service.FindMod(source->back().schema->id); observed += copy->values->size(); });
+            result["overlay"] = Measure([&] { auto copy = *source->back().schema; Localization::Get()->Apply(copy); observed += copy.groups.size(); });
         }
         result["read_all"] = Measure([&] { for (const auto& [mod, key] : keys) { if (!service.GetValue(mod, key)) throw std::runtime_error("missing value"); ++observed; } });
         API::SettingsApi api(service);
@@ -128,13 +128,16 @@ int wmain(int argc, wchar_t** argv) {
         result["idle_pending"] = Measure([&] { observed += service.HasPendingChanges(); }, 41, 10000);
         // Full-value providers and repeated replacement use the production ownership/token path.
         SettingsService providers; providers.Load(root / "empty", root / "unused"); providers.Start();
-        std::vector<std::uint64_t> tokens(source.size());
-        for (std::size_t i = 0; i < source.size(); ++i)
-            if (providers.RegisterProvider(source[i], [](const SettingValues&) { return true; }, tokens[i]) != SettingsError::None)
+        std::vector<std::uint64_t> tokens(source->size());
+        std::vector<ModSettings> providerInputs;
+        providerInputs.reserve(source->size());
+        for (const auto& mod : *source) providerInputs.push_back(ModSettings{ *mod.schema, *mod.values });
+        for (std::size_t i = 0; i < providerInputs.size(); ++i)
+            if (providers.RegisterProvider(providerInputs[i], [](const SettingValues&) { return true; }, tokens[i]) != SettingsError::None)
                 throw std::runtime_error("provider registration failed");
-        result["provider_snapshot"] = Measure([&] { auto copy = providers.Snapshot(); observed += copy.size(); });
+        result["provider_snapshot"] = Measure([&] { auto copy = providers.Snapshot(); observed += copy->size(); });
         // Simulate an ordinary visible edit without modifying any input fixture on disk.
-        for (const auto& mod : source) {
+        for (const auto& mod : providerInputs) {
             const auto boolean = std::ranges::find_if(mod.values, [](const auto& entry) { return std::holds_alternative<bool>(entry.second); });
             if (boolean == mod.values.end()) continue;
             const auto since = providers.Revision();
@@ -147,8 +150,8 @@ int wmain(int argc, wchar_t** argv) {
             }, 41, 100);
             break;
         }
-        if (!source.empty()) result["provider_replace"] = Measure([&] {
-            if (providers.RegisterProvider(source.back(), [](const SettingValues&) { return true; }, tokens.back()) != SettingsError::None)
+        if (!providerInputs.empty()) result["provider_replace"] = Measure([&] {
+            if (providers.RegisterProvider(providerInputs.back(), [](const SettingValues&) { return true; }, tokens.back()) != SettingsError::None)
                 throw std::runtime_error("provider replacement failed");
         });
         for (auto token : tokens) if (providers.UnregisterProvider(token) != SettingsError::None) throw std::runtime_error("provider cleanup failed");

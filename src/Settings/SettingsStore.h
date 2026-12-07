@@ -7,6 +7,7 @@
 #include <optional>
 #include <functional>
 #include <expected>
+#include <memory>
 #include <mutex>
 
 namespace OSFSettings
@@ -54,6 +55,7 @@ namespace OSFSettings
             std::size_t position{};
             SettingKeyIndex keys;
             std::mutex writer;
+            std::shared_ptr<const SettingValues> resolved; // Complete effective values mirrored into SettingsService snapshots.
         };
         std::map<std::string, Record, std::less<>> m_records;
         struct SavedEdit

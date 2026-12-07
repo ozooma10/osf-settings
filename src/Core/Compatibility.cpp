@@ -20,21 +20,30 @@ namespace OSFSettings
         const auto revision = settings.SchemaRevision();
         if (reportedRevision.load() == revision) return;
         auto& diagnostics = DiagnosticsService::Get();
-        auto mods = settings.SnapshotMetadata(SettingsService::Metadata::Manifests);
-        auto extensions = ExtensionIssues(mods);
+        const auto snapshot = settings.Snapshot();
+        std::vector<const ModSchema*> schemas;
+        schemas.reserve(snapshot->size() + 1);
+        for (const auto& mod : *snapshot) schemas.push_back(mod.schema.get());
+        auto extensions = ExtensionIssues(schemas);
         // The running DLL provides OSF Settings even when its page is missing or invalid.
-        auto self = std::ranges::find(mods, "osfsettings", [](const ModSettings& mod) -> const std::string& { return mod.schema.id; });
-        if (self == mods.end()) {
-            auto& plugin = mods.emplace_back();
-            plugin.schema.id = "osfsettings";
-            plugin.schema.title = "OSF Settings";
-            self = std::prev(mods.end());
-        }
+        ModSchema selfSchema;
         const auto installed = SFSE::GetPluginVersion();
-        self->schema.version = SettingsVersion{ { installed[0], installed[1], installed[2] } };
+        auto self = std::ranges::find(schemas, "osfsettings", [](const ModSchema* schema) -> const std::string& { return schema->id; });
+        if (self != schemas.end()) {
+            selfSchema.id = (*self)->id;
+            selfSchema.title = (*self)->title;
+            selfSchema.nexusModId = (*self)->nexusModId;
+            selfSchema.dependencies = (*self)->dependencies;
+            *self = &selfSchema;
+        } else {
+            selfSchema.id = "osfsettings";
+            selfSchema.title = "OSF Settings";
+            schemas.push_back(&selfSchema);
+        }
+        selfSchema.version = SettingsVersion{ { installed[0], installed[1], installed[2] } };
 
         // Clear only resolved dependency and extension reports so unchanged ones keep their place.
-        auto dependencies = DependencyIssues(mods, settings.LoadErrors());
+        auto dependencies = DependencyIssues(schemas, settings.LoadErrors());
         for (auto& issue : extensions) {
             dependencies.push_back(std::move(issue));
         }
