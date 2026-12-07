@@ -186,6 +186,7 @@
     "bindings.mod": "Mod",
     "bindings.reservedSource": "Game - Reserved",
     "bindings.reservedHint": "Reserved by Starfield. This binding cannot be changed.",
+    "bindings.quickloadConflict": "F9 is Starfield’s default quickload key. Select this setting and press a different key to avoid the conflict.",
     "bindings.clearFilters": "CLEAR FILTERS",
     "bindings.searchHint": "Search",
     "bindings.primary": "PRIMARY",

@@ -4,6 +4,7 @@ package
     import flash.events.MouseEvent;
     import flash.text.TextField;
     import flash.text.TextFormat;
+    import flash.ui.Keyboard;
 
     // Owns the selected setting's layout and scroll position.
     public final class SettingsDetails extends Sprite
@@ -77,7 +78,7 @@ package
         public function show(row:Object, top:Number, editing:Boolean):void
         {
             // The bridge updates these fields in place between schema publications.
-            var value:* = row && row.type == "enum" ? row.value : row && row.type == "action" ? row.message :
+            var value:* = row && (row.type == "enum" || row.type == "key") ? row.value : row && row.type == "action" ? row.message :
                 row && row.type == "hotkey" ? row.hint : undefined;
             if (selected == row && selectedValue === value && wasEditing == editing && previousTop == top) return;
             var scroll:int = selected && row && selected.mod == row.mod && selected.key == row.key ? detailHint.scrollV : 1;
@@ -90,6 +91,9 @@ package
             MenuStyle.setText(detailTitle, row ? row.title : tr("menu.nothingSelected"));
             detailTitle.height = detailTitle.textHeight + 8;
             var hint:String = row ? String(row.hint || "") : "";
+            if (row && row.type == "key" && !row.contextualAction && !row.gamepad && value == Keyboard.F9) {
+                hint = tr("bindings.quickloadConflict") + (hint ? "\n\n" + hint : "");
+            }
             if (row && row.type == "action" && row.message) hint += (hint ? "\n\n" : "") + row.message;
             hint = (row && row.requiresRestart ? tr("menu.restart") + (hint ? "\n\n" : "") : "") + hint;
             detailHint.y = detailTitle.y + detailTitle.height + 4;

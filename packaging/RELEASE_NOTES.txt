@@ -1,5 +1,10 @@
 OSF Settings 1.2.0
 
+- Mod key settings assigned to F9 now explain the default Starfield quickload
+  conflict and how to choose another key on the same page.
+- Completed Japanese UI text for dependency warnings, extension issues,
+  controller buttons, reserved bindings and mod-page actions.
+
 - Choose Default, Light (cream and teal), or Solar (green, gold, and orange)
   under Mod Settings > OSF Settings > Appearance > Theme. The menu changes
   immediately and remembers your choice after restarting Starfield.
