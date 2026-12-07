@@ -122,16 +122,16 @@ namespace OSFSettings::API
             std::vector<Mod> mods;
             std::vector<ModView> views;
 
-            explicit RegistryProjection(const std::vector<ModSettings>& snapshot, const char* selected)
+            explicit RegistryProjection(std::span<const SettingsService::ModSnapshot> snapshot)
             {
                 // Size once so no later growth invalidates a published pointer.
-                const auto count = selected ? 1u : Count(snapshot.size());
+                const auto count = Count(snapshot.size());
                 mods.resize(count);
                 views.reserve(count);
                 for (const auto& mod : snapshot) {
-                    if (selected && mod.schema.id != selected) continue;
                     auto& backing = mods[views.size()];
-                    const auto& schema = mod.schema;
+                    const auto& schema = *mod.schema;
+                    const auto& values = *mod.values;
                     const auto groupCount = Count(schema.groups.size());
                     backing.groups.resize(groupCount);
                     backing.views.reserve(groupCount);
@@ -144,7 +144,7 @@ namespace OSFSettings::API
                             const auto* valueSetting = std::get_if<SettingDefinition>(&control);
                             if (!valueSetting) continue;
                             const auto& setting = *valueSetting;
-                            data.settings.push_back(Describe(setting, mod.values.at(setting.key), data.options[data.settings.size()]));
+                            data.settings.push_back(Describe(setting, values.at(setting.key), data.options[data.settings.size()]));
                         }
                         backing.views.push_back({ Text(group.id), Text(group.label), Elements(data.settings), settingCount });
                     }
@@ -175,15 +175,18 @@ namespace OSFSettings::API
     {
         if (!callback || (mod && !IsValidModId(mod))) return Status::InvalidArgument;
         if (!m_service.IsReady()) return Status::NotReady;
-        std::vector<ModSettings> snapshot;
+        SettingsService::SnapshotPtr all;
+        std::optional<SettingsService::ModSnapshot> single;
+        std::span<const SettingsService::ModSnapshot> entries;
         if (mod) {
-            auto found = m_service.FindMod(mod);
-            if (!found) return Status::UnknownMod;
-            snapshot.push_back(std::move(*found));
+            single = m_service.FindMod(mod);
+            if (!single) return Status::UnknownMod;
+            entries = std::span{ &*single, 1 };
         } else {
-            snapshot = m_service.Snapshot();
+            all = m_service.Snapshot();
+            entries = *all;
         }
-        const RegistryProjection projection(snapshot, mod);
+        const RegistryProjection projection(entries);
         const RegistryView view{ Elements(projection.views), Count(projection.views.size()) };
         callback(view, context);
         return Status::Ok;

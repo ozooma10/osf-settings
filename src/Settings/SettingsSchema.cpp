@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <utility>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -168,9 +169,12 @@ namespace OSFSettings
 
     void ResolvePages(std::span<ModSchema* const> schemas)
     {
-        const auto find = [schemas](std::string_view id) -> const ModSchema* {
-            const auto found = std::ranges::find(schemas, id, [](const ModSchema* schema) -> const std::string& { return schema->id; });
-            return found != schemas.end() ? *found : nullptr;
+        std::unordered_map<std::string_view, const ModSchema*> byId;
+        byId.reserve(schemas.size());
+        for (const auto* schema : schemas) byId.emplace(schema->id, schema);
+        const auto find = [&byId](std::string_view id) -> const ModSchema* {
+            const auto found = byId.find(id);
+            return found != byId.end() ? found->second : nullptr;
         };
         for (auto* schema : schemas) schema->hidden = schema->extendsOptional && !find(schema->extends);
         // A visible mod shows its own page unless it joins an installed, visible host.

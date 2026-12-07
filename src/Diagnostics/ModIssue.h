@@ -9,6 +9,7 @@
 
 namespace OSFSettings
 {
+    struct ModSchema;
     struct ModSettings;
     struct SettingsLoadError;
 
@@ -44,7 +45,9 @@ namespace OSFSettings
     // OSF owns these reports so a mod's own ClearMod cannot hide a broken schema.
     std::vector<ModIssue> SchemaLoadIssues(std::span<const SettingsLoadError> errors);
     // One warning per declared dependency whose manifest is missing or older than a consumer asks for.
+    std::vector<ModIssue> DependencyIssues(std::span<const ModSchema* const> schemas, std::span<const SettingsLoadError> errors);
     std::vector<ModIssue> DependencyIssues(std::span<const ModSettings> settings, std::span<const SettingsLoadError> errors = {});
     // One warning per mod whose extends names an installed mod but still could not join its page.
+    std::vector<ModIssue> ExtensionIssues(std::span<const ModSchema* const> schemas);
     std::vector<ModIssue> ExtensionIssues(std::span<const ModSettings> settings);
 }

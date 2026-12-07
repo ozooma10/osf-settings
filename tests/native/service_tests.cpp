@@ -111,11 +111,10 @@ int TestSettingsService()
     check(events.keys.size() == 1 && !backend.HasPendingChanges(), "initial refresh is delivered once");
     events.keys.clear();
     auto revision = backend.Revision();
-    check(backend.ModTitle("missing") == "missing" && backend.ModTitle("sample") == backend.FindMod("sample")->schema.title,
-        "reporter titles resolve without a full settings snapshot");
-    const auto manifests = backend.SnapshotMetadata(SettingsService::Metadata::Manifests);
-    check(manifests.size() == 1 && manifests[0].schema.id == "sample" && manifests[0].schema.groups.empty() &&
-        manifests[0].values.empty(), "manifest projections omit controls and values");
+    check(backend.ModTitle("missing") == "missing" && backend.ModTitle("sample") == backend.FindMod("sample")->schema->title,
+        "reporter titles resolve from the immutable localized snapshot");
+    const auto firstSnap = backend.Snapshot();
+    check(backend.Snapshot() == firstSnap, "unchanged snapshots share the same immutable publication");
 
     check(service.GetBool("BAD", "enabled", &enabled) == Status::InvalidArgument &&
         service.GetBool("..", "enabled", &enabled) == Status::InvalidArgument &&
@@ -129,8 +128,8 @@ int TestSettingsService()
     check(service.GetBool("sample", "enabled", &enabled) == Status::Ok && !enabled &&
         service.GetInt("sample", "count", &count) == Status::Ok && count == 3 &&
         service.GetFloat("sample", "scale", &scale) == Status::Ok && scale == 0.15, "exact typed defaults");
-    check(backend.Snapshot()[0].values == backend.FindMod("sample")->schema.DefaultValues() &&
-        backend.FindMod("sample")->values == backend.FindMod("sample")->schema.DefaultValues() && !std::filesystem::exists(saved),
+    check(*(*backend.Snapshot())[0].values == backend.FindMod("sample")->schema->DefaultValues() &&
+        *backend.FindMod("sample")->values == backend.FindMod("sample")->schema->DefaultValues() && !std::filesystem::exists(saved),
         "list and single-mod snapshots resolve all defaults without saving them");
     check(service.SetInt("sample", "enabled", 1) == Status::TypeMismatch &&
         service.SetFloat("sample", "count", 3) == Status::TypeMismatch &&
@@ -189,7 +188,7 @@ int TestSettingsService()
     check(service.SetBool("sample", "enabled", true) == Status::Ok && service.SetBool("sample", "enabled", false) == Status::Ok &&
         service.SetBool("sample", "enabled", true) == Status::Ok && service.SetInt("sample", "count", 8) == Status::Ok &&
         service.SetFloat("sample", "scale", 0.27) == Status::Ok, "valid writes commit without snapping floats");
-    check(std::get<bool>(before[0].values.at("enabled")) == false, "menu snapshots own their values");
+    check(std::get<bool>((*before)[0].values->at("enabled")) == false, "menu snapshots own their values");
     backend.DispatchChanges();
     check(events.keys == std::vector<std::string>({ "count", "enabled", "scale" }) && events.thread == std::this_thread::get_id(),
         "changes coalesce and run on the dispatching thread");
@@ -210,7 +209,7 @@ int TestSettingsService()
     check(backend.Revision() > revision, "mod reset invalidates menu snapshots");
     check(!backend.ValueUpdates(revision), "a mod-wide reset falls back to a full refresh");
     check(Json::parse(ReadFile(saved))["values"] == Json::object() &&
-        backend.FindMod("sample")->values == backend.FindMod("sample")->schema.DefaultValues(),
+        *backend.FindMod("sample")->values == backend.FindMod("sample")->schema->DefaultValues(),
         "mod reset removes all overrides and publishes defaults in one transaction");
     backend.DispatchChanges();
     check(events.keys == std::vector<std::string>{ "*" }, "mod reset requests one full refresh");
@@ -287,7 +286,7 @@ int TestSettingsService()
     bool snapshotsValid = true;
     for (int i = 0; i < 32; ++i) {
         const auto snapshot = backend.Snapshot();
-        snapshotsValid = snapshotsValid && snapshot.size() == 1 && snapshot[0].values.size() == 4;
+        snapshotsValid = snapshotsValid && snapshot->size() == 1 && (*snapshot)[0].values->size() == 4;
     }
     booleans.join();
     integers.join();
@@ -300,7 +299,8 @@ int TestSettingsService()
     service.Unsubscribe(token);
 
     {
-        auto slow = *backend.FindMod("sample");
+        const auto sampleMod = backend.FindMod("sample");
+        ModSettings slow{ *sampleMod->schema, *sampleMod->values };
         slow.schema.id = "slow";
         slow.values["enabled"] = false;
         auto peer = slow;
@@ -321,7 +321,7 @@ int TestSettingsService()
         auto reading = std::async(std::launch::async, [&] {
             return backend.GetValue("slow", "enabled") == SettingValue{false} &&
                 backend.SetValue("peer", "enabled", true) == SettingsError::None &&
-                backend.FindMod("peer")->values.at("enabled") == SettingValue{true};
+                backend.FindMod("peer")->values->at("enabled") == SettingValue{true};
         });
         const bool responsive = reading.wait_for(2s) == std::future_status::ready;
         std::promise<void> retiring;

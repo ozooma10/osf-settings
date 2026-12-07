@@ -1,6 +1,7 @@
 #include "SettingsDispatcher.h"
 #include "Compatibility.h"
 #include "Input/ContextHotkeys.h"
+#include "Input/KeyActions.h"
 #include "Settings/SettingsService.h"
 #include "Harness/TestHarness.h"
 #include "SFSE/SFSE.h"
@@ -19,8 +20,9 @@ namespace OSFSettings::SettingsDispatcher
                 if (settings.HasPendingChanges()) {
                     settings.DispatchChanges();
                 }
-                // Both return after an atomic check unless something they depend on changed.
+                // All three return after atomic checks unless something they depend on changed.
                 ContextHotkeys::Get().RefreshBindings();
+                KeyActions::Get().RefreshBindings();
                 ReportCompatibilityIssues();
             });
             installed = true;

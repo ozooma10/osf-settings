@@ -2,6 +2,7 @@
 #include "HotkeyInputState.h"
 #include "Settings/SettingsService.h"
 #include <algorithm>
+#include <unordered_map>
 
 namespace OSFSettings
 {
@@ -16,7 +17,7 @@ namespace OSFSettings
         listener->key = std::move(key);
         listener->callback = std::move(callback);
         m_listeners.emplace(token, std::move(listener));
-        m_indexRevision.reset();
+        ++m_listenerRevision;
         m_hasListeners.store(true);
         return token;
     }
@@ -29,49 +30,68 @@ namespace OSFSettings
             if (found == m_listeners.end()) return false;
             listener = std::move(found->second);
             m_listeners.erase(found);
-            m_indexRevision.reset();
+            ++m_listenerRevision;
             m_hasListeners.store(!m_listeners.empty());
         }
         // Removal prevents a new invocation. Wait outside the registry lock for any existing call.
         std::lock_guard wait(listener->invoking);
         return true;
     }
-    void KeyActions::RefreshIndex()
+    void KeyActions::RefreshBindings()
     {
         auto& settings = SettingsService::Get();
-        const auto revision = settings.BindingRevision();
-        if (m_indexRevision == revision) return;
-        m_byKey.clear();
-        for (const auto& [token, listener] : m_listeners) {
-            const auto value = settings.GetValue(listener->mod, listener->key);
-            const auto* binding = value ? std::get_if<KeyBinding>(&*value) : nullptr;
-            if (binding && binding->keyCode && binding->keyCode < KeyBinding::Unbound) {
-                m_byKey[binding->keyCode].push_back(token);
+        if (!m_hasListeners.load() || !settings.IsReady()) return;
+        for (;;) {
+            const auto bindingRev = settings.BindingRevision();
+            const auto listenerRev = m_listenerRevision.load();
+            if (m_indexedBindings.load() == bindingRev && m_indexedListeners.load() == listenerRev) return;
+            // Read the immutable settings snapshot outside KeyActions::m_mutex to avoid cross-service lock nesting.
+            const auto snapshot = settings.Snapshot();
+            std::unordered_map<std::string_view, const SettingValues*> byMod;
+            byMod.reserve(snapshot->size());
+            for (const auto& mod : *snapshot) byMod.emplace(mod.schema->id, mod.values.get());
+            std::array<std::vector<std::uint64_t>, KeyBinding::Unbound> next{};
+            std::uint64_t capturedListenerRev{};
+            {
+                std::lock_guard lock(m_mutex);
+                capturedListenerRev = m_listenerRevision.load();
+                for (const auto& [token, listener] : m_listeners) {
+                    const auto modIt = byMod.find(listener->mod);
+                    if (modIt == byMod.end()) continue;
+                    const auto valIt = modIt->second->find(listener->key);
+                    const auto* binding = valIt != modIt->second->end() ? std::get_if<KeyBinding>(&valIt->second) : nullptr;
+                    if (binding && binding->keyCode && binding->keyCode < KeyBinding::Unbound) {
+                        next[binding->keyCode].push_back(token);
+                    }
+                }
+                m_byKey.swap(next);
+                m_indexedBindings.store(bindingRev);
+                m_indexedListeners.store(capturedListenerRev);
             }
+            if (settings.BindingRevision() == bindingRev && m_listenerRevision.load() == capturedListenerRev) return;
         }
-        m_indexRevision = revision;
     }
     void KeyActions::Process(std::uint32_t key, bool (*gameplay)())
     {
         if (!key || key >= KeyBinding::Unbound || !m_hasListeners.load() || !SettingsService::Get().IsReady()) return;
+        RefreshBindings();
         std::uint64_t last;
         {
             std::lock_guard lock(m_mutex);
-            RefreshIndex();
-            if (!m_byKey.contains(key)) return;
+            if (m_byKey[key].empty()) return;
             last = m_next - 1; // Exclude listeners registered during delivery of this press.
         }
         if (gameplay && !gameplay()) return;
         std::lock_guard dispatch(m_dispatchMutex);
         std::uint64_t previous{};
         while (!HotkeyInputState::Get().Blocked()) {
-            std::unique_lock lock(m_mutex);
             // A callback can unsubscribe or rebind another observer before its turn.
-            RefreshIndex();
-            const auto bucket = m_byKey.find(key);
-            if (bucket == m_byKey.end()) return;
-            const auto next = std::ranges::upper_bound(bucket->second, previous);
-            if (next == bucket->second.end() || *next > last) return;
+            RefreshBindings();
+            std::unique_lock lock(m_mutex);
+            const auto& bucket = m_byKey[key];
+            if (bucket.empty()) return;
+            const auto next = std::ranges::upper_bound(bucket, previous);
+            if (next == bucket.end() || *next > last) return;
             previous = *next;
             const auto listener = m_listeners.at(previous);
             std::lock_guard invoking(listener->invoking);

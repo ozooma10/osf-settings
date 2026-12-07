@@ -11,21 +11,29 @@ namespace OSFSettings
         return *service;
     }
 
-    void ActionService::Initialize(const std::vector<ModSettings>& mods)
+    void ActionService::Initialize(std::span<const ModSchema* const> schemas)
     {
         std::lock_guard lock(m_mutex);
         if (m_ready) return;
-        for (const auto& mod : mods) {
-            for (const auto& group : mod.schema.groups) {
+        for (const auto* schema : schemas) {
+            for (const auto& group : schema->groups) {
                 for (const auto& control : group.controls) {
                     if (const auto* action = std::get_if<ActionDefinition>(&control)) {
-                        m_actions.try_emplace(Key{ mod.schema.id, action->id });
+                        m_actions.try_emplace(Key{ schema->id, action->id });
                     }
                 }
             }
         }
         m_ready = true;
         m_revision++;
+    }
+
+    void ActionService::Initialize(const std::vector<ModSettings>& mods)
+    {
+        std::vector<const ModSchema*> schemas;
+        schemas.reserve(mods.size());
+        for (const auto& mod : mods) schemas.push_back(&mod.schema);
+        Initialize(schemas);
     }
 
     ActionError ActionService::Register(std::string_view mod, std::string_view id, Callback callback, bool sessionScoped)
@@ -35,7 +43,7 @@ namespace OSFSettings
         }
         std::lock_guard lock(m_mutex);
         if (!m_ready || !m_transitions.empty()) return ActionError::NotReady;
-        const auto found = m_actions.find({ std::string(mod), std::string(id) });
+        const auto found = m_actions.find(KeyView{ mod, id });
         if (found == m_actions.end()) return ActionError::UnknownAction;
         auto& entry = found->second;
         if (entry.callback) return ActionError::AlreadyRegistered;
@@ -48,18 +56,20 @@ namespace OSFSettings
     ActionError ActionService::Invoke(std::string_view mod, std::string_view id, Invocation& out)
     {
         Callback callback;
-        const Key key{ mod, id };
+        std::string modId, actionId;
         Invocation invocation;
         {
             std::lock_guard lock(m_mutex);
             if (!m_ready || !m_transitions.empty()) return ActionError::NotReady;
-            const auto found = m_actions.find(key);
+            const auto found = m_actions.find(KeyView{ mod, id });
             if (found == m_actions.end()) return ActionError::UnknownAction;
             auto& entry = found->second;
             if (!entry.callback) return ActionError::NotReady;
             if (entry.invocation) return ActionError::Busy;
             if (!m_nextInvocation) return ActionError::NotReady; // Exhaustion must never reuse an old token.
             callback = entry.callback;
+            modId = found->first.first;
+            actionId = found->first.second;
             invocation = entry.invocation = m_nextInvocation++;
             entry.state = ActionState::Running;
             entry.message.clear();
@@ -67,7 +77,7 @@ namespace OSFSettings
             m_revision++;
         }
         // The handler must submit lengthy work and return promptly. No store lock is held.
-        callback(invocation, key.first, key.second);
+        callback(invocation, modId, actionId);
         return ActionError::None;
     }
 
@@ -85,12 +95,8 @@ namespace OSFSettings
         return ActionError::None;
     }
 
-    ActionStatus ActionService::Status(std::string_view mod, std::string_view id) const
+    ActionStatus ActionService::StatusOf(const Entry& entry) const
     {
-        std::lock_guard lock(m_mutex);
-        const auto found = m_actions.find({ std::string(mod), std::string(id) });
-        if (found == m_actions.end()) return { false, ActionState::Ready, tr("actions.unknown") };
-        const auto& entry = found->second;
         if (!m_transitions.empty()) return { false, entry.state, tr("actions.sessionChanging") };
         if (!entry.callback) return { false, entry.state, tr("actions.noHandler") };
         auto message = entry.message;
@@ -103,6 +109,25 @@ namespace OSFSettings
             }
         }
         return { !entry.invocation, entry.state, std::move(message) };
+    }
+
+    ActionStatus ActionService::Status(std::string_view mod, std::string_view id) const
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = m_actions.find(KeyView{ mod, id });
+        if (found == m_actions.end()) return { false, ActionState::Ready, tr("actions.unknown") };
+        return StatusOf(found->second);
+    }
+
+    std::vector<ActionSnapshot> ActionService::Snapshot() const
+    {
+        std::lock_guard lock(m_mutex);
+        std::vector<ActionSnapshot> result;
+        result.reserve(m_actions.size());
+        for (const auto& [key, entry] : m_actions) {
+            result.push_back({ key.first, key.second, StatusOf(entry) });
+        }
+        return result;
     }
 
     void ActionService::Suspend(std::uint8_t operation)

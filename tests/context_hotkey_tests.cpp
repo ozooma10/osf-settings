@@ -208,8 +208,8 @@ int main()
             R"({"hotkeys":{"freecam":{"label":"Kamera","context":"Szene"}},"settings":{"camera":{"label":"Ignored"}}})";
         settings.Localize(root / "translations", "en");
         const auto localized = settings.FindMod("example");
-        const auto* translated = localized ? localized->schema.FindSetting("camera.gamepad") : nullptr;
-        const auto* adopted = localized ? localized->schema.FindSetting("camera") : nullptr;
+        const auto* translated = localized ? localized->schema->FindSetting("camera.gamepad") : nullptr;
+        const auto* adopted = localized ? localized->schema->FindSetting("camera") : nullptr;
         expect(translated && adopted && translated->label == "Kamera" && adopted->label == "Kamera" &&
             std::get<KeyDefinition>(translated->definition).contextLabel == "Szene" &&
             Localization::Get()->Errors().empty(), "hotkey translations reach every slot and win over setting labels");

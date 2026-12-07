@@ -20,8 +20,6 @@ namespace OSFSettings::Localization
         Catalog();
         Catalog(const std::filesystem::path& directory, std::string_view language, std::span<const ModSettings> mods);
         void Apply(ModSchema& schema) const;
-        bool HasOverlay(std::string_view mod) const;
-        std::string Title(std::string_view mod, std::string_view authored) const;
         const Messages& UI() const { return m_ui; }
         const std::string& Language() const { return m_language; }
         const std::vector<SettingsLoadError>& Errors() const { return m_errors; }

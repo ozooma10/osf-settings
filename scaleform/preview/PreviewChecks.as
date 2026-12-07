@@ -1062,9 +1062,24 @@ package
                         slider.dispatchEvent(new Event("Slider::InputChanged", true, true));
                     }
                     require(String(list.selectedEntry.row.value) == "3" && panelWrites == 9, "64 native slider ticks preview their value without writing");
+                    // A second mouse-down during an active drag must not overwrite the pre-drag original value.
+                    slider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
                     slider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
                     require(panelWrites == 10 && list.selectedEntry.row.value == String(slider.value),
                         "release persists only the final native slider position in one write");
+                    // A held directional input on a slider previews without writing until released.
+                    var holdStart:int = int(list.selectedEntry.row.value);
+                    var holdWrites:int = panelWrites;
+                    menu.ProcessUserEvent("Right", true);
+                    for (var holdTick:int = 1; holdTick <= 3; ++holdTick) {
+                        slider.value = (holdStart + holdTick) % 10;
+                        slider.dispatchEvent(new Event("Slider::InputChanged", true, true));
+                    }
+                    require(panelWrites == holdWrites && String(list.selectedEntry.row.value) == String((holdStart + 3) % 10),
+                        "held directional slider ticks preview without writing");
+                    menu.ProcessUserEvent("Right", false);
+                    require(panelWrites == holdWrites + 1 && String(list.selectedEntry.row.value) == String((holdStart + 3) % 10),
+                        "releasing directional input persists the final slider position in one write");
                     step = 346; break;
                 case 346:
                     var dragClip:MovieClip = list.FindClipForEntry(indexOf("panelNumber"));
@@ -1349,7 +1364,7 @@ package
         private function startPanelFixture():void
         {
             var bridge:Object = Object(menu).BGSCodeObj;
-            panelBridge = {getRows:bridge.getRows, getIssues:bridge.getIssues, revision:bridge.revision, getValueUpdates:bridge.getValueUpdates,
+            panelBridge = {getRows:bridge.getRows, getActionStates:bridge.getActionStates, getIssues:bridge.getIssues, revision:bridge.revision, getValueUpdates:bridge.getValueUpdates,
                 setBool:bridge.setBool, setInt:bridge.setInt, setEnum:bridge.setEnum, invokeAction:bridge.invokeAction};
             panelRows = panelBridge.getRows();
             var advanced:Array = panelRows.filter(function(row:Object, index:int, source:Array):Boolean {
@@ -1373,17 +1388,25 @@ package
             panelGeneration = 1; panelWrites = 0; panelActions = 0;
             panelUpdates = []; panelDiagnostics = panelIssueReads = panelDefinitionReads = panelActionRevision = panelActionReads = 0;
             bridge.getRows = function(scope:String = ""):Array {
-                if (scope == "actions") ++panelActionReads;
-                else ++panelDefinitionReads;
+                ++panelDefinitionReads;
                 var copies:Array = [];
                 for each (var row:Object in panelRows) {
-                    if (scope == "actions" && row.type != "action") continue;
                     var copy:Object = {};
                     for (var field:String in row) copy[field] = row[field];
                     copy.previewGeneration = panelGeneration;
                     copies.push(copy);
                 }
                 return copies;
+            };
+            bridge.getActionStates = function():Array {
+                ++panelActionReads;
+                var states:Array = [];
+                for each (var row:Object in panelRows) {
+                    if (row.type != "action") continue;
+                    states.push({mod:row.mod, key:row.key, message:row.message, actionState:row.actionState,
+                        actionStatus:row.actionStatus, editable:row.editable});
+                }
+                return states;
             };
             bridge.revision = function():String { return "0:" + panelUpdates.length + ":" + panelActionRevision + ":0:" + panelDiagnostics + ":" + panelGeneration; };
             bridge.getIssues = function():Array { ++panelIssueReads; return panelBridge.getIssues(); };

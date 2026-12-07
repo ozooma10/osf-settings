@@ -198,8 +198,10 @@ int main()
         check(waited && removed.get());
 
         const auto beforeRemoval = actions.Subscribe("late.keys", "first", [&] { order.push_back('D'); });
+        actions.RefreshBindings();
         actions.Process(65, gameplay);
         check(api->Unregister(keyProvider) == Status::Ok);
+        actions.RefreshBindings();
         actions.Process(65, gameplay);
         check(order == "ABABCD" && gameplayChecks == 3 && actions.Unsubscribe(beforeRemoval));
         check(settings.SetInt("provider.mod", "count", 7) == Status::Ok);
@@ -286,12 +288,11 @@ int main()
         const auto writesBeforeReplace = persistence.writes;
         check(api->Register("replacement", replacementSchema, "{}", save, &persistence, &replacementToken) == Status::Ok);
         const auto replaced = backend.FindMod("replacement");
-        check(replaced->schema.groups[0].id == "New" && std::get<SettingDefinition>(replaced->schema.groups[0].controls[0]).key == "added");
+        check(replaced->schema->groups[0].id == "New" && std::get<SettingDefinition>(replaced->schema->groups[0].controls[0]).key == "added");
         check(std::get<std::string>(*replaced->GetValue("caption")) == "Saved" && std::get<std::int64_t>(*replaced->GetValue("count")) == 2);
         check(std::get<std::string>(*replaced->GetValue("enabled")) == "Changed type" && std::get<EnumValue>(*replaced->GetValue("mode")).value == "a");
         check(!replaced->GetValue("binding") && !std::get<bool>(*replaced->GetValue("added")) && persistence.writes == writesBeforeReplace);
         check(std::get<std::int64_t>(*detached->GetValue("count")) == 8 && std::get<EnumValue>(*detached->GetValue("mode")).value == "b");
-        detached->values["count"] = std::int64_t{99};
         check(std::get<std::int64_t>(*backend.FindMod("replacement")->GetValue("count")) == 2);
         check(api->Unregister(replacementToken) == Status::Ok);
         replacementToken = 0;

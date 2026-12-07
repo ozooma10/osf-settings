@@ -334,11 +334,6 @@ namespace OSFSettings::Localization
         }
     }
 
-    bool Catalog::HasOverlay(std::string_view mod) const
-    {
-        return m_overlays && m_overlays->contains(mod);
-    }
-
     void Catalog::Apply(ModSchema& schema) const
     {
         if (!m_overlays) return;
@@ -347,17 +342,6 @@ namespace OSFSettings::Localization
                 Overlay{ {}, nullptr }.Replay(document, schema);
             }
         }
-    }
-
-    std::string Catalog::Title(std::string_view mod, std::string_view authored) const
-    {
-        std::string title(authored);
-        if (m_overlays) {
-            if (const auto found = m_overlays->find(mod); found != m_overlays->end()) {
-                for (const auto& document : found->second) Overlay{ {}, nullptr }.Text(document, "title", title, "");
-            }
-        }
-        return title;
     }
 
     std::shared_ptr<const Catalog> Get() { return Current().load(); }
