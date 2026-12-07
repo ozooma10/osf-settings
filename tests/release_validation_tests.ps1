@@ -51,6 +51,16 @@ function New-Candidate([string]$Name, [string]$Fault = '') {
     @{ archive='candidate.zip'; sha256=$hash; revision=('a' * 40); configuration='windows/x64/releasedbg; test_harness=n' } | ConvertTo-Json | Set-Content -LiteralPath $manifest
     return $manifest
 }
+$catalogs = Join-Path $repo 'data/SFSE/Plugins/OSF/Settings/translations'
+$english = (Get-Content (Join-Path $catalogs 'en/osfsettings.json') -Raw | ConvertFrom-Json -AsHashtable).ui
+$japanese = (Get-Content (Join-Path $catalogs 'ja/osfsettings.json') -Raw | ConvertFrom-Json -AsHashtable).ui
+foreach ($key in $english.Keys) {
+    if ([string]::IsNullOrWhiteSpace($japanese[$key])) { throw "Missing Japanese UI string: $key" }
+    $expected = [regex]::Matches($english[$key], '\{\w+\}') | Select-Object -ExpandProperty Value | Sort-Object
+    $actual = [regex]::Matches($japanese[$key], '\{\w+\}') | Select-Object -ExpandProperty Value | Sort-Object
+    if (($expected -join ',') -cne ($actual -join ',')) { throw "Japanese placeholder mismatch: $key" }
+}
+Check ($english.Count -eq $japanese.Count) 'Bundled Japanese UI catalog matches English keys and placeholders'
 $good = New-Candidate 'valid'
 $candidate = Test-ReleaseArchive $good
 Check ($candidate.files -eq 10) 'Valid archive contains the expected 10 payload files'
