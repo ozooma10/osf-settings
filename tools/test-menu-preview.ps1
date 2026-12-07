@@ -76,10 +76,11 @@ else {
         '--open-url-mode', 'deny', '--tcp-connections', 'deny', 'PreviewHost.swf'
     ) -RedirectStandardOutput $log -RedirectStandardError "$captureOutput/test-$name-errors.log" -PassThru
     try {
-        # Captures settle each scene for twelve frames and encode PNGs. The expanded
-        # regression sequence needs more total time; each stalled step still fails
-        # after two seconds inside PreviewChecks.
-        $deadline = (Get-Date).AddSeconds($(if ($Capture) { 60 } else { 30 }))
+        # Each capture waits for a scene to settle and encodes a PNG. Give a
+        # progressing capture suite time to finish while preserving its stall timeout.
+        $started = Get-Date
+        $deadline = $started.AddSeconds($(if ($Capture) { 60 } else { 30 }))
+        $captureLimit = $started.AddMinutes(5)
         $content = [Text.StringBuilder]::new()
         $reader = $null
         do {
@@ -90,6 +91,10 @@ else {
             }
             $chunk = $reader.ReadToEnd()
             $null = $content.Append($chunk)
+            if ($Capture -and $chunk.Contains('[verify] OK')) {
+                $deadline = (Get-Date).AddSeconds(60)
+                if ($deadline -gt $captureLimit) { $deadline = $captureLimit }
+            }
             # Keep only a short rolling suffix for markers split across writes.
             $tail = $content.ToString([Math]::Max(0, $content.Length - 512), [Math]::Min(512, $content.Length))
         } while ((Get-Date) -lt $deadline -and -not $player.HasExited -and $tail -notmatch '\[verify\] (PASS|FAIL)')

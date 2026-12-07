@@ -10,7 +10,7 @@ namespace OSFSettings
         const auto generation = mailbox->Begin();
         RE::BSService::TaskQueue::GetSingleton()->AddTask([weak = std::weak_ptr(mailbox), generation] {
             const auto target = weak.lock();
-            if (!target || target->Read().generation != generation) return;
+            if (!target || target->Read()->generation != generation) return;
             const auto* map = RE::ControlMap::GetSingleton();
             constexpr auto context = RE::ControlMap::InputContextID::kMainGameplay;
             if (!map || !map->GetInputContext(context)) {

@@ -1,9 +1,7 @@
 #include "ContextHotkeys.h"
 #include "HotkeyInput.h"
 #include "Harness/TestHarness.h"
-#include "NativeBindingEditor.h"
 #include "RE/C/ControlMap.h"
-#include "RE/U/UI.h"
 #include "REL/THook.h"
 
 namespace OSFSettings::HotkeyInput
@@ -14,7 +12,7 @@ namespace OSFSettings::HotkeyInput
         std::optional<Translator> translator;
 
         // A held button is renamed every frame. Intern each event name once so that is a reference-count copy,
-        // not a string-pool lookup. Leaked like BlockingMenuOpen's names: they must outlive the pool at shutdown.
+        // not a string-pool lookup. Leaked like the menu names: they must outlive the pool at shutdown.
         const RE::BSFixedString& Interned(const std::string& name)
         {
             thread_local auto* names = new std::map<std::string, RE::BSFixedString, std::less<>>;
@@ -34,13 +32,9 @@ namespace OSFSettings::HotkeyInput
                 !contexts.HasInput()) return;
 
             auto* button = static_cast<RE::ButtonEvent*>(event);
-            // Resolve only consults gameplay for a fresh press; held and release events skip the menu checks.
-            const auto* ui = RE::UI::GetSingleton();
-            const bool gameplay = button->value > 0 && button->heldDownSecs == 0 && ui && ui->pauseRequestCount == 0 &&
-                !NativeBindingEditor::IsActive() && !BlockingMenuOpen(*ui);
             thread_local std::string name; // Reused, so held frames do not allocate.
             if (!contexts.Resolve(static_cast<std::uint32_t>(event->deviceType), event->deviceID,
-                button->idCode, button->value, button->heldDownSecs, gameplay, name)) return;
+                button->idCode, button->value, button->heldDownSecs, true, name, GameplayInputAllowed)) return;
 
             // Name only this queued event. MenuControls later delivers its callback outside the translation lock.
             button->strUserEvent = Interned(name);
@@ -52,7 +46,7 @@ namespace OSFSettings::HotkeyInput
         {
             TestHarness::ApplySimulatedGamepad(event);
             Translate(map, event);
-            TestHarness::ObserveGamepadMapping(event);
+            TestHarness::ObserveInputMapping(event);
         }
 #endif
     }

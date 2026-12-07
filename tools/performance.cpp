@@ -1,4 +1,5 @@
 #include "API/SettingsApi.h"
+#include "Diagnostics/DiagnosticsService.h"
 #include "../sdk/OSFSettingsRegistry.h"
 #include "Settings/SettingsSchema.h"
 #include "Settings/SettingsService.h"
@@ -82,6 +83,17 @@ int wmain(int argc, wchar_t** argv) {
         result["mods"] = source.size(); result["settings"] = keys.size();
         result["localize"] = Measure([&] { service.Localize(root / "translations", "ja"); }, 11);
         result["snapshot"] = Measure([&] { auto copy = service.Snapshot(); observed += copy.size(); });
+        // Native input data used by getIssues() followed by getRows(), before GFx serialization.
+        const auto collectIssues = [&] {
+            const auto issues = DiagnosticsService::Get().Snapshot();
+            for (const auto& issue : issues) observed += service.ModTitle(issue.modId).size();
+        };
+        result["menu_refresh_sources"] = Measure([&] {
+            collectIssues();
+            auto rows = service.Snapshot();
+            observed += rows.size();
+        });
+        result["empty_issues"] = Measure(collectIssues, 41, 100);
         std::vector<const ModSchema*> schemas;
         schemas.reserve(source.size());
         for (const auto& mod : source) schemas.push_back(&mod.schema);
@@ -121,6 +133,20 @@ int wmain(int argc, wchar_t** argv) {
             if (providers.RegisterProvider(source[i], [](const SettingValues&) { return true; }, tokens[i]) != SettingsError::None)
                 throw std::runtime_error("provider registration failed");
         result["provider_snapshot"] = Measure([&] { auto copy = providers.Snapshot(); observed += copy.size(); });
+        // Simulate an ordinary visible edit without modifying any input fixture on disk.
+        for (const auto& mod : source) {
+            const auto boolean = std::ranges::find_if(mod.values, [](const auto& entry) { return std::holds_alternative<bool>(entry.second); });
+            if (boolean == mod.values.end()) continue;
+            const auto since = providers.Revision();
+            if (providers.SetValue(mod.schema.id, boolean->first, !std::get<bool>(boolean->second)) != SettingsError::None)
+                throw std::runtime_error("provider edit failed");
+            result["menu_single_value_update"] = Measure([&] {
+                const auto updates = providers.ValueUpdates(since);
+                if (!updates || updates->size() != 1) throw std::runtime_error("expected one changed setting");
+                observed += updates->size();
+            }, 41, 100);
+            break;
+        }
         if (!source.empty()) result["provider_replace"] = Measure([&] {
             if (providers.RegisterProvider(source.back(), [](const SettingValues&) { return true; }, tokens.back()) != SettingsError::None)
                 throw std::runtime_error("provider replacement failed");

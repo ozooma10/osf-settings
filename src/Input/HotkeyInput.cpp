@@ -21,13 +21,15 @@
 
 namespace OSFSettings::HotkeyInput
 {
-    bool BlockingMenuOpen(const RE::UI& ui)
+    bool GameplayInputAllowed()
     {
+        const auto* ui = RE::UI::GetSingleton();
+        if (!ui || ui->pauseRequestCount || NativeBindingEditor::IsActive()) return false;
         // Interned menu names outlive the engine's string pool at shutdown.
         static const auto* menus = new std::array<RE::BSFixedString, 5>{ RE::BSFixedString("MainMenu"),
             RE::BSFixedString("LoadingMenu"), RE::BSFixedString("Console"), RE::BSFixedString("PauseMenu"),
             RE::BSFixedString("OSFSettingsMenu") };
-        return std::ranges::any_of(*menus, [&](const RE::BSFixedString& menu) { return ui.IsMenuOpen(menu); });
+        return std::ranges::none_of(*menus, [&](const RE::BSFixedString& menu) { return ui->IsMenuOpen(menu); });
     }
 
     namespace
@@ -57,12 +59,11 @@ namespace OSFSettings::HotkeyInput
             {
                 if (button->status == RE::InputEvent::Status::kStop) return;
                 TestHarness::ObserveInput(button, true);
-                const auto* ui = RE::UI::GetSingleton();
                 const auto* action = NativeHotkeys::FindAction(button->QUserEvent().c_str());
                 if ((!action || !action->contextual) && button->deviceType != RE::InputEvent::DeviceType::kGamepad &&
-                    button->value > 0 && button->heldDownSecs == 0 && ui && ui->pauseRequestCount == 0 && !BlockingMenuOpen(*ui)) {
+                    button->value > 0 && button->heldDownSecs == 0) {
                     KeyActions::Get().Process(button->deviceType == RE::InputEvent::DeviceType::kMouse ?
-                        MouseVirtualKey(static_cast<std::uint32_t>(button->idCode)) : static_cast<std::uint32_t>(button->idCode));
+                        MouseVirtualKey(static_cast<std::uint32_t>(button->idCode)) : static_cast<std::uint32_t>(button->idCode), GameplayInputAllowed);
                 }
                 if (!action || (button->deviceType == RE::InputEvent::DeviceType::kMouse && !action->contextual)) return;
                 const auto key = static_cast<std::uint32_t>(button->idCode);

@@ -182,7 +182,13 @@ package
             if (isExpanded && event.delta) turnPage(event.delta < 0 ? 1 : -1);
             event.stopPropagation();
         }
-        private function over(event:MouseEvent):void { select(LauncherCard(event.currentTarget).index); }
+        private function pointerMoved(event:MouseEvent):void
+        {
+            // Re-enabling cards after a failed launch can roll over a stationary cursor.
+            // Only pointer movement or a click should change the keyboard selection.
+            var index:int = LauncherCard(event.currentTarget).index;
+            if (index != selected || !hasFocus) select(index);
+        }
         private function press(event:MouseEvent):void { select(LauncherCard(event.currentTarget).index); activated(); }
         // Returns the button's left edge so header controls can be laid out right to left.
         private function pageButton(text:String, right:Number, callback:Function, enabled:Boolean = true):Number
@@ -216,7 +222,7 @@ package
                 if (!card || !card.reuse(displayed[i], i, width, height)) {
                     if (card) cards.removeChild(card);
                     card = new LauncherCard(displayed[i], i, width, height);
-                    card.addEventListener(MouseEvent.ROLL_OVER, over);
+                    card.addEventListener(MouseEvent.MOUSE_MOVE, pointerMoved);
                     card.addEventListener(MouseEvent.CLICK, press); cards.addChildAt(card, slot);
                 }
                 card.x = (i - first) % across * (width + gap);

@@ -161,9 +161,14 @@ package
                 if (!hit) for each (var record:Object in row.records) if (includes(record, key, Boolean(row.gamepad))) { hit = true; break; }
                 if (!hit) continue;
                 if (!terms.length) { result.push(row); continue; }
-                var text:String = (row.title + " " + (row.sourceLine || row.source) + " " + row.value + " " + row.alternate).toLowerCase();
-                for each (record in row.records) text += " " + KeyboardMap.keyName(record.key, record.device).toLowerCase() +
-                    (modified(record.modifier) ? " " + KeyboardMap.keyName(record.modifier, record.device == 2 ? 2 : 0).toLowerCase() : "");
+                // A binding publication replaces the joined rows and their search text together.
+                var text:String = row.searchText;
+                if (text == null) {
+                    text = (row.title + " " + (row.sourceLine || row.source) + " " + row.value + " " + row.alternate).toLowerCase();
+                    for each (record in row.records) text += " " + KeyboardMap.keyName(record.key, record.device).toLowerCase() +
+                        (modified(record.modifier) ? " " + KeyboardMap.keyName(record.modifier, record.device == 2 ? 2 : 0).toLowerCase() : "");
+                    row.searchText = text;
+                }
                 for each (var term:String in terms) if (term && text.indexOf(term) < 0) { hit = false; break; }
                 if (hit) result.push(row);
             }

@@ -153,6 +153,27 @@ namespace OSFSettings
         SettingValues DefaultValues() const;
     };
 
+    // Owned by the store alongside a registered schema. Rebuild after replacing its groups.
+    class SettingKeyIndex
+    {
+    public:
+        void Build(const ModSchema& schema);
+        const SettingDefinition* Find(const ModSchema& schema, std::string_view key) const;
+        const SettingDefinition* FindFolded(const ModSchema& schema, std::string_view foldedKey, bool& ambiguous) const;
+    private:
+        struct Position
+        {
+            std::size_t group, control;
+            const SettingDefinition& Get(const ModSchema& schema) const
+            {
+                return std::get<SettingDefinition>(schema.groups[group].controls[control]);
+            }
+        };
+        std::vector<Position> m_exact;
+        struct FoldedKey { std::string key; Position position; };
+        std::vector<FoldedKey> m_folded;
+    };
+
     struct GroupContribution
     {
         std::size_t modIndex;

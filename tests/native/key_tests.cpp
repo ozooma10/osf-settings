@@ -23,9 +23,9 @@ namespace
     {
     public:
         void Initialize() override {}
-        void Process(float) override {}
-        void Release() override {}
-        void Reset() override {}
+        void Poll(float) override {}
+        void Shutdown() override {}
+        void ClearInputState() override {}
 
         bool GetKeyNameFromCode(std::uint32_t keyCode, RE::BSFixedStringCS& name) const override
         {

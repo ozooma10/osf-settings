@@ -20,6 +20,6 @@ namespace OSFSettings::SettingsJson
     // Keys store their key code and enums their value. Throws when a float is not finite.
     nlohmann::json EncodeValues(const SettingValues& values);
     // Return only valid saved entries; missing settings inherit schema defaults.
-    SettingValues LoadValues(const std::filesystem::path& path, const ModSchema& schema, std::vector<SettingsLoadError>& errors);
+    SettingValues LoadValues(const std::filesystem::path& path, const ModSchema& schema, const SettingKeyIndex& keys, std::vector<SettingsLoadError>& errors);
     bool SaveValues(const std::filesystem::path& path, const SettingValues& values, std::string& error);
 }

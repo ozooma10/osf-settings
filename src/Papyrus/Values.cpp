@@ -2,36 +2,14 @@
 
 namespace OSFSettings::Papyrus
 {
-    namespace
-    {
-        // Papyrus interns identifiers without case sensitivity. Resolve only unique names, reading the stored record in place.
-        std::expected<const SettingDefinition*, SettingsError> FindUnique(const ModSettings* item, std::string_view keyId)
-        {
-            if (!item) return std::unexpected(SettingsError::UnknownMod);
-            const SettingDefinition* found{};
-            for (const auto& group : item->schema.groups) {
-                for (const auto& control : group.controls) {
-                    const auto* setting = std::get_if<SettingDefinition>(&control);
-                    if (!setting || FoldAscii(setting->key) != keyId) continue;
-                    if (found) return std::unexpected(SettingsError::InvalidArgument);
-                    found = setting;
-                }
-            }
-            if (!found) return std::unexpected(SettingsError::UnknownSetting);
-            return found;
-        }
-    }
 
     std::expected<SettingValue, SettingsError> Values::Lookup(std::string_view mod, std::string_view key) const
     {
         if (!m_service.IsReady()) return std::unexpected(SettingsError::NotReady);
         const auto keyId = FoldAscii(key);
-        return m_service.Inspect(FoldAscii(mod), [&](const ModSettings* item) -> std::expected<SettingValue, SettingsError> {
-            const auto found = FindUnique(item, keyId);
+        return m_service.InspectSetting(FoldAscii(mod), keyId, true, [](const auto& found) -> std::expected<SettingValue, SettingsError> {
             if (!found) return std::unexpected(found.error());
-            auto value = item->GetValue((*found)->key);
-            if (!value) return std::unexpected(SettingsError::UnknownSetting);
-            return std::move(*value);
+            return found->Value();
         });
     }
 
@@ -39,12 +17,11 @@ namespace OSFSettings::Papyrus
     {
         if (!m_service.IsReady()) return std::unexpected(SettingsError::NotReady);
         const auto keyId = FoldAscii(key);
-        return m_service.Inspect(FoldAscii(mod), [&](const ModSettings* item) -> Resolved {
-            const auto resolved = FindUnique(item, keyId);
+        return m_service.InspectSetting(FoldAscii(mod), keyId, true, [&](const auto& resolved) -> Resolved {
             if (!resolved) return std::unexpected(resolved.error());
-            const auto* found = *resolved;
+            const auto& found = resolved->definition;
             if (auto* option = value ? std::get_if<EnumValue>(value) : nullptr) {
-                if (const auto* definition = std::get_if<EnumDefinition>(&found->definition)) {
+                if (const auto* definition = std::get_if<EnumDefinition>(&found.definition)) {
                     const auto id = FoldAscii(option->value);
                     const EnumOption* match{};
                     for (const auto& candidate : definition->options) {
@@ -56,7 +33,7 @@ namespace OSFSettings::Papyrus
                     option->value = match->value;
                 }
             }
-            return std::pair{ item->schema.id, found->key };
+            return std::pair{ resolved->mod.schema.id, found.key };
         });
     }
 

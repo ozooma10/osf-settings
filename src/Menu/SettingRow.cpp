@@ -7,6 +7,8 @@ namespace OSFSettings
     {
         SettingRow row;
         auto& fields = row.fields;
+        fields.reserve(std::holds_alternative<FloatDefinition>(setting.definition) ? 14 :
+            std::holds_alternative<KeyDefinition>(setting.definition) ? 11 : 7);
         fields.emplace_back("requiresRestart", setting.requiresRestart);
         if (const auto* boolean = std::get_if<BoolDefinition>(&setting.definition)) {
             fields.emplace_back("type", std::string("bool"));

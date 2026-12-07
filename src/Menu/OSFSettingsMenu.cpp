@@ -45,10 +45,11 @@ namespace OSFSettings
         enum class Function : std::uintptr_t { GetRows = 1, SetBool, SetInt, SetFloat, SetEnum, Close, Startup, StartupFailed,
             SetKey, BeginKeyCapture, PollKeyCapture, CommitKeyCapture, CancelKeyCapture, BeginNativeBinding, EndNativeBinding, GetIssues,
             RequestBindings, PollBindings, TextInput, SetString, InvokeAction, Revision, Launch, GetLocalization, PollLaunch, OpenIssueModPage, Reset, GetGameplaySources,
-            CommitGameplayChange, CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage };
+            CommitGameplayChange, CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage, GetValueUpdates };
         // Movie-callable names and the dispatch id each one carries into Call.
         constexpr std::pair<const char*, Function> kMovieFunctions[]{
             { "getLocalization", Function::GetLocalization }, { "getRows", Function::GetRows },
+            { "getValueUpdates", Function::GetValueUpdates },
             { "getAppearance", Function::GetAppearance }, { "selectTheme", Function::SelectTheme },
             { "getLastPage", Function::GetLastPage }, { "setCurrentPage", Function::SetCurrentPage },
             { "getGameplaySources", Function::GetGameplaySources }, { "commitGameplayChange", Function::CommitGameplayChange },
@@ -293,9 +294,37 @@ namespace OSFSettings
             break;
         }
         case Function::Revision:
-            root->CreateString(params.ret, std::format("{}:{}:{}:{}:{}", ContextHotkeys::Get().Revision(), SettingsService::Get().Revision(), ActionService::Get().Revision(),
-                LauncherService::Get().Revision(), DiagnosticsService::Get().Revision()).c_str());
+            root->CreateString(params.ret, std::format("{}:{}:{}:{}:{}:{}", ContextHotkeys::Get().Revision(), SettingsService::Get().Revision(), ActionService::Get().Revision(),
+                LauncherService::Get().Revision(), DiagnosticsService::Get().Revision(), SettingsService::Get().SchemaRevision()).c_str());
             break;
+        case Function::GetValueUpdates: {
+            *params.ret = nullptr;
+            const auto text = ArgString(params, 0);
+            std::uint64_t since{};
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), since);
+            if (error != std::errc{} || end != text.data() + text.size()) break;
+            const auto updates = SettingsService::Get().ValueUpdates(since);
+            if (!updates) break;
+            root->CreateArray(params.ret);
+            for (const auto& update : *updates) {
+                RE::Scaleform::GFx::Value row;
+                root->CreateObject(&row);
+                Text(row, "mod", update.mod);
+                Text(row, "key", update.key);
+                std::visit([&](const auto& value) {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, std::int64_t>) Text(row, "value", std::to_string(value));
+                    else if constexpr (std::is_same_v<T, std::string>) Text(row, "value", value);
+                    else if constexpr (std::is_same_v<T, EnumValue>) Text(row, "value", value.value);
+                    else if constexpr (std::is_same_v<T, KeyBinding>) {
+                        row.SetMember("value", RE::Scaleform::GFx::Value(static_cast<double>(value.keyCode)));
+                        Text(row, "valueName", KeyName(value.keyCode));
+                    } else row.SetMember("value", RE::Scaleform::GFx::Value(value));
+                }, update.value);
+                params.ret->PushBack(row);
+            }
+            break;
+        }
         case Function::InvokeAction: {
             ActionService::Invocation invocation{};
             auto result = ActionError::InvalidArgument;
@@ -320,12 +349,12 @@ namespace OSFSettings
         case Function::PollBindings: {
             const auto snapshot = m_bindings->Read();
             root->CreateObject(params.ret);
-            params.ret->SetMember("generation", RE::Scaleform::GFx::Value(snapshot.generation));
-            Text(*params.ret, "state", snapshot.status == BindingSnapshot::Status::Ready ? "ready" :
-                snapshot.status == BindingSnapshot::Status::Loading ? "loading" : "unavailable");
+            params.ret->SetMember("generation", RE::Scaleform::GFx::Value(snapshot->generation));
+            Text(*params.ret, "state", snapshot->status == BindingSnapshot::Status::Ready ? "ready" :
+                snapshot->status == BindingSnapshot::Status::Loading ? "loading" : "unavailable");
             RE::Scaleform::GFx::Value records;
             root->CreateArray(&records);
-            for (const auto& entry : snapshot.records) {
+            for (const auto& entry : snapshot->records) {
                 RE::Scaleform::GFx::Value record;
                 root->CreateObject(&record);
                 Text(record, "action", entry.action);
@@ -353,14 +382,17 @@ namespace OSFSettings
             const auto mod = ArgString(params, 0);
             const auto key = ArgString(params, 1);
             const auto& settings = SettingsService::Get();
-            const auto record = settings.IsReady() ? settings.FindMod(mod) : std::nullopt;
-            const auto* setting = record ? record->schema.FindSetting(key) : nullptr;
-            const auto* binding = setting ? std::get_if<KeyDefinition>(&setting->definition) : nullptr;
+            struct CaptureOptions { bool mouse; bool gamepad; };
+            const auto binding = settings.InspectSetting(mod, key, false, [&](const auto& setting) -> std::optional<CaptureOptions> {
+                const auto* definition = setting ? std::get_if<KeyDefinition>(&setting->definition.definition) : nullptr;
+                if (!definition || !settings.IsReady()) return std::nullopt;
+                return CaptureOptions{ definition->allowMouse, definition->gamepad };
+            });
             const bool ok = m_capture.GetSnapshot().state == KeyCapture::State::Idle && binding;
             if (ok) {
                 m_captureMod = mod;
                 m_captureKey = key;
-                m_capture.BeginCapture(binding->allowMouse, binding->gamepad);
+                m_capture.BeginCapture(binding->mouse, binding->gamepad);
             }
             root->CreateObject(params.ret);
             params.ret->SetMember("ok", RE::Scaleform::GFx::Value(ok));
@@ -378,7 +410,9 @@ namespace OSFSettings
             }
             root->CreateObject(params.ret);
             Text(*params.ret, "state", state);
-            Text(*params.ret, "name", KeyName(snapshot.selectedKeyCode));
+            if (snapshot.state == KeyCapture::State::KeySelected || snapshot.state == KeyCapture::State::ConfirmationRequested) {
+                Text(*params.ret, "name", KeyName(snapshot.selectedKeyCode));
+            }
             params.ret->SetMember("code", RE::Scaleform::GFx::Value(static_cast<double>(snapshot.selectedKeyCode)));
             params.ret->SetMember("released", RE::Scaleform::GFx::Value(snapshot.selectedKeyReleased));
             break;
@@ -423,7 +457,7 @@ namespace OSFSettings
             for (const auto& issue : DiagnosticsService::Get().Snapshot()) {
                 if (issue.modId != mod || issue.id != id) continue;
                 const auto version = SFSE::GetPluginVersion();
-                copied = CopyToClipboard(IssueReport(issue, Runtime::Settings(), std::format("{}.{}.{}", version[0], version[1], version[2])));
+                copied = CopyToClipboard(IssueReport(issue, SettingsService::Get().ModTitle(issue.modId), std::format("{}.{}.{}", version[0], version[1], version[2])));
                 REX::INFO("Copy issue: issue={}/{} copied={}", mod, id, copied);
                 break;
             }
@@ -432,7 +466,6 @@ namespace OSFSettings
         }
         case Function::GetIssues: {
             const auto issues = DiagnosticsService::Get().Snapshot();
-            const auto settings = Runtime::Settings();
             root->CreateArray(params.ret);
             for (const auto& issue : issues) {
                 RE::Scaleform::GFx::Value row;
@@ -440,11 +473,12 @@ namespace OSFSettings
                 Text(row, "type", "issue");
                 Text(row, "mod", issue.modId);
                 Text(row, "id", issue.id);
-                const auto reporter = IssueModName(issue, settings);
+                const auto reporter = SettingsService::Get().ModTitle(issue.modId);
                 Text(row, "modTitle", reporter);
                 RE::Scaleform::GFx::Value affected;
                 root->CreateArray(&affected);
-                for (const auto& name : issue.affectedMods.empty() ? std::vector{ reporter } : issue.affectedMods) {
+                if (issue.affectedMods.empty()) affected.PushBack(RE::Scaleform::GFx::Value(reporter.c_str()));
+                for (const auto& name : issue.affectedMods) {
                     affected.PushBack(RE::Scaleform::GFx::Value(name.c_str()));
                 }
                 row.SetMember("affected", affected);
@@ -511,7 +545,12 @@ namespace OSFSettings
         }
         case Function::GetRows: {
             root->CreateArray(params.ret);
-            const auto settings = Runtime::Settings();
+            const auto section = ArgString(params, 0);
+            const bool launchersOnly = section == "launchers";
+            const bool actionsOnly = section == "actions";
+            auto& service = SettingsService::Get();
+            const auto settings = launchersOnly ? service.SnapshotMetadata(SettingsService::Metadata::Manifests) :
+                actionsOnly ? service.SnapshotMetadata(SettingsService::Metadata::Actions) : service.Snapshot();
             std::vector<const ModSchema*> schemas;
             schemas.reserve(settings.size());
             for (const auto& mod : settings) schemas.push_back(&mod.schema);
@@ -533,7 +572,8 @@ namespace OSFSettings
                 Text(row, "title", title);
                 return row;
             };
-            for (const auto& heading : BuildPageGroups(schemas)) {
+            const auto headings = launchersOnly ? std::vector<PageGroup>{} : BuildPageGroups(schemas);
+            for (const auto& heading : headings) {
                 for (const auto& contribution : heading.contributions) {
                     const auto& mod = settings[contribution.modIndex];
                     const auto& group = *contribution.group;
@@ -606,6 +646,7 @@ namespace OSFSettings
                     }
                 }
             }
+            if (actionsOnly) break;
             for (const auto& destination : LauncherService::Get().Snapshot()) {
                 const auto owner = std::ranges::find(schemas, destination.mod, [](const ModSchema* schema) -> const std::string& { return schema->id; });
                 if (owner != schemas.end() && (*owner)->hidden) continue;

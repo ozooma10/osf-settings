@@ -27,32 +27,12 @@ int main()
         ++checks;
     };
     try {
-        ModIssue issue{ .modId = "sample", .id = "missing-pack" };
-        check(IssueModName(issue, {}) == "sample", "a mod without settings uses its ID as its display name");
-
-        std::vector<ModSettings> settings{
-            { .schema = { .id = "other", .title = "Other Mod" } },
-            { .schema = { .id = "sample", .title = "Sample Mod" } }
-        };
-        check(IssueModName(issue, settings) == "Sample Mod", "a matching schema supplies the display name");
-        check(issue.modId == "sample", "resolving a display name preserves the issue's mod ID");
-
-        const auto previousName = IssueModName(issue, settings);
-        settings[1].schema.title = "Mód 日本語";
-        check(IssueModName(issue, settings) == "Mód 日本語", "name lookup reflects the current schema title");
-        check(previousName == "Sample Mod", "the returned name owns its text");
-
-        settings[1].schema.title.clear();
-        check(IssueModName(issue, settings) == "sample", "a schema with no title falls back to the mod ID");
-        settings.pop_back();
-        check(IssueModName(issue, settings) == "sample", "unrelated schemas do not supply a display name");
-
         const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
         const ModIssue dependency{ .modId = "osfsettings", .id = "dependency:osfui", .title = "OSF UI update recommended",
             .impact = "First paragraph.\n\nSecond paragraph.", .nextSteps = "Update OSF UI to 2.1.0 or later.", .nexusModId = 17711,
             .note = "Advisory check.", .affectedMods = { "OSF Animation", "Navigation Tools" },
             .installedVersion = "2.0.0", .requiredVersion = "2.1.0" };
-        const auto fullReport = IssueReport(dependency, {}, "1.0.0");
+        const auto fullReport = IssueReport(dependency, "OSF Settings", "1.0.0");
         check(has(fullReport, "Title: OSF UI update recommended\n") && has(fullReport, "Severity: Warning\n") &&
             has(fullReport, "Affects: OSF Animation, Navigation Tools\n") && has(fullReport, "Issue ID: osfsettings/dependency:osfui\n") &&
             has(fullReport, "Impact: First paragraph.\n  \n  Second paragraph.\n") && has(fullReport, "To fix: Update OSF UI") &&
@@ -61,7 +41,7 @@ int main()
             has(fullReport, "OSF Settings version: 1.0.0\n") && !has(fullReport, "Reason:"),
             "a copied report includes every populated field and indents multi-line text");
         const auto plainReport = IssueReport({ .modId = "sample", .id = "missing-pack", .severity = IssueSeverity::Error, .title = "Scenes unavailable" },
-            settings, "1.0.0");
+            "sample", "1.0.0");
         check(has(plainReport, "Severity: Error\n") && has(plainReport, "Affects: Other Mod\n") == false &&
             has(plainReport, "Affects: sample\n") && has(plainReport, "Reported by: sample\n") &&
             !has(plainReport, "Impact:") && !has(plainReport, "Installed version:") && !has(plainReport, "Mod page:"),

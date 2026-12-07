@@ -57,14 +57,15 @@ namespace OSFSettings
         m_input = RE::SettingsDataModel::GetSingleton();
         if (!m_input) return false;
         m_hotkeyBlock = HotkeyInputState::Get().AcquireBlock();
-        s_active = true;
+        ++s_activeEditors;
         return true;
     }
 
     NativeBindingEditor::InputResult NativeBindingEditor::ProcessInput(const RE::InputEvent* event)
     {
+        if (!IsActive() || !event) return InputResult::Unhandled;
         std::unique_lock lock(m_mutex);
-        if (!m_input || !event || event->status == RE::InputEvent::Status::kStop) return InputResult::Unhandled;
+        if (!m_input || event->status == RE::InputEvent::Status::kStop) return InputResult::Unhandled;
         if (event->eventType == RE::InputEvent::EventType::kButton && event->deviceType == RE::InputEvent::DeviceType::kKeyboard) {
             const auto* button = static_cast<const RE::ButtonEvent*>(event);
             if (button->idCode == REX::W32::VK_ESCAPE) {
@@ -94,7 +95,7 @@ namespace OSFSettings
             RE::SettingsDataModel::CancelRemap();
         }
         m_input = nullptr;
-        s_active = false;
+        --s_activeEditors;
         HotkeyInputState::Get().ReleaseBlock(m_hotkeyBlock);
         m_hotkeyBlock = 0;
     }

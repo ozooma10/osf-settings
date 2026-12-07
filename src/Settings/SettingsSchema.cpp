@@ -132,6 +132,40 @@ namespace OSFSettings
         return values;
     }
 
+    void SettingKeyIndex::Build(const ModSchema& schema)
+    {
+        m_exact.clear();
+        m_folded.clear();
+        for (std::size_t group = 0; group < schema.groups.size(); ++group) {
+            const auto& controls = schema.groups[group].controls;
+            for (std::size_t control = 0; control < controls.size(); ++control) {
+                if (const auto* setting = std::get_if<SettingDefinition>(&controls[control])) {
+                    m_exact.push_back({ group, control });
+                    m_folded.push_back({ FoldAscii(setting->key), { group, control } });
+                }
+            }
+        }
+        const auto exactKey = [&](Position p) -> const auto& { return p.Get(schema).key; };
+        if (!std::ranges::is_sorted(m_exact, {}, exactKey)) std::ranges::stable_sort(m_exact, {}, exactKey);
+        if (!std::ranges::is_sorted(m_folded, {}, &FoldedKey::key)) std::ranges::sort(m_folded, {}, &FoldedKey::key);
+    }
+
+    const SettingDefinition* SettingKeyIndex::Find(const ModSchema& schema, std::string_view key) const
+    {
+        const auto it = std::ranges::lower_bound(m_exact, key, {}, [&](Position p) -> const auto& { return p.Get(schema).key; });
+        if (it == m_exact.end()) return nullptr;
+        const auto& setting = it->Get(schema);
+        return setting.key == key ? &setting : nullptr;
+    }
+
+    const SettingDefinition* SettingKeyIndex::FindFolded(const ModSchema& schema, std::string_view key, bool& ambiguous) const
+    {
+        const auto it = std::ranges::lower_bound(m_folded, key, {}, &FoldedKey::key);
+        const bool found = it != m_folded.end() && it->key == key;
+        ambiguous = found && std::next(it) != m_folded.end() && std::next(it)->key == key;
+        return found && !ambiguous ? &it->position.Get(schema) : nullptr;
+    }
+
     void ResolvePages(std::span<ModSchema* const> schemas)
     {
         const auto find = [schemas](std::string_view id) -> const ModSchema* {

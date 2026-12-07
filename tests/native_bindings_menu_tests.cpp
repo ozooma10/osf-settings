@@ -103,7 +103,7 @@ namespace
 namespace OSFSettings
 {
     SettingsService& SettingsService::Get() { static SettingsService service; return service; }
-    std::vector<ModSettings> SettingsService::Snapshot() const { return sourceMods; }
+    std::vector<ModSettings> SettingsService::SnapshotMetadata(Metadata) const { return sourceMods; }
     namespace Localization { void Initialize() { ++localizationInitializations; } }
     namespace NativeHotkeys
     {

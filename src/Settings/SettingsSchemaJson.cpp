@@ -12,17 +12,21 @@ namespace OSFSettings::SettingsJson
 {
     namespace
     {
-        void Require(bool condition, const std::string& message)
+        template <class... Text>
+        void Require(bool condition, const Text&... parts)
         {
-            if (!condition) throw std::runtime_error(message);
+            if (condition) return;
+            std::string message;
+            (message.append(parts), ...);
+            throw std::runtime_error(message);
         }
 
         std::string RequiredText(const nlohmann::ordered_json& object, const char* key)
         {
             const auto field = object.find(key);
-            Require(field != object.end() && field->is_string(), std::string(key) + " must be a string");
+            Require(field != object.end() && field->is_string(), key, " must be a string");
             auto value = field->get<std::string>();
-            Require(!value.empty(), std::string(key) + " must not be empty");
+            Require(!value.empty(), key, " must not be empty");
             return value;
         }
 
@@ -31,7 +35,7 @@ namespace OSFSettings::SettingsJson
             const auto field = object.find(key);
             if (field == object.end()) return std::nullopt;
             const auto value = DecodeInteger(*field);
-            Require(value.has_value(), std::string(key) + " must be a signed 64-bit integer");
+            Require(value.has_value(), key, " must be a signed 64-bit integer");
             return value;
         }
 
@@ -40,7 +44,7 @@ namespace OSFSettings::SettingsJson
             const auto field = object.find(key);
             if (field == object.end()) return std::nullopt;
             const auto value = DecodeFloat(*field);
-            Require(value.has_value(), std::string(key) + " must be a finite number");
+            Require(value.has_value(), key, " must be a finite number");
             return value;
         }
 
@@ -48,7 +52,7 @@ namespace OSFSettings::SettingsJson
         {
             const auto field = object.find(key);
             if (field == object.end()) return fallback;
-            Require(field->is_string(), std::string(key) + " must be a string");
+            Require(field->is_string(), key, " must be a string");
             return field->get<std::string>();
         }
 
@@ -58,20 +62,20 @@ namespace OSFSettings::SettingsJson
         void AddContextSlots(ModSchema& mod, HotkeyDefinition& hotkey, const nlohmann::ordered_json& source, std::set<std::string>& settingKeys)
         {
             const auto where = "hotkeys." + hotkey.id;
-            Require(!hotkey.menu, where + ": a hotkey with a context cannot open a menu");
+            Require(!hotkey.menu, where, ": a hotkey with a context cannot open a menu");
             hotkey.context = RequiredText(source, "context");
-            Require(IsValidString(hotkey.context, 256), where + ".context must be single-line UTF-8 within 256 bytes");
+            Require(IsValidString(hotkey.context, 256), where, ".context must be single-line UTF-8 within 256 bytes");
             std::uint32_t padDefault = KeyBinding::Unbound;
             if (source.contains("gamepadDefault")) {
                 const auto name = RequiredText(source, "gamepadDefault");
                 const auto code = GamepadButtonFromName(name);
-                Require(code.has_value(), where + ".gamepadDefault must be a controller button: A, B, X, Y, L1, R1, L2, R2, L3, R3, "
-                    "Start, Select, DPad_Up, DPad_Down, DPad_Left or DPad_Right: " + name);
+                Require(code.has_value(), where, ".gamepadDefault must be a controller button: A, B, X, Y, L1, R1, L2, R2, L3, R3, "
+                    "Start, Select, DPad_Up, DPad_Down, DPad_Left or DPad_Right: ", name);
                 padDefault = *code;
             }
             const auto claim = [&](const std::string& key) {
                 Require(settingKeys.insert(FoldAscii(key)).second,
-                    where + " stores a binding in setting " + key + ", which another setting already uses; rename that setting");
+                    where, " stores a binding in setting ", key, ", which another setting already uses; rename that setting");
             };
             // Marks an authored key setting as one of this hotkey's keyboard/mouse slots and returns a copy.
             const auto adopt = [&](const char* field, bool alternate) {
@@ -79,7 +83,7 @@ namespace OSFSettings::SettingsJson
                 auto* setting = mod.FindSetting(key);
                 auto* binding = setting ? std::get_if<KeyDefinition>(&setting->definition) : nullptr;
                 Require(binding && binding->contextualAction.empty() && !binding->gamepad,
-                    where + "." + field + " must name a key setting that no other hotkey uses: " + key);
+                    where, ".", field, " must name a key setting that no other hotkey uses: ", key);
                 setting->label = hotkey.label;
                 binding->contextualAction = hotkey.id;
                 binding->alternate = alternate;
@@ -101,7 +105,7 @@ namespace OSFSettings::SettingsJson
             SettingDefinition primary;
             if (adoptPrimary) {
                 Require(!source.contains("default") && !source.contains("allowMouse") && !source.contains("group"),
-                    where + ": the setting named by key supplies the default, allowMouse and group; remove them from the hotkey");
+                    where, ": the setting named by key supplies the default, allowMouse and group; remove them from the hotkey");
                 primary = adopt("key", false);
             } else {
                 primary.key = "hotkey." + hotkey.id;
@@ -111,14 +115,14 @@ namespace OSFSettings::SettingsJson
                 binding.contextualAction = hotkey.id;
                 binding.contextLabel = hotkey.context;
                 if (const auto mouse = source.find("allowMouse"); mouse != source.end()) {
-                    Require(mouse->is_boolean(), where + ".allowMouse must be a boolean");
+                    Require(mouse->is_boolean(), where, ".allowMouse must be a boolean");
                     binding.allowMouse = mouse->get<bool>();
                 }
                 primary.definition = binding;
                 if (hotkey.defaultKey) {
                     const auto code = KeyCodeFromName(*hotkey.defaultKey);
-                    Require(code && IsValidValue(primary, KeyBinding{ *code }), where + ".default must be a keyboard key name such as Space or F6" +
-                        std::string(binding.allowMouse ? ", or Mouse1-Mouse5: " : " (mouse buttons need allowMouse): ") + *hotkey.defaultKey);
+                    Require(code && IsValidValue(primary, KeyBinding{ *code }), where, ".default must be a keyboard key name such as Space or F6",
+                        (binding.allowMouse ? ", or Mouse1-Mouse5: " : " (mouse buttons need allowMouse): "), *hotkey.defaultKey);
                     std::get<KeyDefinition>(primary.definition).defaultValue = KeyBinding{ *code };
                 }
             }
@@ -176,9 +180,9 @@ namespace OSFSettings::SettingsJson
 
         SettingsVersion ReadVersion(const nlohmann::ordered_json& value, const std::string& name)
         {
-            Require(value.is_string(), name + " must be a major.minor.patch string");
+            Require(value.is_string(), name, " must be a major.minor.patch string");
             const auto version = SettingsVersion::Parse(value.get_ref<const std::string&>());
-            Require(version.has_value(), name + " must be major.minor.patch (each component 0-65535, no leading zeros or suffixes)");
+            Require(version.has_value(), name, " must be major.minor.patch (each component 0-65535, no leading zeros or suffixes)");
             return *version;
         }
 
@@ -188,19 +192,19 @@ namespace OSFSettings::SettingsJson
             if (const auto dependencies = document.find("dependencies"); dependencies != document.end()) {
                 Require(dependencies->is_object(), "dependencies must be an object mapping settings mod ids to minimum versions");
                 for (const auto& [id, value] : dependencies->items()) {
-                    Require(IsValidModId(id) && id != "internal", "dependency must name a settings mod id: " + id);
+                    Require(IsValidModId(id) && id != "internal", "dependency must name a settings mod id: ", id);
                     const auto name = "dependency " + id;
                     Require(value.is_string() || value.is_object(),
-                        name + " must be \"*\", a major.minor.patch version, or an object with version and nexusModId");
+                        name, " must be \"*\", a major.minor.patch version, or an object with version and nexusModId");
                     DependencyRequirement requirement;
                     // The object form adds the provider's Nexus page, so a missing provider can still be linked.
                     const nlohmann::ordered_json* version = &value;
                     if (value.is_object()) {
                         for (const auto& [field, unused] : value.items()) {
-                            Require(field == "version" || field == "nexusModId", name + " has an unknown field: " + field);
+                            Require(field == "version" || field == "nexusModId", name, " has an unknown field: ", field);
                         }
                         const auto nexusModId = ReadInteger(value, "nexusModId").value_or(0);
-                        Require(nexusModId >= 0 && nexusModId <= UINT32_MAX, name + " nexusModId must be an unsigned 32-bit integer");
+                        Require(nexusModId >= 0 && nexusModId <= UINT32_MAX, name, " nexusModId must be an unsigned 32-bit integer");
                         requirement.nexusModId = static_cast<std::uint32_t>(nexusModId);
                         const auto found = value.find("version");
                         version = found != value.end() ? &*found : nullptr;
@@ -260,16 +264,16 @@ namespace OSFSettings::SettingsJson
                             inMenus = value == "menus";
                         } else if (depth == 2 && inDependencies) {
                             const auto& id = value.get_ref<const std::string&>();
-                            Require(dependencyIds.insert(id).second, "duplicate dependency id: " + id);
+                            Require(dependencyIds.insert(id).second, "duplicate dependency id: ", id);
                         } else if (depth == 2 && inGroups) {
                             const auto& name = value.get_ref<const std::string&>();
-                            Require(groupNames.insert(name).second, "duplicate group name: " + name);
+                            Require(groupNames.insert(name).second, "duplicate group name: ", name);
                         } else if (depth == 2 && inHotkeys) {
                             const auto& id = value.get_ref<const std::string&>();
-                            Require(hotkeyIds.insert(id).second, "duplicate hotkey id: " + id);
+                            Require(hotkeyIds.insert(id).second, "duplicate hotkey id: ", id);
                         } else if (depth == 2 && inMenus) {
                             const auto& id = value.get_ref<const std::string&>();
-                            Require(menuIds.insert(id).second, "duplicate menu id: " + id);
+                            Require(menuIds.insert(id).second, "duplicate menu id: ", id);
                         } else if (depth == 4 && inGroups) {
                             inOptions = value == "options";
                             if (inOptions) {
@@ -277,7 +281,7 @@ namespace OSFSettings::SettingsJson
                             }
                         } else if (depth == 5 && inGroups && inOptions) {
                             const auto& option = value.get_ref<const std::string&>();
-                            Require(optionValues.insert(option).second, "duplicate option: " + option);
+                            Require(optionValues.insert(option).second, "duplicate option: ", option);
                         }
                     }
                     return true;
@@ -315,7 +319,7 @@ namespace OSFSettings::SettingsJson
                 } else {
                     mod.extends = RequiredText(document, "extends");
                 }
-                Require(IsValidModId(mod.extends), "extends must name a settings mod id: " + mod.extends);
+                Require(IsValidModId(mod.extends), "extends must name a settings mod id: ", mod.extends);
                 Require(mod.extends != "internal", "extends must not name the reserved mod id 'internal'");
                 Require(mod.extends != mod.id, "extends must not name the schema's own mod id");
             }
@@ -349,7 +353,7 @@ namespace OSFSettings::SettingsJson
                 group.id = name;
                 group.label = name;
 
-                Require(settings.is_array(), "group controls must be an array: " + name);
+                Require(settings.is_array(), "group controls must be an array: ", name);
                 for (const auto& sourceSetting : settings) {
                     Require(sourceSetting.is_object(), "each control must be an object");
                     const auto type = RequiredText(sourceSetting, "type");
@@ -358,7 +362,7 @@ namespace OSFSettings::SettingsJson
                         action.id = RequiredText(sourceSetting, "id");
                         Require(action.id.size() <= 128 && IsValidIdentifier(action.id),
                             "action id must use 1-128 ASCII letters, digits, underscores, or hyphens");
-                        Require(actionIds.insert(FoldAscii(action.id)).second, "duplicate action id: " + action.id);
+                        Require(actionIds.insert(FoldAscii(action.id)).second, "duplicate action id: ", action.id);
                         action.label = RequiredText(sourceSetting, "label");
                         action.hint = OptionalText(sourceSetting, "hint");
                         action.confirmation = OptionalText(sourceSetting, "confirmation");
@@ -378,14 +382,14 @@ namespace OSFSettings::SettingsJson
                     SettingDefinition setting;
                     setting.key = RequiredText(sourceSetting, "key");
                     Require(setting.key.find('\0') == std::string::npos, "setting key must not contain NUL");
-                    Require(settingKeys.insert(FoldAscii(setting.key)).second, "duplicate setting key: " + setting.key);
-                    Require(type == "bool" || type == "int" || type == "float" || type == "enum" || type == "key" || type == "string", "only types bool, int, float, enum, key, and string are supported: " + setting.key);
-                    std::string defaultError = "default must be a boolean: ";
+                    Require(settingKeys.insert(FoldAscii(setting.key)).second, "duplicate setting key: ", setting.key);
+                    Require(type == "bool" || type == "int" || type == "float" || type == "enum" || type == "key" || type == "string", "only types bool, int, float, enum, key, and string are supported: ", setting.key);
+                    std::string_view defaultError = "default must be a boolean: ";
                     if (type == "string") {
                         defaultError = "default must be valid single-line UTF-8 within maxLength bytes: ";
                         StringDefinition definition;
                         const auto limit = ReadInteger(sourceSetting, "maxLength").value_or(StringDefinition::DefaultMaxLength);
-                        Require(limit >= 1 && limit <= StringDefinition::MaxLength, "maxLength must be an integer from 1 to 4096 UTF-8 bytes: " + setting.key);
+                        Require(limit >= 1 && limit <= StringDefinition::MaxLength, "maxLength must be an integer from 1 to 4096 UTF-8 bytes: ", setting.key);
                         definition.maxLength = static_cast<std::uint32_t>(limit);
                         setting.definition = definition;
                     } else if (type == "int") {
@@ -393,7 +397,7 @@ namespace OSFSettings::SettingsJson
                         IntDefinition definition;
                         definition.minimum = ReadInteger(sourceSetting, "min");
                         definition.maximum = ReadInteger(sourceSetting, "max");
-                        Require(!definition.minimum || !definition.maximum || *definition.minimum <= *definition.maximum, "min must not exceed max: " + setting.key);
+                        Require(!definition.minimum || !definition.maximum || *definition.minimum <= *definition.maximum, "min must not exceed max: ", setting.key);
                         setting.definition = definition;
                     } else if (type == "float") {
                         defaultError = "default must be a finite number within its bounds: ";
@@ -401,17 +405,17 @@ namespace OSFSettings::SettingsJson
                         definition.minimum = ReadFloat(sourceSetting, "min");
                         definition.maximum = ReadFloat(sourceSetting, "max");
                         definition.step = ReadFloat(sourceSetting, "step").value_or(0.1);
-                        Require(definition.step > 0.0, "step must be positive: " + setting.key);
-                        Require(!definition.minimum || !definition.maximum || *definition.minimum <= *definition.maximum, "min must not exceed max: " + setting.key);
+                        Require(definition.step > 0.0, "step must be positive: ", setting.key);
+                        Require(!definition.minimum || !definition.maximum || *definition.minimum <= *definition.maximum, "min must not exceed max: ", setting.key);
                         setting.definition = definition;
                     } else if (type == "key") {
                         defaultError = "default must be a keyboard virtual-key integer or recognized key name (255/UNBOUND disallowed when allowUnbound is false): ";
                         KeyDefinition definition;
                         const auto mouse = sourceSetting.find("allowMouse");
-                        Require(mouse == sourceSetting.end() || mouse->is_boolean(), "allowMouse must be a boolean: " + setting.key);
+                        Require(mouse == sourceSetting.end() || mouse->is_boolean(), "allowMouse must be a boolean: ", setting.key);
                         if (mouse != sourceSetting.end()) definition.allowMouse = mouse->get<bool>();
                         const auto unbound = sourceSetting.find("allowUnbound");
-                        Require(unbound == sourceSetting.end() || unbound->is_boolean(), "allowUnbound must be a boolean: " + setting.key);
+                        Require(unbound == sourceSetting.end() || unbound->is_boolean(), "allowUnbound must be a boolean: ", setting.key);
                         if (unbound != sourceSetting.end()) {
                             definition.allowUnbound = unbound->get<bool>();
                         }
@@ -420,21 +424,21 @@ namespace OSFSettings::SettingsJson
                         defaultError = "default must be a string matching an option: ";
                         EnumDefinition definition;
                         const auto options = sourceSetting.find("options");
-                        Require(options != sourceSetting.end() && (options->is_array() || options->is_object()) && !options->empty(), "options must be a non-empty array or object: " + setting.key);
-                        Require(!sourceSetting.contains("optionLabels"), "optionLabels is no longer supported; use an options object: " + setting.key);
+                        Require(options != sourceSetting.end() && (options->is_array() || options->is_object()) && !options->empty(), "options must be a non-empty array or object: ", setting.key);
+                        Require(!sourceSetting.contains("optionLabels"), "optionLabels is no longer supported; use an options object: ", setting.key);
                         std::set<std::string> optionValues;
                         for (const auto& [key, value] : options->items()) {
                             EnumOption option;
                             if (options->is_object()) {
                                 option.value = key;
-                                Require(value.is_string(), "each option label must be a string: " + setting.key);
+                                Require(value.is_string(), "each option label must be a string: ", setting.key);
                                 option.label = value.get<std::string>();
                             } else {
-                                Require(value.is_string(), "each option must be a string: " + setting.key);
+                                Require(value.is_string(), "each option must be a string: ", setting.key);
                                 option.value = value.get<std::string>();
                             }
-                            Require(option.value.find('\0') == std::string::npos, "option value must not contain NUL: " + setting.key);
-                            Require(optionValues.insert(FoldAscii(option.value)).second, "duplicate option: " + setting.key + " / " + option.value);
+                            Require(option.value.find('\0') == std::string::npos, "option value must not contain NUL: ", setting.key);
+                            Require(optionValues.insert(FoldAscii(option.value)).second, "duplicate option: ", setting.key, " / ", option.value);
                             if (option.label.empty()) option.label = option.value;
                             definition.options.push_back(std::move(option));
                         }
@@ -442,14 +446,14 @@ namespace OSFSettings::SettingsJson
                     }
                     const auto value = sourceSetting.find("default");
                     const auto decoded = value != sourceSetting.end() ? DecodeDefault(*value, setting) : std::nullopt;
-                    Require(decoded && IsValidValue(setting, *decoded), defaultError + setting.key);
+                    Require(decoded && IsValidValue(setting, *decoded), defaultError, setting.key);
                     std::visit([&](auto& definition) {
                         definition.defaultValue = std::get<decltype(definition.defaultValue)>(*decoded);
                     }, setting.definition);
                     setting.label = OptionalText(sourceSetting, "label", setting.key);
                     setting.hint = OptionalText(sourceSetting, "hint");
                     if (const auto requirement = sourceSetting.find("requires"); requirement != sourceSetting.end()) {
-                        Require(requirement->is_string() && *requirement == "restart", "requires must be \"restart\" when present: " + setting.key);
+                        Require(requirement->is_string() && *requirement == "restart", "requires must be \"restart\" when present: ", setting.key);
                         setting.requiresRestart = true;
                     }
                     group.controls.emplace_back(std::move(setting));
@@ -461,12 +465,12 @@ namespace OSFSettings::SettingsJson
                 std::set<std::string> ids;
                 for (const auto& [id, source] : hotkeys->items()) {
                     Require(source.is_object(), "each hotkey must be an object");
-                    Require(!source.contains("id"), "hotkey id must be the object key: " + id);
+                    Require(!source.contains("id"), "hotkey id must be the object key: ", id);
                     HotkeyDefinition hotkey;
                     hotkey.id = id;
                     Require(!hotkey.id.empty(), "hotkey id must not be empty");
                     Require(IsValidIdentifier(hotkey.id), "hotkey id must use ASCII letters, digits, underscores, or hyphens");
-                    Require(ids.insert(FoldAscii(hotkey.id)).second, "duplicate hotkey id: " + hotkey.id);
+                    Require(ids.insert(FoldAscii(hotkey.id)).second, "duplicate hotkey id: ", hotkey.id);
                     hotkey.label = RequiredText(source, "label");
                     Require(hotkey.label.find('\0') == std::string::npos, "hotkey label must not contain NUL");
                     if (source.contains("default")) {
@@ -479,7 +483,7 @@ namespace OSFSettings::SettingsJson
                     }
                     if (source.contains("group")) {
                         hotkey.group = RequiredText(source, "group");
-                        Require(groups->contains(hotkey.group), "unknown hotkey group: " + hotkey.group);
+                        Require(groups->contains(hotkey.group), "unknown hotkey group: ", hotkey.group);
                     } else {
                         hotkey.group = mod.groups.empty() ? "General" : mod.groups.front().id;
                     }
@@ -487,7 +491,7 @@ namespace OSFSettings::SettingsJson
                         AddContextSlots(mod, hotkey, source, settingKeys);
                     } else {
                         for (const char* field : { "gamepadDefault", "allowMouse", "key", "alternateKey" }) {
-                            Require(!source.contains(field), "hotkeys." + hotkey.id + "." + field + " applies only to a hotkey with a context");
+                            Require(!source.contains(field), "hotkeys.", hotkey.id, ".", field, " applies only to a hotkey with a context");
                         }
                     }
                     mod.hotkeys.push_back(std::move(hotkey));
@@ -500,7 +504,7 @@ namespace OSFSettings::SettingsJson
                 if (!menus->empty()) Require(IsValidString(mod.title, 256), "launcher owner title must be single-line UTF-8 within 256 bytes");
                 for (const auto& [id, source] : menus->items()) {
                     Require(source.is_object(), "each menu must be an object");
-                    Require(!source.contains("id"), "menu id must be the object key: " + id);
+                    Require(!source.contains("id"), "menu id must be the object key: ", id);
                     MenuDefinition menu;
                     menu.id = id;
                     Require(!menu.id.empty(), "menu id must not be empty");

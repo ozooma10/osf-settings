@@ -20,7 +20,7 @@ namespace OSFSettings
         const auto revision = settings.SchemaRevision();
         if (reportedRevision.load() == revision) return;
         auto& diagnostics = DiagnosticsService::Get();
-        auto mods = settings.Snapshot();
+        auto mods = settings.SnapshotMetadata(SettingsService::Metadata::Manifests);
         auto extensions = ExtensionIssues(mods);
         // The running DLL provides OSF Settings even when its page is missing or invalid.
         auto self = std::ranges::find(mods, "osfsettings", [](const ModSettings& mod) -> const std::string& { return mod.schema.id; });

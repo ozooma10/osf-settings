@@ -48,10 +48,7 @@ namespace OSFSettings::Runtime
 
         std::size_t settingCount = 0;
         for (const auto& mod : mods) {
-            for (const auto& [key, value] : mod.values) {
-                REX::INFO("Loaded {} / {} = {} (current value)", mod.schema.id, key, LogText(value));
-                settingCount++;
-            }
+            settingCount += mod.values.size();
         }
         REX::INFO("OSF Settings Loaded: {} mod(s), {} setting(s), {} load error(s)", mods.size(), settingCount, errors.size());
         if (!SettingsDispatcher::Install()) {

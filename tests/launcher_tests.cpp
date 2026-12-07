@@ -45,6 +45,9 @@ int main()
         const auto disabled = service.Find("demo", "native");
         check(disabled && !disabled->available && disabled->reason == "Disabled", "disabled entries retain reason");
         check(service.Revision() > revision, "availability refreshes menu revision");
+        const auto disabledRevision = service.Revision();
+        check(service.SetAvailable("demo", "native", false, "Disabled") == LauncherError::None &&
+            service.Revision() == disabledRevision, "reporting identical availability keeps the menu current");
         check(service.SetAvailable("demo", "missing", true, "") == LauncherError::UnknownLauncher, "unknown availability rejected");
         check(service.SetAvailable("demo", "native", true, std::string("a\0b", 3)) == LauncherError::InvalidArgument, "invalid availability reason rejected");
         check(!service.Find("demo", "native")->available, "invalid update preserves availability");

@@ -111,6 +111,11 @@ int TestSettingsService()
     check(events.keys.size() == 1 && !backend.HasPendingChanges(), "initial refresh is delivered once");
     events.keys.clear();
     auto revision = backend.Revision();
+    check(backend.ModTitle("missing") == "missing" && backend.ModTitle("sample") == backend.FindMod("sample")->schema.title,
+        "reporter titles resolve without a full settings snapshot");
+    const auto manifests = backend.SnapshotMetadata(SettingsService::Metadata::Manifests);
+    check(manifests.size() == 1 && manifests[0].schema.id == "sample" && manifests[0].schema.groups.empty() &&
+        manifests[0].values.empty(), "manifest projections omit controls and values");
 
     check(service.GetBool("BAD", "enabled", &enabled) == Status::InvalidArgument &&
         service.GetBool("..", "enabled", &enabled) == Status::InvalidArgument &&
@@ -172,6 +177,9 @@ int TestSettingsService()
         "SDK enum strings own their values and can read later changes");
     check(events.keys.empty(), "writes never dispatch inline");
     check(backend.Revision() > revision, "committed values invalidate menu snapshots before notification dispatch");
+    const auto delta = backend.ValueUpdates(revision);
+    check(delta && delta->size() == 1 && delta->front().mod == "sample" && delta->front().key == "mode" &&
+        std::get<EnumValue>(delta->front().value).value == mode, "menu value delta uses current committed enum value");
     backend.DispatchChanges();
     check(events.keys == std::vector<std::string>{ "mode" }, "changed keys notify");
     events.keys.clear();
@@ -200,6 +208,7 @@ int TestSettingsService()
     writeLock.Release();
     check(service.ResetMod("sample") == Status::Ok, "mod reset commits");
     check(backend.Revision() > revision, "mod reset invalidates menu snapshots");
+    check(!backend.ValueUpdates(revision), "a mod-wide reset falls back to a full refresh");
     check(Json::parse(ReadFile(saved))["values"] == Json::object() &&
         backend.FindMod("sample")->values == backend.FindMod("sample")->schema.DefaultValues(),
         "mod reset removes all overrides and publishes defaults in one transaction");
@@ -289,6 +298,65 @@ int TestSettingsService()
     backend.DispatchChanges();
     check(events.keys == std::vector<std::string>({ "count", "enabled" }) && events.valid, "concurrent notifications coalesce");
     service.Unsubscribe(token);
+
+    {
+        auto slow = *backend.FindMod("sample");
+        slow.schema.id = "slow";
+        slow.values["enabled"] = false;
+        auto peer = slow;
+        peer.schema.id = "peer";
+        std::uint64_t slowToken{}, peerToken{};
+        std::promise<void> enteredSave, releaseSave;
+        auto release = releaseSave.get_future();
+        check(backend.RegisterProvider(std::move(slow), [&](const SettingValues&) {
+            enteredSave.set_value();
+            release.wait();
+            return true;
+        }, slowToken) == SettingsError::None, "register a provider with a controllable save");
+        check(backend.RegisterProvider(std::move(peer), [](const SettingValues&) { return true; }, peerToken) == SettingsError::None,
+            "register an independent writer");
+
+        auto saving = std::async(std::launch::async, [&] { return backend.SetValue("slow", "enabled", true); });
+        enteredSave.get_future().wait();
+        auto reading = std::async(std::launch::async, [&] {
+            return backend.GetValue("slow", "enabled") == SettingValue{false} &&
+                backend.SetValue("peer", "enabled", true) == SettingsError::None &&
+                backend.FindMod("peer")->values.at("enabled") == SettingValue{true};
+        });
+        const bool responsive = reading.wait_for(2s) == std::future_status::ready;
+        std::promise<void> retiring;
+        auto removing = std::async(std::launch::async, [&] {
+            retiring.set_value();
+            return backend.UnregisterProvider(slowToken);
+        });
+        retiring.get_future().wait();
+        const bool pinned = removing.wait_for(50ms) == std::future_status::timeout;
+        releaseSave.set_value();
+        check(responsive && reading.get(), "readers see the committed value and a different provider can save during a pending write");
+        check(pinned && saving.get() == SettingsError::None && removing.get() == SettingsError::None,
+            "provider unregistration waits for its active save and publication");
+        check(backend.GetValue("peer", "enabled") == SettingValue{true},
+            "remaining provider index follows provider removal");
+
+        const auto start = backend.Revision();
+        const auto empty = backend.ValueUpdates(start);
+        check(empty && empty->empty(), "an up-to-date menu receives an empty value delta");
+        bool writesOk = backend.SetValue("peer", "count", std::int64_t{9}) == SettingsError::None;
+        for (int i = 0; i < 63; ++i) {
+            if (backend.SetValue("peer", "enabled", i % 2 != 0) != SettingsError::None) writesOk = false;
+        }
+        const auto window = backend.ValueUpdates(start);
+        check(writesOk && backend.Revision() == start + 64 && window && window->size() == 2 &&
+            (*window)[0].mod == "peer" && (*window)[0].key == "count" && (*window)[0].value == SettingValue{std::int64_t{9}} &&
+            (*window)[1].mod == "peer" && (*window)[1].key == "enabled" && (*window)[1].value == SettingValue{false},
+            "64 revisions retain the oldest edit and coalesce repeated edits to the current value");
+        check(backend.SetValue("peer", "enabled", true) == SettingsError::None && !backend.ValueUpdates(start),
+            "a menu more than 64 revisions behind requires a full refresh");
+        const auto shifted = backend.ValueUpdates(start + 1);
+        check(shifted && shifted->size() == 1 && shifted->front().key == "enabled" && shifted->front().value == SettingValue{true},
+            "a wrapped history drops only the expired edit");
+        check(backend.UnregisterProvider(peerToken) == SettingsError::None, "release the in-memory provider");
+    }
 
     struct Blocking
     {
