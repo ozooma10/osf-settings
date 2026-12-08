@@ -88,7 +88,7 @@ package
             if (screen.indexOf("profile") == 0) return 320;
             if (screen.indexOf("home") == 0) return 54;
             if (screen == "action-confirmation" || screen == "mixed-controls") return 71;
-            if (screen == "native-controls") return 200;
+            if (screen == "native-controls" || screen == "numeric-input") return 200;
             if (screen == "mod-page-interfaces") return 222;
             if (screen.indexOf("key-") == 0) return 10;
             return step;
@@ -1113,6 +1113,104 @@ package
                     dragSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
                     Object(menu).BGSCodeObj.setInt = saveInt;
                     clickAt(dragClip, 24, 12);
+                    step = 350;
+                    break;
+                case 350:
+                    require(list.selectedEntry.row.key == "panelNumber" && footerShows("ENTER VALUE"),
+                        "slider rows expose Enter Value in the footer");
+                    userEvent("XButton"); step = 351; break;
+                case 351:
+                    var numberInput:TextField = findInput(menu);
+                    require(numberInput != null && numberInput.text == String(list.selectedEntry.row.value),
+                        "X opens numeric entry populated with the current slider value");
+                    capture("numeric-input");
+                    var writesBeforeInvalid:int = panelWrites;
+                    numberInput.text = "abc"; numberInput.dispatchEvent(new Event(Event.CHANGE));
+                    numberInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    numberInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    require(findInput(menu) != null && panelWrites == writesBeforeInvalid,
+                        "non-numeric text is rejected without saving");
+                    numberInput.text = "12"; numberInput.dispatchEvent(new Event(Event.CHANGE));
+                    numberInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    numberInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    require(findInput(menu) != null && panelWrites == writesBeforeInvalid,
+                        "out-of-range numeric text is rejected without saving");
+                    numberInput.text = "7"; numberInput.dispatchEvent(new Event(Event.CHANGE));
+                    step = 352; break;
+                case 352:
+                    var activeNumber:TextField = findInput(menu);
+                    activeNumber.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    activeNumber.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    step = 353; break;
+                case 353:
+                    var syncedSlider:Object = Object(list.FindClipForEntry(indexOf("panelNumber"))).Slider_mc;
+                    require(findInput(menu) == null && list.selectedEntry.row.value == "7" && syncedSlider.value == 7,
+                        "saving numeric entry updates both the value and slider position");
+                    var readoutStyle:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
+                    clickAt(list.FindClipForEntry(indexOf("panelNumber")),
+                        readoutStyle.CONTROL_X + readoutStyle.CONTROL_WIDTH - 24, 12);
+                    step = 354; break;
+                case 354:
+                    var clickedInput:TextField = findInput(menu);
+                    require(clickedInput != null && clickedInput.text == "7",
+                        "clicking a slider value readout opens numeric entry");
+                    clickedInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ESCAPE));
+                    clickedInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ESCAPE));
+                    step = 355; break;
+                case 355:
+                    require(findInput(menu) == null && list.selectedEntry.row.value == "7" &&
+                        findText(menu, "Value unchanged.", true) != null,
+                        "cancelling numeric entry preserves the value and reports status");
+                    list.selectedIndex = indexOf("panelInt64");
+                    step = 362; break;
+                case 362:
+                    require(!Object(list.FindClipForEntry(list.selectedIndex)).IsSlider() && footerShows("ENTER VALUE"),
+                        "unbounded integers omit the slider and offer direct numeric entry");
+                    userEvent("Accept"); step = 356; break;
+                case 356:
+                    var int64Input:TextField = findInput(menu);
+                    require(int64Input != null && int64Input.text == "9223372036854775806",
+                        "Accept opens numeric entry for unbounded 64-bit integers");
+                    var writesBeforeOverflow:int = panelWrites;
+                    int64Input.text = "9223372036854775808"; int64Input.dispatchEvent(new Event(Event.CHANGE));
+                    int64Input.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    int64Input.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    require(findInput(menu) != null && panelWrites == writesBeforeOverflow,
+                        "values beyond int64 max are rejected");
+                    int64Input.text = "+9223372036854775807"; int64Input.dispatchEvent(new Event(Event.CHANGE));
+                    step = 357; break;
+                case 357:
+                    var activeInt64:TextField = findInput(menu);
+                    activeInt64.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    activeInt64.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    step = 358; break;
+                case 358:
+                    require(findInput(menu) == null && list.selectedEntry.row.value == "9223372036854775807",
+                        "exact int64 values normalize leading + and save without precision loss");
+                    list.selectedIndex = indexOf("panelFloat");
+                    require(findText(menu, ">= 0", true) != null, "one-sided numeric bounds display in details");
+                    userEvent("Accept"); step = 359; break;
+                case 359:
+                    var floatInput:TextField = findInput(menu);
+                    require(floatInput != null && floatInput.text == "1.5",
+                        "Accept opens numeric entry for non-slider floats");
+                    var writesBeforeNeg:int = panelWrites;
+                    floatInput.text = "-0.5"; floatInput.dispatchEvent(new Event(Event.CHANGE));
+                    floatInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    floatInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    require(findInput(menu) != null && panelWrites == writesBeforeNeg,
+                        "one-sided minimum bound rejects lower floats");
+                    floatInput.text = "0.125"; floatInput.dispatchEvent(new Event(Event.CHANGE));
+                    step = 360; break;
+                case 360:
+                    var activeFloat:TextField = findInput(menu);
+                    activeFloat.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    activeFloat.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    step = 361; break;
+                case 361:
+                    require(findInput(menu) == null && list.selectedEntry.row.value == 0.125,
+                        "non-slider float saves typed decimal values");
+                    clickAt(list.FindClipForEntry(indexOf("panelNumber")), 24, 12);
                     step = 241;
                     break;
                 case 241:
@@ -1411,7 +1509,7 @@ package
         {
             var bridge:Object = Object(menu).BGSCodeObj;
             panelBridge = {getRows:bridge.getRows, getActionStates:bridge.getActionStates, getIssues:bridge.getIssues, revision:bridge.revision, getValueUpdates:bridge.getValueUpdates,
-                setBool:bridge.setBool, setInt:bridge.setInt, setEnum:bridge.setEnum, invokeAction:bridge.invokeAction};
+                setBool:bridge.setBool, setInt:bridge.setInt, setFloat:bridge.setFloat, setEnum:bridge.setEnum, invokeAction:bridge.invokeAction};
             panelRows = panelBridge.getRows();
             var advanced:Array = panelRows.filter(function(row:Object, index:int, source:Array):Boolean {
                 return row.page == "design-preview" && row.group == "Advanced";
@@ -1430,7 +1528,14 @@ package
             number.title = "Transition steps"; number.hint = "Choose how many steps to use between stages.";
             number.defaultKnown = true; number.defaultValue = "2";
             choice.title = "Transition order"; binding.title = "Preview shortcut";
-            panelRows = panelRows.concat([debug, disabled, number, choice, binding], advanced);
+            var int64Row:Object = panelRow("panelInt64", "int", "9223372036854775806");
+            int64Row.slider = false; int64Row.defaultKnown = true; int64Row.defaultValue = "9223372036854775806";
+            int64Row.title = "World seed"; int64Row.hint = "An unbounded 64-bit integer edited by direct entry.";
+            var floatRow:Object = panelRow("panelFloat", "float", 1.5);
+            floatRow.slider = false; floatRow.minimum = "0"; floatRow.decimals = -1;
+            floatRow.defaultKnown = true; floatRow.defaultValue = 1.5;
+            floatRow.title = "Gravity scale"; floatRow.hint = "A non-slider float with a lower bound.";
+            panelRows = panelRows.concat([debug, disabled, number, choice, binding], advanced, [int64Row, floatRow]);
             panelGeneration = 1; panelWrites = 0; panelActions = 0;
             panelUpdates = []; panelDiagnostics = panelIssueReads = panelDefinitionReads = panelActionRevision = panelActionReads = 0;
             bridge.getRows = function(scope:String = ""):Array {
@@ -1459,6 +1564,7 @@ package
             bridge.getValueUpdates = function(since:String):Array { return panelUpdates.slice(int(since)); };
             bridge.setBool = function(mod:String, key:String, value:Boolean):Object { return savePanelValue(mod, key, value); };
             bridge.setInt = function(mod:String, key:String, value:String):Object { return savePanelValue(mod, key, value); };
+            bridge.setFloat = function(mod:String, key:String, value:Number):Object { return savePanelValue(mod, key, value); };
             bridge.setEnum = function(mod:String, key:String, value:String):Object { return savePanelValue(mod, key, value); };
             bridge.invokeAction = function(mod:String, key:String):Object { ++panelActions; return panelBridge.invokeAction(mod, key); };
         }

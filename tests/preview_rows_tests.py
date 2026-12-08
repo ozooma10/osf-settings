@@ -65,7 +65,8 @@ class PreviewRowsTests(unittest.TestCase):
             {"key": "toggle", "type": "bool", "default": False, "requires": "restart"},
         ])
         self.assertEqual(rows[0]["value"], "9223372036854775807")
-        self.assertFalse(rows[0]["editable"])
+        self.assertFalse(rows[0]["slider"])
+        self.assertTrue(rows[0]["editable"])
         self.assertEqual(rows[1]["value"], "MiXeD 日本語 <&>")
         self.assertEqual(rows[2]["options"], [{"value": "z", "label": "Last"}, {"value": "a", "label": "a"}])
         self.assertIs(rows[3]["value"], False)
@@ -77,14 +78,25 @@ class PreviewRowsTests(unittest.TestCase):
             {"key": "unbounded", "type": "float", "default": 0.0},
             {"key": "wide", "type": "int", "default": 0, "min": 0, "max": 4294967296},
             {"key": "integer", "type": "int", "default": 2, "min": 0, "max": 10},
+            {"key": "fixedInt", "type": "int", "default": 5, "min": 5, "max": 5},
+            {"key": "fixedFloat", "type": "float", "default": 1.0, "min": 1.0, "max": 1.0},
         ])
         self.assertEqual([rows[0][field] for field in
                           ("sliderMinimum", "sliderMaximum", "sliderStep", "sliderScale", "sliderSteps", "decimals")],
                          [-5, 10, 2, 10, 8, 1])
-        self.assertFalse(rows[1]["editable"])
+        self.assertTrue(rows[0]["slider"])
+        self.assertTrue(rows[0]["editable"])
+        self.assertFalse(rows[1]["slider"])
+        self.assertTrue(rows[1]["editable"])
         self.assertEqual(rows[1]["decimals"], -1)
-        self.assertFalse(rows[2]["editable"])
+        self.assertFalse(rows[2]["slider"])
+        self.assertTrue(rows[2]["editable"])
+        self.assertTrue(rows[3]["slider"])
         self.assertTrue(rows[3]["editable"])
+        self.assertFalse(rows[4]["slider"])
+        self.assertFalse(rows[4]["editable"])
+        self.assertFalse(rows[5]["slider"])
+        self.assertFalse(rows[5]["editable"])
 
     def test_empty_enum_values_preserve_labels_defaults_and_editability(self):
         for default in ["", "freefly"]:

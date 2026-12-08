@@ -134,6 +134,7 @@ package
                     mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint),
                     requiresRestart:String(row.@requiresRestart) == "true", maxLength:int(row.@maxLength),
                     type:String(row.@type), editable:String(row.@editable) == "true", allowUnbound:String(row.@allowUnbound) == "true",
+                    slider:row.@slider.length() ? String(row.@slider) == "true" : undefined,
                     allowMouse:String(row.@allowMouse) == "true",
                     minimum:String(row.@minimum), maximum:String(row.@maximum), value:value, defaultValue:value, options:choices,
                     valueName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
@@ -501,13 +502,14 @@ package
 
         private function setInt(mod:String, key:String, value:String):Object
         {
-            var number:Number = Number(value);
+            var numeric:Class = domain.getDefinition("NumericSetting") as Class;
             for each (var row:Object in rows) {
-                if (row.mod == mod && row.key == key && row.type == "int" && row.editable &&
-                    /^-?\d+$/.test(value) && isFinite(number) && number == Math.round(number) &&
-                    number >= Number(row.minimum) && number <= Number(row.maximum)) {
-                    row.value = String(number); trace("[preview] " + mod + "/" + key + " = " + row.value);
-                    return {ok:true, error:""};
+                if (row.mod == mod && row.key == key && row.type == "int" && row.editable) {
+                    var parsed:Object = Object(numeric).parse(row, value);
+                    if (parsed.ok && parsed.value === value) {
+                        row.value = value; trace("[preview] " + mod + "/" + key + " = " + row.value);
+                        return {ok:true, error:""};
+                    }
                 }
             }
             return {ok:false, error:"Invalid preview integer setting."};
@@ -516,7 +518,7 @@ package
         private function setFloat(mod:String, key:String, value:Number):Object
         {
             for each (var row:Object in rows) {
-                if (row.mod == mod && row.key == key && row.type == "float" && isFinite(value) &&
+                if (row.mod == mod && row.key == key && row.type == "float" && row.editable && isFinite(value) &&
                     (row.minimum == "" || value >= Number(row.minimum)) && (row.maximum == "" || value <= Number(row.maximum))) {
                     row.value = value; trace("[preview] " + mod + "/" + key + " = " + value);
                     return {ok:true, error:""};

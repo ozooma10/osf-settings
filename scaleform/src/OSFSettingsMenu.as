@@ -23,7 +23,7 @@ package
         private static const LEFT_BRACKET:uint = 219;
         private static const RIGHT_BRACKET:uint = 221;
         // Other row types have their own editor or action.
-        private static const ACCEPT_TYPES:Object = {bool:true, "enum":true, key:true, hotkey:true, string:true, action:true};
+        private static const ACCEPT_TYPES:Object = {bool:true, "enum":true, key:true, hotkey:true, string:true, action:true, "int":true, float:true};
         public var BGSCodeObj:Object = {};
         public var startupPhase:String = "document constructed";
         private var bridgeReady:Boolean = false;
@@ -1027,6 +1027,8 @@ package
             if (row) switch (row.type) {
                 case "action": return tr("buttons.runAction");
                 case "string": return tr("buttons.editText");
+                case "int":
+                case "float": return tr("buttons.enterValue");
                 case "key":
                 case "hotkey": return tr("buttons.changeBinding");
                 case "enum": return tr("buttons.nextChoice");
@@ -1039,7 +1041,8 @@ package
             var busy:Boolean = bindingBusy(), editing:Boolean = editingString(), reporting:Boolean = issuesPage(), profiling:Boolean = profilesPage();
             var resetVisible:Boolean = Boolean(!captureRow && !busy && !searching() && canResetSetting(row));
             var slot:Object = selectedAssignment(row);
-            var clearVisible:Boolean = Boolean(!captureRow && !busy && (modID || bindingsPage()) && row &&
+            var numericInput:Boolean = Boolean(!captureRow && !busy && !searching() && !editing && modID && !nav.focused && !launcherPage() && NumericSetting.isSlider(row));
+            var clearVisible:Boolean = Boolean(numericInput || !captureRow && !busy && (modID || bindingsPage()) && row &&
                 (row.type == "key" && slot.allowUnbound && Number(slot.value) != 255 || row.type == "hotkey" && nativeHotkeys.canClear));
             var acceptText:String = acceptLabel(row);
             var backText:String = editing || captureRow || nativeHotkeys.busy ? tr("buttons.cancel") : editingPanel ? tr("buttons.done") : expandedLauncher() && !launcher.locked ? tr("home.showLess") : tr("buttons.back");
@@ -1082,7 +1085,8 @@ package
                 profiling ? tr("profiles.updateButton") : tr("buttons.reset"), resetVisible) || changed;
             changed = updateButton("XButton", reporting ?
                 tr(issueDetails.detailsExpanded && issueDetails.atEnd ? "buttons.copyDetails" : "buttons.scroll") :
-                profiling ? tr("profiles.deleteButton") : tr("buttons.clearBinding"), clearVisible) || changed;
+                profiling ? tr("profiles.deleteButton") :
+                numericInput ? tr("buttons.enterValue") : tr("buttons.clearBinding"), clearVisible) || changed;
             var pages:Boolean = !captureRow && !busy && !searching() && !editing;
             changed = updateButton("LShoulder", tr("buttons.previousPage"), pages) || changed;
             changed = updateButton("RShoulder", tr("buttons.nextPage"), pages) || changed;
@@ -1164,6 +1168,7 @@ package
             else if (row.type == "key" && row.editable) beginBinding(row);
             else if (row.type == "hotkey" && row.editable) nativeHotkeys.press();
             else if (row.type == "string" && row.editable) beginString(row);
+            else if (NumericSetting.isTextNumeric(row)) beginNumber(row);
             else if (row.type == "action" && row.editable) beginAction(row);
             else if (row.type == "enum" && row.editable) {
                 var clip:Object = options.FindClipForEntry(options.selectedIndex);
@@ -1427,7 +1432,14 @@ package
             updateSelection();
             setStatus(tr("strings.hint"));
         }
-        private function stringFinished(cancel:Boolean):void
+        private function beginNumber(row:Object):void
+        {
+            commitSlider();
+            stringEditor.open(row, frame);
+            updateSelection();
+            setStatus(tr("numbers.hint"));
+        }
+        private function stringFinished(cancel:Boolean, numeric:Boolean = false):void
         {
             deferInput(); activationFrame = frame;
             if (profilesPage()) {
@@ -1441,7 +1453,7 @@ package
                 return;
             }
             refresh();
-            setStatus(cancel ? tr("strings.unchanged") : tr("menu.autoSave"));
+            setStatus(cancel ? tr(numeric ? "numbers.unchanged" : "strings.unchanged") : tr("menu.autoSave"));
         }
         // Native is closing the menu (or handing off to a launched one); take no more input.
         private function lockForClose():void
@@ -1534,9 +1546,15 @@ package
                 if (x >= MenuStyle.CONTROL_X && x <= MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH) accept();
                 return;
             }
-            // Row labels only select. Only the active value control may change a value.
+            // Row labels only select. Clicking a slider drags it; clicking its readout opens numeric entry.
             if (NumericSetting.isSlider(item.row)) {
-                if (!MovieClip(Object(entry).Slider_mc).contains(event.target as DisplayObject)) event.stopImmediatePropagation();
+                if (!MovieClip(Object(entry).Slider_mc).contains(event.target as DisplayObject)) {
+                    event.stopImmediatePropagation();
+                    var valueX:Number = entry.globalToLocal(new Point(event.stageX, event.stageY)).x;
+                    if (valueX >= MenuStyle.CONTROL_X + MenuStyle.SLIDER_WIDTH && valueX <= MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH) {
+                        beginNumber(item.row);
+                    }
+                }
                 return;
             }
             var stepper:Object = Object(entry).LargeStepper_mc;
@@ -1628,7 +1646,7 @@ package
             if (nav.focused) return;
             var row:Object = current();
             if (event.keyCode == Keyboard.B) reset();
-            else if (event.keyCode == Keyboard.X && (issuesPage() || profilesPage() || row && (row.type == "key" || row.type == "hotkey"))) clearBinding();
+            else if (event.keyCode == Keyboard.X && (issuesPage() || profilesPage() || row && (row.type == "key" || row.type == "hotkey" || NumericSetting.isSlider(row)))) clearBinding();
             else if (issuesPage() && (input == "PageUp" || input == "PageDown")) issueDetails.scroll(input == "PageUp" ? -360 : 360);
             else if (input == "Left" || input == "Right") {
                 if (modID && row && row.editable) {
@@ -1771,6 +1789,11 @@ package
                 return;
             }
             var row:Object = current();
+            if (modID && !nav.focused && !launcherPage() && !captureRow && !bindingBusy() &&
+                !closing && !refreshing && !requestedRefresh && !settingsList.dragging && NumericSetting.isSlider(row)) {
+                beginNumber(row);
+                return;
+            }
             if (row && row.type == "hotkey") { nativeHotkeys.clearBinding(); return; }
             var assignment:Object = selectedAssignment(row);
             if (!captureRow && (modID || bindingsPage()) && assignment && assignment.type == "key" && assignment.allowUnbound) edit(assignment, 255);

@@ -4,11 +4,28 @@ package
     // from native code so decimal increments never accumulate binary rounding.
     public final class NumericSetting
     {
+        private static const INT64_MIN:String = "-9223372036854775808";
+        private static const INT64_MAX:String = "9223372036854775807";
+
+        public static function hasBound(value:*):Boolean
+        {
+            return value !== undefined && value !== null && String(value) !== "";
+        }
         public static function isNumeric(row:Object):Boolean
         {
             return row != null && (row.type == "int" || row.type == "float");
         }
-        public static function isSlider(row:Object):Boolean { return isNumeric(row) && row.editable; }
+        public static function isSlider(row:Object):Boolean
+        {
+            if (!isNumeric(row) || !row.editable) return false;
+            if (row.slider !== undefined) return Boolean(row.slider);
+            if (row.type == "float") return Boolean(row.sliderScale);
+            return hasBound(row.minimum) && hasBound(row.maximum);
+        }
+        public static function isTextNumeric(row:Object):Boolean
+        {
+            return isNumeric(row) && Boolean(row.editable) && !isSlider(row);
+        }
         public static function steps(row:Object):Number
         {
             return row.type == "float" ? Number(row.sliderSteps) : Number(row.maximum) - Number(row.minimum);
@@ -35,15 +52,81 @@ package
                 Number(row.sliderMinimum) + position * Number(row.sliderStep);
             return value / Number(row.sliderScale);
         }
+        private static function boundText(row:Object, isMin:Boolean):String
+        {
+            var raw:* = isMin ? row.minimum : row.maximum;
+            if (!hasBound(raw)) return "";
+            if (row.type == "int") return String(raw);
+            if (row.sliderScale) return text(row, Number(isMin ? row.sliderMinimum : row.sliderMaximum) / Number(row.sliderScale));
+            return text(row, Number(raw));
+        }
         // Inclusive bounds for the detail column, or "" when the schema set none.
         public static function range(row:Object):String
         {
-            if (row.type == "int" && row.minimum !== undefined && row.maximum !== undefined)
-                return row.minimum + " - " + row.maximum;
-            if (row.type == "float" && row.sliderScale)
-                return text(row, Number(row.sliderMinimum) / Number(row.sliderScale)) + " - " +
-                    text(row, Number(row.sliderMaximum) / Number(row.sliderScale));
+            if (!isNumeric(row)) return "";
+            var low:String = boundText(row, true), high:String = boundText(row, false);
+            if (low && high) return low + " - " + high;
+            if (low) return ">= " + low;
+            if (high) return "<= " + high;
             return "";
+        }
+        public static function inputText(row:Object):String
+        {
+            return row.type == "int" ? String(row.value) : text(row, row.value);
+        }
+        public static function inputHint(row:Object):String
+        {
+            var bounds:String = range(row);
+            return bounds ? tr("numbers.rangeHint", {range:bounds}) : tr("numbers.enterHint");
+        }
+        private static function rangeError(row:Object):String
+        {
+            var low:String = boundText(row, true), high:String = boundText(row, false);
+            if (low && high) return tr("numbers.between", {min:low, max:high});
+            if (low) return tr("numbers.atLeast", {min:low});
+            if (high) return tr("numbers.atMost", {max:high});
+            return tr("numbers.outOfRange");
+        }
+        private static function canonicalInt(value:String):String
+        {
+            var negative:Boolean = value.charAt(0) == "-";
+            var digits:String = (negative || value.charAt(0) == "+" ? value.substr(1) : value).replace(/^0+/, "");
+            if (!digits.length) return "0";
+            return (negative ? "-" : "") + digits;
+        }
+        private static function compareInt(a:String, b:String):int
+        {
+            var negA:Boolean = a.charAt(0) == "-", negB:Boolean = b.charAt(0) == "-";
+            if (negA != negB) return negA ? -1 : 1;
+            var da:String = negA ? a.substr(1) : a, db:String = negB ? b.substr(1) : b;
+            var cmp:int = da.length != db.length ? (da.length < db.length ? -1 : 1) : (da < db ? -1 : da > db ? 1 : 0);
+            return negA ? -cmp : cmp;
+        }
+        // Validate and normalize typed numeric input against full int64 / finite double bounds.
+        public static function parse(row:Object, raw:String):Object
+        {
+            var trimmed:String = String(raw || "").replace(/^\s+|\s+$/g, "");
+            if (row.type == "int") {
+                if (!/^[+-]?\d+$/.test(trimmed)) return {ok:false, error:tr("numbers.invalidInt")};
+                var integer:String = canonicalInt(trimmed);
+                if (compareInt(integer, INT64_MIN) < 0 || compareInt(integer, INT64_MAX) > 0)
+                    return {ok:false, error:rangeError(row)};
+                if (hasBound(row.minimum) && compareInt(integer, canonicalInt(String(row.minimum))) < 0)
+                    return {ok:false, error:rangeError(row)};
+                if (hasBound(row.maximum) && compareInt(integer, canonicalInt(String(row.maximum))) > 0)
+                    return {ok:false, error:rangeError(row)};
+                return {ok:true, value:integer, error:""};
+            }
+            if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed))
+                return {ok:false, error:tr("numbers.invalidFloat")};
+            var number:Number = Number(trimmed);
+            if (!isFinite(number)) return {ok:false, error:rangeError(row)};
+            if (number == 0) number = 0;
+            if (hasBound(row.minimum) && number < Number(row.minimum))
+                return {ok:false, error:rangeError(row)};
+            if (hasBound(row.maximum) && number > Number(row.maximum))
+                return {ok:false, error:rangeError(row)};
+            return {ok:true, value:number, error:""};
         }
         public static function text(row:Object, value:*):String
         {

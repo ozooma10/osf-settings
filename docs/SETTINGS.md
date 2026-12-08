@@ -56,7 +56,7 @@ Display text can be translated with separate [localization catalogs](LOCALIZATIO
 
 Defaults must satisfy the setting's type and limits.
 
-Float `step` controls the editor increment; writes need not be multiples of it.
+Float `step` controls the editor increment; writes need not be multiples of it. Bounded `int` and `float` settings offer both a slider and direct numeric entry (`X` or clicking the value); unbounded or wide-range numeric settings edit through direct numeric entry.
 
 Enum option values are strings, unique ignoring ASCII case; the default and API values must match a value exactly. An empty string is allowed when explicitly declared as an option. Options appear in authored order. Use an object to give each value a display label:
 

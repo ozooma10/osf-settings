@@ -909,8 +909,10 @@ namespace OSFSettings
                     if (const auto value = ParseInteger(ArgString(params, 2))) {
                         result = Runtime::SetValue(ArgString(params, 0), ArgString(params, 1), *value);
                     }
-                } else if (function == Function::SetFloat && params.args[2].IsNumber()) {
-                    result = Runtime::SetValue(ArgString(params, 0), ArgString(params, 1), params.args[2].GetNumber());
+                } else if (function == Function::SetFloat) {
+                    if (const auto value = ArgNumber(params.args[2])) {
+                        result = Runtime::SetValue(ArgString(params, 0), ArgString(params, 1), *value);
+                    }
                 } else if (function == Function::SetEnum && params.args[2].IsString()) {
                     result = Runtime::SetValue(ArgString(params, 0), ArgString(params, 1), EnumValue{ ArgString(params, 2) });
                 } else if (function == Function::SetString && params.args[2].IsString() && params.args[3].IsNumber()) {
