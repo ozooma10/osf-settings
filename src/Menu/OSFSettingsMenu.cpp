@@ -13,10 +13,13 @@
 #include "Diagnostics/DiagnosticsService.h"
 #include "Actions/ActionService.h"
 #include "Settings/Localization.h"
+#include "Settings/ProfileStore.h"
+#include "Utils/Paths.h"
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <format>
+#include <nlohmann/json.hpp>
 #include <unordered_map>
 #include <Windows.h>
 #undef ERROR
@@ -46,7 +49,8 @@ namespace OSFSettings
         enum class Function : std::uintptr_t { GetRows = 1, SetBool, SetInt, SetFloat, SetEnum, Close, Startup, StartupFailed,
             SetKey, BeginKeyCapture, PollKeyCapture, CommitKeyCapture, CancelKeyCapture, BeginNativeBinding, EndNativeBinding, GetIssues,
             RequestBindings, PollBindings, TextInput, SetString, InvokeAction, Revision, Launch, GetLocalization, PollLaunch, OpenIssueModPage, Reset, GetGameplaySources,
-            CommitGameplayChange, CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage, GetValueUpdates, GetActionStates };
+            CommitGameplayChange, CommitGameplayBatch, GetProfiles, SaveProfile, UpdateProfile, LoadProfile, DeleteProfile,
+            CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage, GetValueUpdates, GetActionStates };
         // Movie-callable names and the dispatch id each one carries into Call.
         constexpr std::pair<const char*, Function> kMovieFunctions[]{
             { "getLocalization", Function::GetLocalization }, { "getRows", Function::GetRows },
@@ -54,6 +58,10 @@ namespace OSFSettings
             { "getAppearance", Function::GetAppearance }, { "selectTheme", Function::SelectTheme },
             { "getLastPage", Function::GetLastPage }, { "setCurrentPage", Function::SetCurrentPage },
             { "getGameplaySources", Function::GetGameplaySources }, { "commitGameplayChange", Function::CommitGameplayChange },
+            { "commitGameplayBatch", Function::CommitGameplayBatch },
+            { "getProfiles", Function::GetProfiles }, { "saveProfile", Function::SaveProfile },
+            { "updateProfile", Function::UpdateProfile }, { "loadProfile", Function::LoadProfile },
+            { "deleteProfile", Function::DeleteProfile },
             { "getIssues", Function::GetIssues }, { "openIssueModPage", Function::OpenIssueModPage }, { "copyIssue", Function::CopyIssue },
             { "invokeAction", Function::InvokeAction }, { "revision", Function::Revision },
             { "launch", Function::Launch }, { "pollLaunch", Function::PollLaunch },
@@ -100,6 +108,70 @@ namespace OSFSettings
         void Text(RE::Scaleform::GFx::Value& object, const char* name, const std::string& value)
         {
             object.SetMember(name, RE::Scaleform::GFx::Value(value.c_str()));
+        }
+
+        std::optional<double> ArgNumber(const RE::Scaleform::GFx::Value& value)
+        {
+            if (value.IsNumber()) return value.GetNumber();
+            if (value.IsUInt()) return static_cast<double>(value.GetUInt());
+            if (value.IsInt()) return static_cast<double>(value.GetInt());
+            return std::nullopt;
+        }
+
+        std::optional<std::uint32_t> JsonUInt32(const nlohmann::json& value)
+        {
+            if (value.is_number_unsigned()) {
+                const auto n = value.get<std::uint64_t>();
+                if (n <= UINT32_MAX) return static_cast<std::uint32_t>(n);
+            } else if (value.is_number_integer()) {
+                const auto n = value.get<std::int64_t>();
+                if (n >= 0 && n <= UINT32_MAX) return static_cast<std::uint32_t>(n);
+            }
+            return std::nullopt;
+        }
+
+        std::optional<std::vector<ProfileStore::GameplayOptionEntry>> ParseGameplaySnapshot(std::string_view jsonText)
+        {
+            if (jsonText.empty()) return std::nullopt;
+            try {
+                const auto parsed = nlohmann::json::parse(jsonText);
+                if (!parsed.is_array()) return std::nullopt;
+                std::vector<ProfileStore::GameplayOptionEntry> entries;
+                entries.reserve(parsed.size());
+                for (const auto& item : parsed) {
+                    if (!item.is_object()) continue;
+                    const auto plugin = item.find("plugin");
+                    const auto localId = item.find("localId");
+                    const auto index = item.find("index");
+                    if (plugin == item.end() || !plugin->is_string() ||
+                        localId == item.end() || !localId->is_string() ||
+                        index == item.end()) continue;
+                    const auto idx = JsonUInt32(*index);
+                    if (!idx) continue;
+                    ProfileStore::GameplayOptionEntry entry;
+                    entry.plugin = plugin->get<std::string>();
+                    entry.localId = localId->get<std::string>();
+                    entry.index = *idx;
+                    if (const auto title = item.find("title"); title != item.end() && title->is_string()) entry.title = title->get<std::string>();
+                    if (const auto choice = item.find("choice"); choice != item.end() && choice->is_string()) entry.choice = choice->get<std::string>();
+                    entries.push_back(std::move(entry));
+                }
+                return entries;
+            } catch (const std::exception&) {
+                return std::nullopt;
+            }
+        }
+
+        void FillProfileSaveResult(RE::Scaleform::GFx::Value& out, const ProfileStore::SaveResult& result)
+        {
+            out.SetMember("ok", RE::Scaleform::GFx::Value(result.ok));
+            Text(out, "id", result.id);
+            Text(out, "name", result.name);
+            Text(out, "error", result.error);
+            out.SetMember("modCount", RE::Scaleform::GFx::Value(static_cast<double>(result.modCount)));
+            out.SetMember("settingCount", RE::Scaleform::GFx::Value(static_cast<double>(result.settingCount)));
+            out.SetMember("gameplayCount", RE::Scaleform::GFx::Value(static_cast<double>(result.gameplayCount)));
+            out.SetMember("preservedGameplay", RE::Scaleform::GFx::Value(result.preservedGameplay));
         }
 
         void FillActionState(RE::Scaleform::GFx::Value& row, const ActionStatus& state)
@@ -554,6 +626,125 @@ namespace OSFSettings
                 else REX::WARN("Gameplay option commit rejected: argument {} is not a uint32 value ({})", i, value);
             }
             *params.ret = RE::Scaleform::GFx::Value(valid && GameplayOptionCommit::Commit(values[0], values[1], values[2]));
+            break;
+        }
+        case Function::CommitGameplayBatch: {
+            root->CreateObject(params.ret);
+            std::vector<GameplayOptionCommit::BatchEntry> batch;
+            if (params.argCount == 1 && params.args[0].IsString()) {
+                try {
+                    const auto parsed = nlohmann::json::parse(ArgString(params, 0));
+                    if (parsed.is_array()) {
+                        batch.reserve(parsed.size());
+                        for (const auto& item : parsed) {
+                            if (!item.is_object()) continue;
+                            const auto id = item.find("id");
+                            const auto type = item.find("type");
+                            const auto value = item.find("value");
+                            if (id == item.end() || type == item.end() || value == item.end()) continue;
+                            const auto rawId = JsonUInt32(*id);
+                            const auto rawType = JsonUInt32(*type);
+                            const auto rawValue = JsonUInt32(*value);
+                            if (!rawId || !rawType || !rawValue) continue;
+                            batch.push_back({ *rawId, *rawType, *rawValue });
+                        }
+                    }
+                } catch (const std::exception&) {}
+            }
+            const auto result = GameplayOptionCommit::CommitBatch(batch);
+            params.ret->SetMember("available", RE::Scaleform::GFx::Value(result.available));
+            params.ret->SetMember("applied", RE::Scaleform::GFx::Value(static_cast<double>(result.applied)));
+            params.ret->SetMember("unchanged", RE::Scaleform::GFx::Value(static_cast<double>(result.unchanged)));
+            params.ret->SetMember("skipped", RE::Scaleform::GFx::Value(static_cast<double>(result.skipped)));
+            params.ret->SetMember("failed", RE::Scaleform::GFx::Value(static_cast<double>(result.failed)));
+            RE::Scaleform::GFx::Value appliedIds;
+            root->CreateArray(&appliedIds);
+            for (const auto id : result.appliedIds) appliedIds.PushBack(RE::Scaleform::GFx::Value(static_cast<double>(id)));
+            params.ret->SetMember("appliedIds", appliedIds);
+            break;
+        }
+        case Function::GetProfiles: {
+            root->CreateArray(params.ret);
+            for (const auto& profile : ProfileStore::List(Paths::ProfilesDir())) {
+                RE::Scaleform::GFx::Value row;
+                root->CreateObject(&row);
+                Text(row, "id", profile.id);
+                Text(row, "name", profile.name);
+                Text(row, "updatedAt", profile.updatedAt);
+                row.SetMember("modCount", RE::Scaleform::GFx::Value(static_cast<double>(profile.modCount)));
+                row.SetMember("settingCount", RE::Scaleform::GFx::Value(static_cast<double>(profile.settingCount)));
+                row.SetMember("gameplayCount", RE::Scaleform::GFx::Value(static_cast<double>(profile.gameplayCount)));
+                params.ret->PushBack(row);
+            }
+            break;
+        }
+        case Function::SaveProfile: {
+            root->CreateObject(params.ret);
+            ProfileStore::SaveResult result;
+            result.error = tr("profiles.invalidName");
+            if (params.argCount >= 2 && params.args[0].IsString()) {
+                const auto name = ArgString(params, 0);
+                if (const auto bytes = ArgNumber(params.args[1]); bytes && *bytes == static_cast<double>(name.size())) {
+                    const auto gameplay = params.argCount >= 3 && params.args[2].IsString() ? ParseGameplaySnapshot(ArgString(params, 2)) : std::nullopt;
+                    const std::optional<std::span<const ProfileStore::GameplayOptionEntry>> span =
+                        gameplay ? std::optional<std::span<const ProfileStore::GameplayOptionEntry>>(*gameplay) : std::nullopt;
+                    result = ProfileStore::SaveNew(Paths::ProfilesDir(), SettingsService::Get(), name, span);
+                }
+            }
+            FillProfileSaveResult(*params.ret, result);
+            break;
+        }
+        case Function::UpdateProfile: {
+            root->CreateObject(params.ret);
+            ProfileStore::SaveResult result;
+            result.error = tr("profiles.notFound");
+            if (params.argCount >= 1 && params.args[0].IsString()) {
+                const auto gameplay = params.argCount >= 2 && params.args[1].IsString() ? ParseGameplaySnapshot(ArgString(params, 1)) : std::nullopt;
+                const std::optional<std::span<const ProfileStore::GameplayOptionEntry>> span =
+                    gameplay ? std::optional<std::span<const ProfileStore::GameplayOptionEntry>>(*gameplay) : std::nullopt;
+                result = ProfileStore::Update(Paths::ProfilesDir(), SettingsService::Get(), ArgString(params, 0), span);
+            }
+            FillProfileSaveResult(*params.ret, result);
+            break;
+        }
+        case Function::LoadProfile: {
+            root->CreateObject(params.ret);
+            ProfileStore::LoadResult result;
+            result.error = tr("profiles.notFound");
+            if (params.argCount == 1 && params.args[0].IsString()) {
+                result = ProfileStore::Load(Paths::ProfilesDir(), SettingsService::Get(), ArgString(params, 0));
+            }
+            params.ret->SetMember("ok", RE::Scaleform::GFx::Value(result.ok));
+            Text(*params.ret, "id", result.id);
+            Text(*params.ret, "name", result.name);
+            Text(*params.ret, "error", result.error);
+            params.ret->SetMember("appliedSettings", RE::Scaleform::GFx::Value(static_cast<double>(result.appliedSettings)));
+            params.ret->SetMember("unchangedSettings", RE::Scaleform::GFx::Value(static_cast<double>(result.unchangedSettings)));
+            params.ret->SetMember("skippedSettings", RE::Scaleform::GFx::Value(static_cast<double>(result.skippedSettings)));
+            params.ret->SetMember("failedMods", RE::Scaleform::GFx::Value(static_cast<double>(result.failedMods)));
+            RE::Scaleform::GFx::Value gameplay;
+            root->CreateArray(&gameplay);
+            for (const auto& entry : result.gameplayOptions) {
+                RE::Scaleform::GFx::Value item;
+                root->CreateObject(&item);
+                Text(item, "plugin", entry.plugin);
+                Text(item, "localId", entry.localId);
+                item.SetMember("index", RE::Scaleform::GFx::Value(static_cast<double>(entry.index)));
+                gameplay.PushBack(item);
+            }
+            params.ret->SetMember("gameplayOptions", gameplay);
+            break;
+        }
+        case Function::DeleteProfile: {
+            root->CreateObject(params.ret);
+            ProfileStore::DeleteResult result;
+            result.error = tr("profiles.notFound");
+            if (params.argCount == 1 && params.args[0].IsString()) {
+                result = ProfileStore::Delete(Paths::ProfilesDir(), ArgString(params, 0));
+            }
+            params.ret->SetMember("ok", RE::Scaleform::GFx::Value(result.ok));
+            Text(*params.ret, "name", result.name);
+            Text(*params.ret, "error", result.error);
             break;
         }
         case Function::GetGameplaySources: {

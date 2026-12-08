@@ -85,6 +85,7 @@ package
             if (screen == "rebind-confirmation") return 106;
             if (screen == "contextual-bindings") return 310;
             if (screen.indexOf("issue") == 0) return 53;
+            if (screen.indexOf("profile") == 0) return 320;
             if (screen.indexOf("home") == 0) return 54;
             if (screen == "action-confirmation" || screen == "mixed-controls") return 71;
             if (screen == "native-controls") return 200;
@@ -1200,6 +1201,51 @@ package
                     Object(menu).BGSCodeObj.revision = function():String { return "mod-interface-removed"; };
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 226; break;
                 case 226:
+                    findNamed(menu,"profiles").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 320; break;
+                case 320:
+                    require(list.entryCount == 2 && list.GetDataForEntry(0).row.type == "profileNew" &&
+                        list.GetDataForEntry(1).row.type == "profile" && list.GetDataForEntry(1).row.id == "survival",
+                        "Profiles page lists Save new profile and existing profiles");
+                    userEvent("Right"); list.selectedIndex = 1; break;
+                case 321:
+                    require(findNamed(menu, "profileLoad") != null && findNamed(menu, "profileUpdate") != null &&
+                        findNamed(menu, "profileDelete") != null,
+                        "selected profile detail card shows Load, Update and Delete buttons");
+                    capture("profiles");
+                    list.selectedIndex = 0; break;
+                case 322:
+                    userEvent("Accept"); break;
+                case 323:
+                    var profileInput:TextField = findInput(menu);
+                    require(profileInput != null, "Save new profile opens the profile name editor");
+                    capture("profiles-new");
+                    profileInput.text = "Chill Build";
+                    profileInput.dispatchEvent(new Event(Event.CHANGE)); break;
+                case 324:
+                    var activeInput:TextField = findInput(menu);
+                    activeInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    activeInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER)); break;
+                case 325:
+                    require(list.entryCount == 3 && list.selectedEntry.row.id == "chill-build",
+                        "saving a new profile adds and selects it");
+                    userEvent("Accept"); break;
+                case 326:
+                    userEvent("Right"); userEvent("Accept"); break;
+                case 327:
+                    require(findText(menu, "Loaded \"Chill Build\"", true) != null, "loading a profile confirms and reports status");
+                    userEvent("YButton"); break;
+                case 328:
+                    userEvent("Right"); userEvent("Accept"); break;
+                case 329:
+                    require(findText(menu, "Updated profile", true) != null, "updating a profile confirms and saves");
+                    userEvent("XButton"); break;
+                case 330:
+                    userEvent("Right"); userEvent("Accept"); break;
+                case 331:
+                    require(list.entryCount == 2 && findText(menu, "Deleted profile", true) != null,
+                        "deleting a profile removes it from the list");
+                    findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 332; break;
+                case 332:
                     userEvent("Right"); list.selectedIndex = 0; step = 79; break;
                 case 79:
                     Object(menu).BGSCodeObj.launch = function(mod:String, id:String):int { return 2; };

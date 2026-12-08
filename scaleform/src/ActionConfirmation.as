@@ -60,6 +60,7 @@ package
         {
             row = value; selected = 0; acceptBlocked = held; acceptDown = false; mouseDownChoice = null;
             MenuStyle.fit(heading, value.title); MenuStyle.setText(message, value.confirmation);
+            MenuStyle.fit(TextField(Sprite(choices[1]).getChildAt(0)), String(value.confirmLabel || tr("buttons.runAction")));
             message.scrollV = 1; visible = true; draw();
         }
         public function cancel():void { if (visible) finish(false); }

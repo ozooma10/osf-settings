@@ -9,6 +9,7 @@
 #include <expected>
 #include <memory>
 #include <mutex>
+#include <nlohmann/json_fwd.hpp>
 
 namespace OSFSettings
 {
@@ -64,8 +65,24 @@ namespace OSFSettings
             std::optional<SettingValues> values; // Present only after a successful change to persistence.
             bool affectsBindings{}; // Set for key controls and whole-mod edits.
         };
+        struct BatchApplyResult
+        {
+            std::size_t applied{};
+            std::size_t unchanged{};
+            std::size_t skipped{};
+            bool saveFailed{};
+            std::string error;
+        };
+        struct SavedBatch
+        {
+            BatchApplyResult result;
+            std::optional<SettingValues> values; // Present only after a successful change to persistence.
+            std::vector<std::string> changedKeys;
+            bool affectsBindings{};
+        };
         // Caller pins the registry and serializes writers of this mod until publication.
         SavedEdit SaveEdit(const Record& record, std::optional<std::string_view> key, std::optional<SettingValue> value) const;
+        SavedBatch SaveBatch(const Record& record, const nlohmann::json& incoming) const;
         SetResult Edit(std::string_view mod, std::optional<std::string_view> key, std::optional<SettingValue> value);
         // Points every schema's page at the mod that owns the page its controls appear on.
         void ResolvePages();

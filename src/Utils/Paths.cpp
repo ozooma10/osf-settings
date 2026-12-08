@@ -39,5 +39,6 @@ namespace OSFSettings::Paths
 
 	std::filesystem::path SchemasDir() { return g_dataDir / "schemas"; }
 	std::filesystem::path UserDataDir() { return g_userDataDir; }
+	std::filesystem::path ProfilesDir() { return g_userDataDir / "profiles"; }
 	std::filesystem::path LocalizationDir() { return g_dataDir / "translations"; }
 }

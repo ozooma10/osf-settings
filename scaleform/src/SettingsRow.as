@@ -37,8 +37,9 @@ package
             var section:Boolean = row.type == "section";
             var changed:Boolean = !modList && !section && row.defaultKnown !== false && row.type != "hotkey" && row.type != "action" && row.value != row.defaultValue;
             var slider:Boolean = !modList && NumericSetting.isSlider(row);
-            var action:Boolean = !modList && row.type == "action";
-            var displayValue:String = section ? "" : modList ? String(row.summary) : action ? actionText(row) : row.type == "enum" ? EnumSetting.text(row, row.value) : NumericSetting.text(row, row.value);
+            var action:Boolean = (!modList && row.type == "action") || row.type == "profileNew";
+            var profile:Boolean = row.type == "profile";
+            var displayValue:String = section ? "" : action ? actionText(row) : (modList || profile) ? String(row.summary) : row.type == "enum" ? EnumSetting.text(row, row.value) : NumericSetting.text(row, row.value);
             heading.textColor = MenuPalette.active.muted;
             graphics.clear();
             progress.graphics.clear(); running = false;
@@ -69,14 +70,14 @@ package
             graphics.beginFill(selected ? MenuPalette.active.selectionFill : hovered ? MenuPalette.active.rowHover : MenuPalette.active.row);
             graphics.drawRect(0, 0, rowWidth, rowHeight); graphics.endFill();
             title.textColor = color; value.textColor = modList ? (selected ? MenuPalette.active.selectionMuted : MenuPalette.active.muted) : color;
-            title.width = modList ? rowWidth - 576 : MenuStyle.CONTROL_X - 70;
+            title.width = action ? MenuStyle.CONTROL_X - 70 : modList ? rowWidth - 576 : MenuStyle.CONTROL_X - 70;
             // Mod rows summarize what each mod adds, right-aligned before the chevron.
-            var format:TextFormat = value.defaultTextFormat; format.align = modList ? "right" : action ? "left" : "center";
-            format.size = modList ? MenuStyle.SMALL_SIZE + 1 : MenuStyle.VALUE_SIZE; value.defaultTextFormat = format;
-            value.x = modList ? rowWidth - 546 : MenuStyle.CONTROL_X +
+            var format:TextFormat = value.defaultTextFormat; format.align = action ? "left" : modList ? "right" : "center";
+            format.size = action ? MenuStyle.VALUE_SIZE : modList ? MenuStyle.SMALL_SIZE + 1 : MenuStyle.VALUE_SIZE; value.defaultTextFormat = format;
+            value.x = action ? MenuStyle.CONTROL_X + MenuStyle.VALUE_INSET : modList ? rowWidth - (profile ? 526 : 546) : MenuStyle.CONTROL_X +
                 (slider ? MenuStyle.CONTROL_WIDTH - MenuStyle.SLIDER_VALUE_WIDTH : MenuStyle.VALUE_INSET);
             value.y = (rowHeight - Number(format.size)) / 2 - 3;
-            value.width = modList ? 500 : slider ? MenuStyle.SLIDER_VALUE_WIDTH : MenuStyle.VALUE_WIDTH;
+            value.width = action ? MenuStyle.VALUE_WIDTH : modList ? 500 : slider ? MenuStyle.SLIDER_VALUE_WIDTH : MenuStyle.VALUE_WIDTH;
             MenuStyle.fit(title, String(row.title));
             var center:Number = rowHeight / 2;
             if (action) { drawAction(row, displayValue, selected, hovered, rowHeight); return; }
@@ -88,7 +89,7 @@ package
                 graphics.moveTo(leftArrow + 2, center - 5); graphics.lineTo(leftArrow - 2, center); graphics.lineTo(leftArrow + 2, center + 5);
                 graphics.moveTo(rightArrow - 2, center - 5); graphics.lineTo(rightArrow + 2, center); graphics.lineTo(rightArrow - 2, center + 5);
             }
-            if (modList) { graphics.moveTo(rowWidth - 27, center - 5); graphics.lineTo(rowWidth - 23, center); graphics.lineTo(rowWidth - 27, center + 5); }
+            if (modList && !profile) { graphics.moveTo(rowWidth - 27, center - 5); graphics.lineTo(rowWidth - 23, center); graphics.lineTo(rowWidth - 27, center + 5); }
             graphics.lineStyle();
             if (changed && !row.slots) MenuStyle.diamond(graphics, Math.min(title.x + title.textWidth + 18, MenuStyle.CONTROL_X - 32),
                 center, selected ? MenuPalette.active.selectionAccent : MenuPalette.active.accent);

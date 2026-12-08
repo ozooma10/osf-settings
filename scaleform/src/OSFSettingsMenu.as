@@ -42,6 +42,12 @@ package
         private var pageDataChanged:Boolean;
         private var controlsChanged:Boolean;
         private var issues:Array = [];
+        private var profiles:Array = [];
+        private var profilesDirty:Boolean = true;
+        private var saveableModCount:int = 0;
+        private var pendingProfileStatus:String = "";
+        private var pendingProfileError:Boolean = false;
+        private var pendingProfileSelectId:String = "";
         private var rootPage:String = "mods";
         private var pendingPage:Object;
         private var mods:Array = [];
@@ -91,6 +97,7 @@ package
         private var headerCount:TextField;
         private var homeDetails:HomeDetails;
         private var homeEmpty:HomeEmpty;
+        private var profileDetails:ProfileDetails;
         private var settingsDetails:SettingsDetails;
         private var issueDetails:IssueDetails;
         private var issueSummary:IssueSummary;
@@ -206,6 +213,13 @@ package
             issueDetails.visible = false; addChild(issueDetails);
             issueSummary = new IssueSummary(); issueSummary.visible = false; addChild(issueSummary);
             homeDetails = new HomeDetails(); homeDetails.visible = false; addChild(homeDetails);
+            profileDetails = new ProfileDetails(
+                function():void { if (!closing && !modalBusy() && profilesPage()) beginNewProfile(); },
+                function(row:Object):void { if (!closing && !modalBusy() && profilesPage()) requestLoadProfile(row); },
+                function(row:Object):void { if (!closing && !modalBusy() && profilesPage()) requestUpdateProfile(row); },
+                function(row:Object):void { if (!closing && !modalBusy() && profilesPage()) requestDeleteProfile(row); }
+            );
+            profileDetails.visible = false; addChild(profileDetails);
             homeEmpty = new HomeEmpty(function():void {
                 if (!captureRow && !bindingBusy() && !requestedRefresh) openEntry({kind:"page", id:"bindings"});
             });
@@ -278,7 +292,7 @@ package
             headerSummary.textColor = headerCount.textColor = homeCount.textColor = empty.textColor = next.muted;
             status.textColor = statusError ? next.accent : next.muted;
             nav.applyPalette(); settingsList.applyPalette(); settingsDetails.applyPalette();
-            homeEmpty.applyPalette(); homeDetails.applyPalette(); launcher.applyPalette();
+            homeEmpty.applyPalette(); homeDetails.applyPalette(); profileDetails.applyPalette(); launcher.applyPalette();
             issueDetails.applyPalette(); issueSummary.update(issues);
             keybindings.applyPalette(); stringEditor.applyPalette(); actionConfirmation.applyPalette();
             if (options.ScrollBar) options.ScrollBar.transform.colorTransform = next.scrollTint();
@@ -410,11 +424,40 @@ package
             footerDirty = true; // Apply after the focus transition has finished.
         }
         private function issuesPage():Boolean { return !modID && rootPage == "issues"; }
+        private function profilesPage():Boolean { return !modID && rootPage == "profiles"; }
+        private function gameplayPublished():Boolean { return Boolean(gameplayOptions && gameplayOptions.published); }
+        private function profileSummary(profile:Object):String
+        {
+            var parts:Array = [];
+            var modsCount:int = int(profile.modCount);
+            var gameplayCount:int = int(profile.gameplayCount);
+            if (modsCount > 0) parts.push(modsCount == 1 ? tr("profiles.modCount") : tr("profiles.modCounts", {count:modsCount}));
+            if (gameplayCount > 0) parts.push(gameplayCount == 1 ? tr("profiles.gameplayCount") : tr("profiles.gameplayCounts", {count:gameplayCount}));
+            return parts.length ? parts.join("  |  ") : tr("profiles.emptySummary");
+        }
+        private function loadProfilesList():void
+        {
+            profilesDirty = false;
+            var raw:Array = BGSCodeObj.getProfiles ? BGSCodeObj.getProfiles() as Array || [] : [];
+            profiles = [];
+            for each (var item:Object in raw) {
+                profiles.push({type:"profile", id:String(item.id), name:String(item.name), title:String(item.name),
+                    updatedAt:String(item.updatedAt || ""), modCount:int(item.modCount), settingCount:int(item.settingCount),
+                    gameplayCount:int(item.gameplayCount), summary:profileSummary(item), editable:true});
+            }
+        }
+        private function profileRows():Array
+        {
+            var rows:Array = [{type:"profileNew", id:"@new", title:tr("profiles.new"),
+                button:tr("profiles.newButton"), actionState:tr("profiles.newButton"), actionStatus:"ready", editable:true}];
+            return rows.concat(profiles);
+        }
         // Sidebar entries: pinned pages, a heading, every mod, and the open mod's sections.
         private function navItems():Array
         {
             // Pinned pages keep their old tab names.
             var items:Array = [{kind:"page", id:"mods", name:"mods", title:tr("menu.home")}, {kind:"page", id:"bindings", name:"bindings", title:tr("menu.keybindings")},
+                {kind:"page", id:"profiles", name:"profiles", title:tr("menu.profiles"), count:profiles.length || ""},
                 {kind:"page", id:"issues", name:"issues", title:tr("menu.issues"), count:issues.length || "", accent:issues.length > 0}];
             if (mods.length) items.push({kind:"heading", id:"mods", title:tr("home.mods"), count:mods.length});
             for each (var mod:Object in mods) {
@@ -446,7 +489,10 @@ package
             var tab:String = item.kind == "section" ? item.tab : "";
             // Pages reload whenever they are chosen, as their tabs did.
             var reload:Boolean = mod != modID || tab != groupID || item.kind == "page";
-            if (item.kind == "page") rootPage = item.id;
+            if (item.kind == "page") {
+                if (item.id == "profiles" && !profilesPage()) profilesDirty = true;
+                rootPage = item.id;
+            }
             if (mod != modID) { modID = mod; groupID = ""; buildTabs(); }
             groupID = tab;
             if (bindingsPage()) { if (reload) keybindings.open(item.bindingSource); }
@@ -602,14 +648,19 @@ package
             controlsChanged = false;
             var bindingsChanged:Boolean = false;
             if (full || previous[0] != next[0]) {
+                if (profilesDirty) loadProfilesList();
                 nativeRows = []; launcherRows = [];
                 valueRows = new Dictionary(); actionRows = new Dictionary();
+                saveableModCount = 0;
                 for each (var item:Object in BGSCodeObj.getRows()) {
                     if (item.type == "launcher") { launcherRows.push(item); continue; }
                     nativeRows.push(item);
                     if (item.type == "hotkey") continue;
                     var owners:Dictionary = item.type == "action" ? actionRows : valueRows;
-                    if (!owners[item.mod]) owners[item.mod] = new Dictionary();
+                    if (!owners[item.mod]) {
+                        owners[item.mod] = new Dictionary();
+                        if (item.type != "action" && item.mod != KeybindingsData.SELF_MOD) ++saveableModCount;
+                    }
                     owners[item.mod][item.key] = item;
                 }
                 structure = bindingsChanged = true;
@@ -721,7 +772,7 @@ package
                     // The engine can publish gameplay rows after the first menu frame.
                     return;
                 }
-            } else if (page == "bindings" || page == "issues") {
+            } else if (page == "bindings" || page == "profiles" || page == "issues") {
                 rootPage = page; navSelection = "page/" + page;
                 if (bindingsPage()) keybindings.open();
             }
@@ -812,13 +863,14 @@ package
             section.visible = !bindingsPage() && !issuesPage() && !homeEmptyState() && !modID;
             issueSummary.visible = issuesPage();
             if (issueSummary.visible) issueSummary.update(issues);
-            headerCount.visible = section.visible && homePage();
+            if (profilesPage() && profilesDirty) loadProfilesList();
+            headerCount.visible = section.visible && (homePage() || profilesPage());
             empty.y = options.y + 16;
             var hasHotkeys:Boolean = false;
             var selected:int = preserve ? options.selectedIndex : 0;
             var scroll:int = preserve ? options.scrollPosition : 0;
-            var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || editingPanel) ? current() : null;
-            var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : modID ? allRows : homePages;
+            var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || profilesPage() || editingPanel) ? current() : null;
+            var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : profilesPage() ? profileRows() : modID ? allRows : homePages;
             for each (var row:Object in source) {
                 if (row.type == "launcher") continue;
                 if (modID && !inPage(row)) continue;
@@ -829,13 +881,23 @@ package
             var keptSelection:Boolean = false;
             for (var i:int = 0; selectedRow && i < data.length; ++i) {
                 row = data[i].row;
-                if (bindingsPage() ? row.identity == selectedRow.identity : row.mod == selectedRow.mod &&
+                if (bindingsPage() ? row.identity == selectedRow.identity : profilesPage() ? row.type == selectedRow.type && row.id == selectedRow.id : row.mod == selectedRow.mod &&
                     (editingPanel ? row.type == selectedRow.type && row.key == selectedRow.key : row.id == selectedRow.id)) {
                     selected = i;
                     scroll = Math.max(0, selected - (options.selectedIndex - options.scrollPosition));
                     keptSelection = true;
                     break;
                 }
+            }
+            if (profilesPage() && pendingProfileSelectId) {
+                for (i = 0; i < data.length; ++i) {
+                    if (data[i].row.type == "profile" && data[i].row.id == pendingProfileSelectId) {
+                        selected = i;
+                        scroll = Math.max(0, selected - 2);
+                        break;
+                    }
+                }
+                pendingProfileSelectId = "";
             }
             // Saves replace row objects. Retain the session only
             // while its selected option still exists, even if list order changed.
@@ -859,19 +921,19 @@ package
             if (!searching()) menuStage.focus = focusTarget();
             empty.visible = !expandedLauncher() && !homeEmptyState();
             MenuStyle.setText(empty, data.length ? "" : bindingsPage() ? keybindings.emptyText : issuesPage() ? tr("menu.noIssues") : tr("menu.noSettings"));
-            var title:String = bindingsPage() ? tr("menu.keybindings") : issuesPage() ? tr("menu.issues") : tr("menu.home"); var summary:String = "";
+            var title:String = bindingsPage() ? tr("menu.keybindings") : profilesPage() ? tr("menu.profiles") : issuesPage() ? tr("menu.issues") : tr("menu.home"); var summary:String = "";
             for each (var mod:Object in mods) if (mod.mod == modID) { title = mod.title; summary = mod.summary; }
             // Home names the key that opens this menu; its empty state already shows that key in full.
             if (homePage() && !homeEmptyState() && openKey) summary = tr("home.opensMenuHint", {key:openKey});
             MenuStyle.fit(heading, title.toUpperCase());
             MenuStyle.fit(headerSummary, summary);
-            MenuStyle.setText(section, homePage() && launcher.visible ? tr("home.interfaces") : issuesPage() ? tr("menu.reportedIssues") : homePage() ? tr("home.mods") : "");
-            MenuStyle.setText(headerCount, String(launcher.visible ? launcher.count : data.length));
+            MenuStyle.setText(section, homePage() && launcher.visible ? tr("home.interfaces") : profilesPage() ? tr("profiles.section") : issuesPage() ? tr("menu.reportedIssues") : homePage() ? tr("home.mods") : "");
+            MenuStyle.setText(headerCount, String(profilesPage() ? profiles.length : launcher.visible ? launcher.count : data.length));
             headerCount.x = section.x + section.textWidth + 18;
             MenuStyle.setText(homeCount, String(data.length));
             homeCount.x = homeMods.x + homeMods.textWidth + 18;
-            if (!modID && (!bindingsPage() || !preserve)) setStatus(issuesPage() ? tr("menu.issuesHint") : "");
-            else if (!preserve) setStatus(tr("menu.autoSave"));
+            if (!modID && (!bindingsPage() || !preserve) && (!profilesPage() || !preserve)) setStatus(issuesPage() ? tr("menu.issuesHint") : profilesPage() && !profiles.length ? tr("profiles.empty") : "");
+            else if (modID && !preserve) setStatus(tr("menu.autoSave"));
             decorate();
             refreshing = false; updateSelection();
         }
@@ -941,6 +1003,12 @@ package
             }
             homeDetails.visible = homePage() && !homeEmptyState();
             if (homeDetails.visible) homeDetails.show(row, launcher.visible ? launcher.y : MenuStyle.LIST_TOP);
+            profileDetails.visible = profilesPage();
+            if (profileDetails.visible) {
+                profileDetails.show(row, MenuStyle.LIST_TOP, editingString(), gameplayPublished(), saveableModCount,
+                    gameplayOptions ? gameplayOptions.rows.length : 0);
+                if (editingString()) stringEditor.y = profileDetails.editorTop;
+            }
             issueDetails.visible = issuesPage();
             issueDetails.show(issueDetails.visible ? row : null);
             issueDetails.updateInteraction(issuesPage() && !nav.focused && !modalBusy(), actionAcceptHeld);
@@ -968,7 +1036,7 @@ package
         private function updateFooter(row:Object):void
         {
             footerDirty = false;
-            var busy:Boolean = bindingBusy(), editing:Boolean = editingString(), reporting:Boolean = issuesPage();
+            var busy:Boolean = bindingBusy(), editing:Boolean = editingString(), reporting:Boolean = issuesPage(), profiling:Boolean = profilesPage();
             var resetVisible:Boolean = Boolean(!captureRow && !busy && !searching() && canResetSetting(row));
             var slot:Object = selectedAssignment(row);
             var clearVisible:Boolean = Boolean(!captureRow && !busy && (modID || bindingsPage()) && row &&
@@ -982,6 +1050,13 @@ package
                 resetVisible = issueDetails.hasDetails;
                 // Controllers have one button for both: it scrolls open details to their end, then copies them.
                 clearVisible = Boolean(row) && (issueDetails.detailsExpanded || issueDetails.scrollable);
+            }
+            if (profiling && !editing) {
+                var savedProfile:Boolean = Boolean(row && row.type == "profile");
+                acceptVisible = Boolean(!busy && row && (savedProfile || row.type == "profileNew"));
+                acceptText = savedProfile ? tr("profiles.loadButton") : tr("profiles.newButton");
+                resetVisible = !busy && savedProfile;
+                clearVisible = !busy && savedProfile;
             }
             if (bindingsPage()) {
                 acceptVisible = Boolean(!busy && !searching() && row && row.editable);
@@ -1002,10 +1077,12 @@ package
             // Compute final states first; each native button is updated at most once.
             var changed:Boolean = updateButton("Accept", acceptText, acceptVisible);
             changed = updateButton("Cancel", backText, !busy) || changed;
-            changed = updateButton("YButton", !reporting ? tr("buttons.reset") :
-                tr(issueDetails.detailsExpanded ? "buttons.hideDetails" : "buttons.showDetails"), resetVisible) || changed;
-            changed = updateButton("XButton", !reporting ? tr("buttons.clearBinding") :
-                tr(issueDetails.detailsExpanded && issueDetails.atEnd ? "buttons.copyDetails" : "buttons.scroll"), clearVisible) || changed;
+            changed = updateButton("YButton", reporting ?
+                tr(issueDetails.detailsExpanded ? "buttons.hideDetails" : "buttons.showDetails") :
+                profiling ? tr("profiles.updateButton") : tr("buttons.reset"), resetVisible) || changed;
+            changed = updateButton("XButton", reporting ?
+                tr(issueDetails.detailsExpanded && issueDetails.atEnd ? "buttons.copyDetails" : "buttons.scroll") :
+                profiling ? tr("profiles.deleteButton") : tr("buttons.clearBinding"), clearVisible) || changed;
             var pages:Boolean = !captureRow && !busy && !searching() && !editing;
             changed = updateButton("LShoulder", tr("buttons.previousPage"), pages) || changed;
             changed = updateButton("RShoulder", tr("buttons.nextPage"), pages) || changed;
@@ -1072,6 +1149,11 @@ package
             }
             if (inlineSetting(row) && NumericSetting.isSlider(row)) { finishValue(); return; }
             if (issuesPage()) { openIssueModPage(row); return; }
+            if (profilesPage()) {
+                if (row.type == "profileNew") beginNewProfile();
+                else if (row.type == "profile") requestLoadProfile(row);
+                return;
+            }
             if (launcherPage()) {
                 if (row.more) launcher.toggleExpanded();
                 else if (row.bindingSource) openEntry({kind:"page", id:"bindings", bindingSource:row.bindingSource});
@@ -1098,6 +1180,10 @@ package
             var row:Object = current();
             if (searching() || editingString() || confirmingAction() || row && row.type == "action") return;
             if (issuesPage()) { issueDetails.toggleDetails(); return; }
+            if (profilesPage()) {
+                if (row && row.type == "profile") requestUpdateProfile(row);
+                return;
+            }
             if (captureRow || bindingBusy() || closing || refreshing || requestedRefresh || settingsList.dragging || !canResetSetting(row)) return;
             activationFrame = frame;
             // Equal values can still have a saved override that reset must remove.
@@ -1197,8 +1283,135 @@ package
         private function finishActionConfirmation(row:Object, run:Boolean):void
         {
             deferInput(); activationFrame = frame;
+            if (row && row.profileOp) {
+                if (!run) {
+                    setStatus(tr("actions.cancelled"));
+                    updateSelection();
+                    if (!modalBusy() && !searching()) menuStage.focus = focusTarget();
+                    return;
+                }
+                if (row.profileOp == "load") executeLoadProfile(row.profile);
+                else if (row.profileOp == "update") executeUpdateProfile(row.profile);
+                else if (row.profileOp == "delete") executeDeleteProfile(row.profile);
+                if (!modalBusy() && !searching()) menuStage.focus = focusTarget();
+                return;
+            }
             if (run) invokeAction(row);
             else { refresh(); setStatus(tr("actions.cancelled")); }
+        }
+        private function beginNewProfile():void
+        {
+            if (nav.focused) focusNav(false);
+            stringEditor.open({value:"", maxLength:64, requireNonEmpty:true, editorLabel:tr("profiles.nameLabel"),
+                editorInset:22, emptyError:tr("profiles.invalidName"), onSave:saveNewProfile}, frame);
+            updateSelection();
+            setStatus(tr("profiles.nameHint"));
+        }
+        private function saveNewProfile(name:String, bytes:int):Object
+        {
+            var result:Object = BGSCodeObj.saveProfile ?
+                BGSCodeObj.saveProfile(name, Number(bytes), gameplayPublished() ? gameplayOptions.snapshotJson() : "") : null;
+            if (result && result.ok) {
+                profilesDirty = true;
+                pendingProfileSelectId = String(result.id || "");
+                pendingProfileStatus = gameplayPublished() ? tr("profiles.saved", {name:String(result.name)}) :
+                    tr("profiles.savedModOnly", {name:String(result.name)});
+                pendingProfileError = false;
+            }
+            return result;
+        }
+        private function requestLoadProfile(profile:Object):void
+        {
+            if (!profile) return;
+            menuStage.focus = null;
+            actionConfirmation.open({profileOp:"load", profile:profile, title:String(profile.name),
+                confirmLabel:tr("profiles.loadButton"), confirmation:tr("profiles.confirmLoad", {name:String(profile.name)})}, actionAcceptHeld);
+            syncInput();
+        }
+        private function requestUpdateProfile(profile:Object):void
+        {
+            if (!profile) return;
+            menuStage.focus = null;
+            actionConfirmation.open({profileOp:"update", profile:profile, title:String(profile.name),
+                confirmLabel:tr("profiles.updateButton"),
+                confirmation:tr(gameplayPublished() ? "profiles.confirmUpdate" : "profiles.confirmUpdateMainMenu", {name:String(profile.name)})}, actionAcceptHeld);
+            syncInput();
+        }
+        private function requestDeleteProfile(profile:Object):void
+        {
+            if (!profile) return;
+            menuStage.focus = null;
+            actionConfirmation.open({profileOp:"delete", profile:profile, title:String(profile.name),
+                confirmLabel:tr("profiles.deleteButton"), confirmation:tr("profiles.confirmDelete", {name:String(profile.name)})}, actionAcceptHeld);
+            syncInput();
+        }
+        private function executeLoadProfile(profile:Object):void
+        {
+            var result:Object = BGSCodeObj.loadProfile ? BGSCodeObj.loadProfile(profile.id) : null;
+            if (!result || !result.ok) {
+                setStatus(result && result.error ? String(result.error) : tr("profiles.loadFailed"), true);
+                updateSelection();
+                return;
+            }
+            var gpEntries:Array = result.gameplayOptions as Array || [];
+            var gp:Object = {available:gameplayPublished(), applied:0, unchanged:0, skipped:0, failed:0};
+            if (gpEntries.length > 0) {
+                if (gameplayPublished()) gp = gameplayOptions.applyBatch(gpEntries);
+                else { gp.available = false; gp.skipped = gpEntries.length; }
+            }
+            var name:String = String(result.name || profile.name);
+            var appliedSettings:int = int(result.appliedSettings);
+            var appliedGameplay:int = int(gp.applied);
+            var skippedTotal:int = int(result.skippedSettings) + (gp.available ? int(gp.skipped) : 0);
+            var failedTotal:int = int(result.failedMods) + int(gp.failed);
+            var statusMessage:String;
+            var isError:Boolean = false;
+            if (failedTotal > 0) {
+                statusMessage = tr("profiles.loadedPartialFailure", {name:name});
+                isError = true;
+            } else if (!gp.available && gpEntries.length > 0) {
+                statusMessage = tr("profiles.loadedMainMenu", {name:name, settings:appliedSettings});
+            } else if (appliedSettings == 0 && appliedGameplay == 0 && skippedTotal == 0) {
+                statusMessage = tr("profiles.loadedNoChanges", {name:name});
+            } else if (skippedTotal > 0) {
+                statusMessage = tr("profiles.loadedWithSkipped", {name:name, settings:appliedSettings, gameplay:appliedGameplay, skipped:skippedTotal});
+            } else {
+                statusMessage = tr("profiles.loaded", {name:name, settings:appliedSettings, gameplay:appliedGameplay});
+            }
+            if (appliedSettings > 0 || appliedGameplay > 0) {
+                pageDataChanged = true;
+                refresh(true);
+            } else {
+                updateSelection();
+            }
+            setStatus(statusMessage, isError);
+        }
+        private function executeUpdateProfile(profile:Object):void
+        {
+            var result:Object = BGSCodeObj.updateProfile ?
+                BGSCodeObj.updateProfile(profile.id, gameplayPublished() ? gameplayOptions.snapshotJson() : "") : null;
+            if (!result || !result.ok) {
+                setStatus(result && result.error ? String(result.error) : tr("profiles.saveFailed"), true);
+                updateSelection();
+                return;
+            }
+            var name:String = String(result.name || profile.name);
+            profilesDirty = true;
+            populate(true); updateNav();
+            setStatus(result.preservedGameplay ? tr("profiles.updatedPreservedGameplay", {name:name}) : tr("profiles.updatedStatus", {name:name}));
+        }
+        private function executeDeleteProfile(profile:Object):void
+        {
+            var result:Object = BGSCodeObj.deleteProfile ? BGSCodeObj.deleteProfile(profile.id) : null;
+            if (!result || !result.ok) {
+                setStatus(result && result.error ? String(result.error) : tr("profiles.deleteFailed"), true);
+                updateSelection();
+                return;
+            }
+            var name:String = String(result.name || profile.name);
+            profilesDirty = true;
+            populate(true); updateNav();
+            setStatus(tr("profiles.deleted", {name:name}));
         }
         private function invokeAction(row:Object):void
         {
@@ -1217,6 +1430,16 @@ package
         private function stringFinished(cancel:Boolean):void
         {
             deferInput(); activationFrame = frame;
+            if (profilesPage()) {
+                populate(true); updateNav();
+                if (!cancel && pendingProfileStatus) {
+                    setStatus(pendingProfileStatus, pendingProfileError);
+                    pendingProfileStatus = ""; pendingProfileError = false;
+                } else {
+                    setStatus(cancel ? tr("actions.cancelled") : tr("menu.autoSave"));
+                }
+                return;
+            }
             refresh();
             setStatus(cancel ? tr("strings.unchanged") : tr("menu.autoSave"));
         }
@@ -1297,7 +1520,7 @@ package
         // The press selected the row. Only a click on its value control should change it.
         private function clickSetting(event:MouseEvent):void
         {
-            if (!modID || !initialized || closing || refreshing || requestedRefresh || settingsList.dragging || modalBusy()) return;
+            if ((!modID && !profilesPage()) || !initialized || closing || refreshing || requestedRefresh || settingsList.dragging || modalBusy()) return;
             var entry:DisplayObject = entryOf(event.target as DisplayObject);
             if (!entry) return;
             var item:Object = options.GetDataForEntry(Object(entry).itemIndex);
@@ -1336,8 +1559,8 @@ package
             var entry:DisplayObject = entryOf(target);
             var inlinePress:Boolean = false;
             if (event.type == MouseEvent.MOUSE_DOWN && target) {
-                var item:Object = modID && entry ? options.GetDataForEntry(Object(entry).itemIndex) : null;
-                inlinePress = item && item.row.editable && inlineSetting(item.row);
+                var item:Object = (modID || profilesPage()) && entry ? options.GetDataForEntry(Object(entry).itemIndex) : null;
+                inlinePress = modID && item && item.row.editable && inlineSetting(item.row);
                 mouseSelectOnly = Boolean(item && !inlinePress && (nav.focused || options.selectedIndex != Object(entry).itemIndex));
                 // Pressing anywhere on the page moves focus there; the footer buttons act on either.
                 if (nav.contains(target)) { focusNav(true); return; }
@@ -1405,7 +1628,7 @@ package
             if (nav.focused) return;
             var row:Object = current();
             if (event.keyCode == Keyboard.B) reset();
-            else if (event.keyCode == Keyboard.X && (issuesPage() || row && (row.type == "key" || row.type == "hotkey"))) clearBinding();
+            else if (event.keyCode == Keyboard.X && (issuesPage() || profilesPage() || row && (row.type == "key" || row.type == "hotkey"))) clearBinding();
             else if (issuesPage() && (input == "PageUp" || input == "PageDown")) issueDetails.scroll(input == "PageUp" ? -360 : 360);
             else if (input == "Left" || input == "Right") {
                 if (modID && row && row.editable) {
@@ -1459,6 +1682,7 @@ package
                 return true;
             }
             if (bindingsPage() && navigateBindings(name, pressed)) return true;
+            if (profilesPage() && name == "Left") { if (pressed) focusNav(true); return true; }
             return false;
         }
         private function keyboardName(code:uint):String
@@ -1539,6 +1763,11 @@ package
                 if (!issueDetails.detailsExpanded) issueDetails.scrollOn();
                 else if (issueDetails.atEnd) copyIssue(current());
                 else issueDetails.scroll(240);
+                return;
+            }
+            if (profilesPage()) {
+                var profile:Object = current();
+                if (profile && profile.type == "profile") requestDeleteProfile(profile);
                 return;
             }
             var row:Object = current();

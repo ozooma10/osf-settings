@@ -6,7 +6,7 @@ target("osfsettings-test-core")
     add_rules("osfsettings.localization")
     add_includedirs("../src", "../build/generated", { public = true })
     add_packages("nlohmann_json", { public = true })
-    add_files("../src/Settings/*.cpp|SettingsService.cpp", "../src/Persistence/AtomicFile.cpp",
+    add_files("../src/Settings/*.cpp|SettingsService.cpp|ProfileStore.cpp", "../src/Persistence/AtomicFile.cpp",
         "../src/Menu/FloatSlider.cpp", "../src/Diagnostics/*.cpp")
 target_end()
 
@@ -15,7 +15,7 @@ target("osfsettings-test-services")
     set_default(false)
     set_group("tests/support")
     add_deps("osfsettings-test-core", "commonlibsf", { public = true })
-    add_files("../src/Settings/SettingsService.cpp", "../src/API/*.cpp", "../src/Actions/*.cpp",
+    add_files("../src/Settings/SettingsService.cpp", "../src/Settings/ProfileStore.cpp", "../src/API/*.cpp", "../src/Actions/*.cpp",
         "../src/Launcher/LauncherService.cpp", "../src/Input/KeyNames.cpp", "../src/Input/KeyCapture.cpp",
         "../src/Input/HotkeyInputState.cpp", "../src/Input/KeyActions.cpp", "../src/Input/ContextHotkeys.cpp", "../src/Input/BSInputEventUserStandalone.cpp",
         "../src/Papyrus/Actions.cpp", "../src/Papyrus/Values.cpp", "../src/Papyrus/Subscriptions.cpp",
@@ -54,6 +54,9 @@ test_target("osfsettings-security-tests", "settings")
 
 test_target("osfsettings-service-tests", "settings", true)
     add_files("native/service_tests.cpp")
+
+test_target("osfsettings-profile-tests", "settings", true)
+    add_files("profile_tests.cpp")
 
 test_target("osfsettings-providers-tests", "settings", true)
     add_files("providers_api_tests.cpp")

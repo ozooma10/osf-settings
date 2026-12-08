@@ -18,6 +18,7 @@ package
         private var finished:Function;
         private var openedFrame:int;
         private var confirmHeld:Boolean;
+        private var inset:Number = 0;
 
         public function StringSetting(code:Object, onFinished:Function)
         {
@@ -45,8 +46,12 @@ package
 
         public function applyPalette():void
         {
+            var width:Number = MenuStyle.DETAIL_WIDTH - inset * 2;
+            x = MenuStyle.DETAIL_X + inset;
+            label.width = feedback.width = width;
+            input.width = width - 16;
             graphics.clear();
-            graphics.lineStyle(1, MenuPalette.active.line); graphics.drawRect(0, 26, MenuStyle.DETAIL_WIDTH, MenuStyle.DETAIL_BODY_SIZE + 22);
+            graphics.lineStyle(1, MenuPalette.active.line); graphics.drawRect(0, 26, width, MenuStyle.DETAIL_BODY_SIZE + 22);
             input.textColor = MenuPalette.active.text;
             label.textColor = MenuPalette.active.muted;
             feedback.textColor = feedbackError ? MenuPalette.active.accent : MenuPalette.active.muted;
@@ -56,7 +61,10 @@ package
         {
             bridge.textInput(true);
             row = value; visible = true; openedFrame = frame; confirmHeld = false;
-            MenuStyle.setText(input, String(row.value));
+            inset = Number(row.editorInset || 0);
+            applyPalette();
+            MenuStyle.setText(label, String(row.editorLabel || tr("strings.edit")));
+            MenuStyle.setText(input, String(row.value || ""));
             stage.focus = input; input.setSelection(0, input.length); changed();
         }
         public function close():void
@@ -73,14 +81,19 @@ package
         public function save(frame:int):void
         {
             if (!visible || frame <= openedFrame + 1) return;
+            var value:String = input.text;
+            if (row.requireNonEmpty && value.replace(/^[\s]+|[\s]+$/g, "") == "") {
+                showError(String(row.emptyError || tr("strings.invalid")));
+                stage.focus = input; return;
+            }
             if (!valid) {
                 showError(tr("strings.limit", {limit:row.maxLength}));
                 stage.focus = input; return;
             }
-            var value:String = input.text;
-            var result:Object = bridge.setString(row.mod, row.key, value, Number(byteLength(value)));
+            var result:Object = row.onSave ? row.onSave(value, byteLength(value)) :
+                bridge.setString(row.mod, row.key, value, Number(byteLength(value)));
             if (!result || !result.ok) {
-                showError(result ? result.error : tr("errors.saveText"));
+                showError(result && result.error ? result.error : tr("errors.saveText"));
                 stage.focus = input; return;
             }
             finish(false);

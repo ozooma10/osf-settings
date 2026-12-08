@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <utility>
 
 namespace OSFSettings
@@ -186,6 +187,59 @@ namespace OSFSettings
             return { { std::move(error), Error::SaveFailed } };
         }
         return { { {}, Error::None, changed }, std::move(proposed), affectsBindings };
+    }
+
+    SettingsStore::SavedBatch SettingsStore::SaveBatch(const Record& record, const nlohmann::json& incoming) const
+    {
+        SavedBatch output;
+        if (!incoming.is_object()) return output;
+        const auto& mod = m_mods[record.position];
+        const auto provider = m_providers.find(mod.schema.id);
+        std::optional<SettingValues> proposed;
+        for (const auto& [key, raw] : incoming.items()) {
+            const auto* setting = record.keys.Find(mod.schema, key);
+            if (!setting) {
+                ++output.result.skipped;
+                continue;
+            }
+            const auto decoded = SettingsJson::DecodeValue(raw, *setting);
+            if (!decoded || !IsValidValue(*setting, *decoded)) {
+                ++output.result.skipped;
+                continue;
+            }
+            const auto current = Setting{ mod, *setting }.Value();
+            if (current == *decoded) {
+                ++output.result.unchanged;
+                continue;
+            }
+            if (!proposed) proposed = mod.values;
+            proposed->insert_or_assign(setting->key, *decoded);
+            output.changedKeys.push_back(setting->key);
+            ++output.result.applied;
+            if (std::holds_alternative<KeyDefinition>(setting->definition)) {
+                output.affectsBindings = true;
+            }
+        }
+        if (!proposed) return output;
+
+        std::string error;
+        bool saved{};
+        try {
+            saved = provider != m_providers.end() ? provider->second.save(*proposed) :
+                SettingsJson::SaveValues(m_valuesDir / (mod.schema.id + ".json"), *proposed, error);
+        } catch (const std::exception& ex) {
+            error = ex.what();
+            saved = false;
+        }
+        if (!saved) {
+            output.result.saveFailed = true;
+            output.result.applied = 0;
+            output.changedKeys.clear();
+            output.result.error = error.empty() ? "settings provider could not save " + mod.schema.id : std::move(error);
+            return output;
+        }
+        output.values = std::move(proposed);
+        return output;
     }
 
     SettingsStore::SetResult SettingsStore::Edit(std::string_view mod, std::optional<std::string_view> key, std::optional<SettingValue> value)
