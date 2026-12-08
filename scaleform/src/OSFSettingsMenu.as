@@ -120,6 +120,7 @@ package
         private var sliderControl:Object;
         private var sliderHeld:Boolean;
         private var sliderOriginal:*;
+        private var readoutPressRow:Object;
         private var mouseSelectOnly:Boolean = false;
         private var captureRow:Object;
         private var captureBinding:MovieClip;
@@ -1434,6 +1435,7 @@ package
         }
         private function beginNumber(row:Object):void
         {
+            activationFrame = frame;
             commitSlider();
             stringEditor.open(row, frame);
             updateSelection();
@@ -1548,11 +1550,15 @@ package
             }
             // Row labels only select. Clicking a slider drags it; clicking its readout opens numeric entry.
             if (NumericSetting.isSlider(item.row)) {
+                var pressedReadout:Boolean = readoutPressRow == item.row;
+                readoutPressRow = null;
                 if (!MovieClip(Object(entry).Slider_mc).contains(event.target as DisplayObject)) {
                     event.stopImmediatePropagation();
-                    var valueX:Number = entry.globalToLocal(new Point(event.stageX, event.stageY)).x;
-                    if (valueX >= MenuStyle.CONTROL_X + MenuStyle.SLIDER_WIDTH && valueX <= MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH) {
-                        beginNumber(item.row);
+                    if (pressedReadout) {
+                        var valueX:Number = entry.globalToLocal(new Point(event.stageX, event.stageY)).x;
+                        if (valueX >= MenuStyle.CONTROL_X + MenuStyle.SLIDER_WIDTH && valueX <= MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH) {
+                            beginNumber(item.row);
+                        }
                     }
                 }
                 return;
@@ -1577,6 +1583,7 @@ package
             var entry:DisplayObject = entryOf(target);
             var inlinePress:Boolean = false;
             if (event.type == MouseEvent.MOUSE_DOWN && target) {
+                readoutPressRow = null;
                 var item:Object = (modID || profilesPage()) && entry ? options.GetDataForEntry(Object(entry).itemIndex) : null;
                 inlinePress = modID && item && item.row.editable && inlineSetting(item.row);
                 mouseSelectOnly = Boolean(item && !inlinePress && (nav.focused || options.selectedIndex != Object(entry).itemIndex));
@@ -1594,9 +1601,15 @@ package
             if (entry) options.selectedIndex = Object(entry).itemIndex;
             // Start editing before the slider receives this same mouse-down.
             if (inlinePress && !editingValue()) beginValueEditing();
-            if (inlinePress && editingValue() && NumericSetting.isSlider(item.row) &&
-                MovieClip(Object(entry).Slider_mc).contains(target)) {
-                beginSliderHold(item.row, Object(entry).Slider_mc, false);
+            if (inlinePress && editingValue() && NumericSetting.isSlider(item.row)) {
+                if (MovieClip(Object(entry).Slider_mc).contains(target)) {
+                    beginSliderHold(item.row, Object(entry).Slider_mc, false);
+                } else {
+                    var pressX:Number = entry.globalToLocal(new Point(event.stageX, event.stageY)).x;
+                    if (pressX >= MenuStyle.CONTROL_X + MenuStyle.SLIDER_WIDTH && pressX <= MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH) {
+                        readoutPressRow = item.row;
+                    }
+                }
             }
             if (event.type == MouseEvent.MOUSE_DOWN && mouseSelectOnly) event.stopImmediatePropagation();
         }
@@ -1789,8 +1802,8 @@ package
                 return;
             }
             var row:Object = current();
-            if (modID && !nav.focused && !launcherPage() && !captureRow && !bindingBusy() &&
-                !closing && !refreshing && !requestedRefresh && !settingsList.dragging && NumericSetting.isSlider(row)) {
+            if (modID && !nav.focused && !launcherPage() && !captureRow && !bindingBusy() && !inputCoolingDown() &&
+                activationFrame != frame && !closing && !refreshing && !requestedRefresh && !settingsList.dragging && NumericSetting.isSlider(row)) {
                 beginNumber(row);
                 return;
             }
@@ -1847,6 +1860,7 @@ package
         }
         private function focusLost(event:Event):void
         {
+            readoutPressRow = null;
             commitSlider();
             issueDetails.cancelInteraction();
             finishValue();

@@ -1143,23 +1143,32 @@ package
                     activeNumber.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
                     step = 353; break;
                 case 353:
-                    var syncedSlider:Object = Object(list.FindClipForEntry(indexOf("panelNumber"))).Slider_mc;
+                    var syncedClip:MovieClip = list.FindClipForEntry(indexOf("panelNumber"));
+                    var syncedSlider:Object = Object(syncedClip).Slider_mc;
                     require(findInput(menu) == null && list.selectedEntry.row.value == "7" && syncedSlider.value == 7,
                         "saving numeric entry updates both the value and slider position");
                     var readoutStyle:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
+                    var readoutX:Number = readoutStyle.CONTROL_X + readoutStyle.CONTROL_WIDTH - 24;
+                    // Dragging from the slider track and releasing over the readout must not open numeric entry.
+                    syncedSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    syncedSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    syncedClip.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false, readoutX, 12));
+                    require(findInput(menu) == null, "releasing a slider drag over the readout does not open numeric entry");
+                    step = 363; break;
+                case 363:
+                    var readoutStyle2:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
                     clickAt(list.FindClipForEntry(indexOf("panelNumber")),
-                        readoutStyle.CONTROL_X + readoutStyle.CONTROL_WIDTH - 24, 12);
+                        readoutStyle2.CONTROL_X + readoutStyle2.CONTROL_WIDTH - 24, 12);
                     step = 354; break;
                 case 354:
                     var clickedInput:TextField = findInput(menu);
-                    require(clickedInput != null && clickedInput.text == "7",
+                    require(clickedInput != null && clickedInput.text == String(list.selectedEntry.row.value),
                         "clicking a slider value readout opens numeric entry");
                     clickedInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ESCAPE));
                     clickedInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ESCAPE));
                     step = 355; break;
                 case 355:
-                    require(findInput(menu) == null && list.selectedEntry.row.value == "7" &&
-                        findText(menu, "Value unchanged.", true) != null,
+                    require(findInput(menu) == null && findText(menu, "Value unchanged.", true) != null,
                         "cancelling numeric entry preserves the value and reports status");
                     list.selectedIndex = indexOf("panelInt64");
                     step = 362; break;

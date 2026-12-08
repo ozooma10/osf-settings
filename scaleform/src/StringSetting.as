@@ -19,6 +19,7 @@ package
         private var openedFrame:int;
         private var confirmHeld:Boolean;
         private var inset:Number = 0;
+        private var numericHint:String = "";
 
         public function StringSetting(code:Object, onFinished:Function)
         {
@@ -65,6 +66,7 @@ package
             row = value; visible = true; openedFrame = frame; confirmHeld = false;
             inset = Number(row.editorInset || 0);
             var numeric:Boolean = numericMode();
+            numericHint = numeric ? NumericSetting.inputHint(row) : "";
             input.restrict = numeric ? (row.type == "int" ? "0-9\\-+ " : "0-9\\-+.eE ") : null;
             applyPalette();
             MenuStyle.setText(label, String(row.editorLabel || tr("strings.edit")));
@@ -75,6 +77,7 @@ package
         {
             if (!visible) return;
             row = null; visible = false; confirmHeld = false;
+            numericHint = "";
             input.restrict = null;
             bridge.textInput(false);
         }
@@ -163,7 +166,7 @@ package
                 var parsed:Object = NumericSetting.parse(row, input.text);
                 feedbackError = !parsed.ok;
                 feedback.textColor = !feedbackError ? MenuPalette.active.muted : MenuPalette.active.accent;
-                MenuStyle.setText(feedback, parsed.ok ? NumericSetting.inputHint(row) : parsed.error);
+                MenuStyle.setText(feedback, parsed.ok ? numericHint : parsed.error);
                 return;
             }
             var bytes:int = byteLength(input.text);

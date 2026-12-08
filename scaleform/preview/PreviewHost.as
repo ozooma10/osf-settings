@@ -139,7 +139,7 @@ package
                     minimum:String(row.@minimum), maximum:String(row.@maximum), value:value, defaultValue:value, options:choices,
                     valueName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
                     defaultName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
-                    decimals:int(row.@decimals), sliderMinimum:Number(row.@sliderMinimum), sliderMaximum:Number(row.@sliderMaximum),
+                    decimals:row.@decimals.length() ? int(row.@decimals) : -1, sliderMinimum:Number(row.@sliderMinimum), sliderMaximum:Number(row.@sliderMaximum),
                     sliderStep:Number(row.@sliderStep), sliderScale:Number(row.@sliderScale), sliderSteps:Number(row.@sliderSteps)});
             }
             loadNext();
@@ -519,7 +519,7 @@ package
         {
             for each (var row:Object in rows) {
                 if (row.mod == mod && row.key == key && row.type == "float" && row.editable && isFinite(value) &&
-                    (row.minimum == "" || value >= Number(row.minimum)) && (row.maximum == "" || value <= Number(row.maximum))) {
+                    (row.minimum === "" || value >= Number(row.minimum)) && (row.maximum === "" || value <= Number(row.maximum))) {
                     row.value = value; trace("[preview] " + mod + "/" + key + " = " + value);
                     return {ok:true, error:""};
                 }
