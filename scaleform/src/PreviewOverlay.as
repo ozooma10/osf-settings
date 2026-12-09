@@ -50,7 +50,6 @@ package
         private var hoveredButton:Sprite;
         private var acceptBlocked:Boolean = false;
         private var acceptDown:Boolean = false;
-        private var xDown:Boolean = false;
         private var onClosed:Function;
         private var onApply:Function;
 
@@ -192,7 +191,6 @@ package
             hoveredButton = null;
             acceptBlocked = acceptHeld;
             acceptDown = false;
-            xDown = false;
             MenuStyle.fit(heading, String(row.title || ""));
             visible = true;
             layout();
@@ -216,7 +214,7 @@ package
             selected = 0;
             hoveredChoice = -1;
             hoveredButton = null;
-            acceptBlocked = acceptDown = xDown = false;
+            acceptBlocked = acceptDown = false;
             previewImage.clear();
             if (onClosed != null) onClosed();
         }
@@ -234,9 +232,6 @@ package
             if (!visible) return false;
             if (name == "Cancel") {
                 if (!pressed) close();
-            } else if (name == "XButton") {
-                if (pressed) xDown = true;
-                else if (xDown) { xDown = false; close(); }
             } else if (name == "Accept") {
                 if (pressed) { if (!acceptBlocked) acceptDown = true; }
                 else {

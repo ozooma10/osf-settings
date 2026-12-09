@@ -1398,6 +1398,9 @@ package
                     overlay = findNamed(menu, "previewOverlay");
                     require(list.selectedEntry.row.value == "maximum" && overlay.visible,
                         "Accept in enlarged preview applies the previewed choice and keeps the overlay open");
+                    userEvent("XButton");
+                    require(overlay.visible && overlay.selectedIndex == 2 && list.selectedEntry.row.value == "maximum",
+                        "XButton in enlarged preview neither closes it nor changes the setting");
                     userEvent("Cancel"); break;
                 case 378:
                     overlay = findNamed(menu, "previewOverlay");
