@@ -21,6 +21,18 @@ option("test_harness")
     set_description("Expose passive local testing observations; normal input remains active")
 option_end()
 
+option("test_asan")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Build desktop unit tests and CommonLibSF with MSVC AddressSanitizer (never install)")
+option_end()
+
+if has_config("test_asan") then
+    set_policy("build.sanitizer.address", true)
+    add_cxxflags("/bigobj")
+    add_ldflags("/INCREMENTAL:NO", { force = true })
+end
+
 -- Generate build/generated/English.{h,as} from the shipped catalog and fail on string keys missing from it. The script only rewrites outputs that changed.
 rule("osfsettings.localization")
     before_build(function(target)
@@ -33,6 +45,9 @@ includes("tests", "examples", "tools")
 -- define targets
 target("OSF Settings")
     set_basename("OSFSettings")
+    if has_config("test_asan") then
+        set_values("commonlib.plugin.install", false)
+    end
     add_rules("commonlibsf.plugin", {
         name = "OSF Settings",
         author = "ozooma10",

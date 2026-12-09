@@ -110,6 +110,20 @@ test_target("osfsettings-diagnostics-api-tests", "diagnostics", true)
 test_target("osfsettings-hotkey-block-tests", "input", true)
     add_files("hotkey_block_tests.cpp")
 
+test_target("osfsettings-hook-teardown-tests", "input", true)
+    add_files("hook_teardown_tests.cpp")
+
+test_target("osfsettings-menu-abi-tests", "menu", true)
+    add_defines("NOMINMAX")
+    add_forceincludes("SFSE/SFSE.h")
+    add_files("menu_factory_abi_tests.cpp",
+        "../src/Menu/OSFSettingsMenu.cpp", "../src/Menu/SettingRow.cpp", "../src/Menu/ModPage.cpp",
+        "../src/Menu/GameplayOptionCommit.cpp", "../src/Menu/Clipboard.cpp",
+        "../src/Input/NativeBindingEditor.cpp", "../src/Input/BindingSnapshot.cpp",
+        "../src/Input/NativeHotkeys.cpp", "../src/Input/HotkeyBindingMigration.cpp",
+        "../src/Core/Runtime.cpp", "../src/Core/Localization.cpp", "../src/Utils/Paths.cpp")
+    add_syslinks("user32", "ole32", "shlwapi")
+
 -- Callback state has no engine dependency.
 target("osfsettings-hotkey-callback-tests")
     set_kind("binary")

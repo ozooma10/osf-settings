@@ -185,6 +185,58 @@ int main()
         check(gameplayChecks == 2 && order == "ABABC"); // New observers wait for the next press.
         check(actions.Unsubscribe(first) && actions.Unsubscribe(second) && actions.Unsubscribe(late));
 
+        // Regression: emptying all listeners inside a key callback must not leave stale tokens in m_byKey.
+        unsigned drainCalls{};
+        std::uint64_t drainA{}, drainB{};
+        drainA = actions.Subscribe("late.keys", "first", [&] {
+            ++drainCalls;
+            check(actions.Unsubscribe(drainA));
+            check(actions.Unsubscribe(drainB));
+        });
+        drainB = actions.Subscribe("late.keys", "first", [&] { ++drainCalls; });
+        actions.Process(65);
+        actions.Process(65);
+        check(drainCalls == 1);
+
+        // Concurrent stress: hammer Process() while another thread rapidly subscribes,
+        // unsubscribes (including emptying all listeners), and rebinds the same key.
+        {
+            std::atomic_bool running{ true };
+            std::atomic_uint64_t stressHits{};
+            std::atomic_bool readerFailed{};
+            auto reader = std::async(std::launch::async, [&] {
+                try {
+                    while (running.load(std::memory_order_relaxed)) {
+                        actions.Process(65, [] { return true; });
+                        actions.Process(66, [] { return true; });
+                    }
+                } catch (...) {
+                    readerFailed.store(true, std::memory_order_release);
+                }
+            });
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+            std::uint32_t iteration{};
+            while (std::chrono::steady_clock::now() < until) {
+                const auto a = actions.Subscribe("late.keys", "first", [&] {
+                    stressHits.fetch_add(1, std::memory_order_relaxed);
+                });
+                const auto b = actions.Subscribe("late.keys", "second", [&] {
+                    stressHits.fetch_add(1, std::memory_order_relaxed);
+                });
+                if ((iteration & 7u) == 0u) {
+                    const std::uint32_t targetKey = (iteration & 8u) ? 66u : 65u;
+                    check(settings.SetKey("late.keys", "second", targetKey) == Status::Ok);
+                }
+                check(actions.Unsubscribe(a));
+                check(actions.Unsubscribe(b));
+                ++iteration;
+            }
+            running.store(false, std::memory_order_relaxed);
+            reader.get();
+            check(!readerFailed.load(std::memory_order_acquire) && iteration > 0);
+            check(settings.SetKey("late.keys", "second", 65) == Status::Ok);
+        }
+
         std::promise<void> entered, release, retiring;
         auto released = release.get_future();
         const auto waiting = actions.Subscribe("late.keys", "first", [&] { entered.set_value(); released.wait(); });
