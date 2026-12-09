@@ -59,6 +59,9 @@ package
         private var panelBaseline:int = 0;
         private var modPageRows:Function;
         private var launchedInterface:String = "";
+        private var previewBridge:Object;
+        private var previewFixtureRows:Array;
+        private var previewFixtureRev:int = 0;
 
         public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean, screen:String)
         {
@@ -86,6 +89,7 @@ package
             if (screen == "contextual-bindings") return 310;
             if (screen.indexOf("issue") == 0) return 53;
             if (screen.indexOf("profile") == 0) return 320;
+            if (screen.indexOf("setting-preview") == 0) return 370;
             if (screen.indexOf("home") == 0) return 54;
             if (screen == "action-confirmation" || screen == "mixed-controls") return 71;
             if (screen == "native-controls" || screen == "numeric-input") return 200;
@@ -1351,6 +1355,77 @@ package
                 case 331:
                     require(list.entryCount == 2 && findText(menu, "Deleted profile", true) != null,
                         "deleting a profile removes it from the list");
+                    startPreviewFixture();
+                    findNamed(menu,"mod/design-preview").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    step = 370; break;
+                case 370:
+                    var previewDetails:Object = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewVisible && previewDetails.previewPath == "textures/preview/rt-off.dds" &&
+                        previewDetails.previewState == "loaded",
+                        "bool setting with per-value previews loads its initial preview image");
+                    userEvent("Right"); break;
+                case 371:
+                    require(footerShows("ENLARGE PREVIEW"), "XButton exposes Enlarge Preview on bool settings with previews");
+                    userEvent("Accept"); break;
+                case 372:
+                    userEvent("Accept"); break;
+                case 373:
+                    require(list.selectedEntry.row.value === true &&
+                        Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/rt-on.dds",
+                        "toggling a bool setting swaps its preview image");
+                    list.selectedIndex = indexOf("rtQuality"); break;
+                case 374:
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewVisible && previewDetails.previewPath == "textures/preview/gi-medium.dds" &&
+                        footerShows("ENLARGE PREVIEW"),
+                        "enum setting loads its active choice preview and exposes Enlarge Preview");
+                    capture("setting-preview");
+                    userEvent("XButton"); break;
+                case 375:
+                    var overlay:Object = findNamed(menu, "previewOverlay");
+                    require(overlay.visible && overlay.choiceCount == 3 && overlay.selectedIndex == 1 &&
+                        overlay.previewPath == "textures/preview/gi-medium.dds" && list.disableInput,
+                        "XButton opens the enlarged preview overlay at the active choice and blocks background input");
+                    userEvent("Right"); break;
+                case 376:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.selectedIndex == 2 && overlay.previewPath == "textures/preview/gi-maximum.dds" &&
+                        list.selectedEntry.row.value == "medium",
+                        "Right in enlarged preview compares the next choice without changing the saved value");
+                    capture("setting-preview-enlarged");
+                    userEvent("Accept"); break;
+                case 377:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(list.selectedEntry.row.value == "maximum" && overlay.visible,
+                        "Accept in enlarged preview applies the previewed choice and keeps the overlay open");
+                    userEvent("Cancel"); break;
+                case 378:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(!overlay.visible && !list.disableInput && menu.stage.focus == list &&
+                        Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-maximum.dds",
+                        "Cancel closes the preview overlay, restores focus, and keeps the details preview synced");
+                    list.selectedIndex = indexOf("rtExposure"); break;
+                case 379:
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewVisible && previewDetails.previewPath == "interface/preview/static.dds" &&
+                        footerShows("ENTER VALUE"),
+                        "slider settings keep XButton for Enter Value while displaying a static preview");
+                    findNamed(menu, "settingPreviewFrame").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true)); break;
+                case 380:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.visible && overlay.choiceCount == 1 && overlay.previewPath == "interface/preview/static.dds",
+                        "clicking the details preview enlarges a slider static preview");
+                    findNamed(menu, "previewOverlayBackdrop").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true)); break;
+                case 381:
+                    require(!Object(findNamed(menu, "previewOverlay")).visible,
+                        "clicking the dimmed backdrop closes the preview overlay");
+                    list.selectedIndex = indexOf("rtMissing"); break;
+                case 382:
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewVisible && previewDetails.previewState == "error" &&
+                        findText(DisplayObjectContainer(previewDetails), "Preview unavailable") != null,
+                        "missing preview files show Preview unavailable cleanly");
+                    restorePreviewFixture();
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 332; break;
                 case 332:
                     userEvent("Right"); list.selectedIndex = 0; step = 79; break;
@@ -1492,6 +1567,27 @@ package
             if (step == 226) return launcher.visible && launcher.count == 10;
             if (step == 212) return list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
                 list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
+            if (step == 370) return indexOf("rtReflections") >= 0 && Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 371) return !navFocused() && !list.disableInput;
+            if (step == 373) return list.selectedEntry && list.selectedEntry.row.value === true &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/rt-on.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 374) return list.selectedEntry && list.selectedEntry.row.key == "rtQuality" &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-medium.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 375) return Object(findNamed(menu, "previewOverlay")).visible &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 376) return Object(findNamed(menu, "previewOverlay")).previewPath == "textures/preview/gi-maximum.dds" &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 379) return list.selectedEntry && list.selectedEntry.row.key == "rtExposure" &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "interface/preview/static.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 380) return Object(findNamed(menu, "previewOverlay")).visible &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 382) return list.selectedEntry && list.selectedEntry.row.key == "rtMissing" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "error";
+            if (step == 332) return list.entryCount == 3 && list.selectedEntry && list.selectedEntry.row.mod == "design-preview" &&
+                list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
             return true;
         }
         private function loadingCaptionVisible():Boolean
@@ -1612,6 +1708,75 @@ package
             var bridge:Object = Object(menu).BGSCodeObj;
             for (var field:String in panelBridge) bridge[field] = panelBridge[field];
             panelRows = null; panelBridge = null;
+        }
+        private function startPreviewFixture():void
+        {
+            var bridge:Object = Object(menu).BGSCodeObj;
+            previewBridge = {getRows:bridge.getRows, revision:bridge.revision,
+                setBool:bridge.setBool, setEnum:bridge.setEnum, setInt:bridge.setInt};
+            var baseRows:Array = previewBridge.getRows();
+            var rtRows:Array = [
+                {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
+                    groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
+                    key:"rtReflections", type:"bool", title:"Ray-traced reflections",
+                    hint:"Render real-time ray-traced reflections on metallic and glass surfaces.",
+                    value:false, defaultValue:false, editable:true, defaultKnown:true,
+                    previewFalse:"textures/preview/rt-off.dds", previewTrue:"textures/preview/rt-on.dds"},
+                {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
+                    groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
+                    key:"rtQuality", type:"enum", title:"Global illumination quality",
+                    hint:"Choose how many indirect light bounces are computed each frame.",
+                    value:"medium", defaultValue:"medium", editable:true, defaultKnown:true,
+                    options:[
+                        {value:"less", label:"Less", preview:"textures/preview/gi-low.dds"},
+                        {value:"medium", label:"Medium", preview:"textures/preview/gi-medium.dds"},
+                        {value:"maximum", label:"Maximum", preview:"textures/preview/gi-maximum.dds"}
+                    ]},
+                {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
+                    groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
+                    key:"rtExposure", type:"int", title:"Exposure bias",
+                    hint:"Fine-tune highlight brightness. Click the preview image to inspect it full size.",
+                    value:"0", defaultValue:"0", minimum:"-5", maximum:"5", editable:true, defaultKnown:true,
+                    slider:true, sliderMinimum:-5, sliderMaximum:5, sliderStep:1, sliderScale:1, sliderSteps:11,
+                    preview:"interface/preview/static.dds"},
+                {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
+                    groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
+                    key:"rtMissing", type:"bool", title:"Missing preview fallback",
+                    hint:"Verifies graceful fallback when a preview asset is absent.",
+                    value:true, defaultValue:true, editable:true, defaultKnown:true,
+                    preview:"textures/preview/missing.dds"}
+            ];
+            previewFixtureRows = rtRows.concat(baseRows);
+            previewFixtureRev = 1;
+            bridge.getRows = function(scope:String = ""):Array {
+                var copies:Array = [];
+                for each (var row:Object in previewFixtureRows) {
+                    var copy:Object = {};
+                    for (var key:String in row) copy[key] = row[key];
+                    copies.push(copy);
+                }
+                return copies;
+            };
+            bridge.revision = function():String { return "preview-fixture:" + previewFixtureRev; };
+            var saveFixture:Function = function(mod:String, key:String, value:*):Object {
+                for each (var row:Object in previewFixtureRows) {
+                    if (row.mod == mod && row.key == key) {
+                        row.value = value;
+                        ++previewFixtureRev;
+                        return {ok:true, error:""};
+                    }
+                }
+                return {ok:false, error:"Unknown preview fixture setting."};
+            };
+            bridge.setBool = function(mod:String, key:String, value:Boolean):Object { return saveFixture(mod, key, value); };
+            bridge.setEnum = function(mod:String, key:String, value:String):Object { return saveFixture(mod, key, value); };
+            bridge.setInt = function(mod:String, key:String, value:String):Object { return saveFixture(mod, key, value); };
+        }
+        private function restorePreviewFixture():void
+        {
+            var bridge:Object = Object(menu).BGSCodeObj;
+            for (var field:String in previewBridge) bridge[field] = previewBridge[field];
+            previewFixtureRows = null; previewBridge = null;
         }
         private function checkLocalization():void
         {

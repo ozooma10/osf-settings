@@ -87,6 +87,52 @@ A `key` setting stores a value for your own input handler. Use [hotkeys](KEYBIND
 
 Add `"requires": "restart"` to show a restart notice. This is only a notice: values still save immediately, and your mod decides when to apply them.
 
+### Preview images
+
+Any setting can declare an optional `preview` image shown in the **Selected Setting** panel. Players can enlarge it (using the **Enlarge Preview** button or clicking the image) to inspect fine visual differences such as lighting or post-processing.
+
+For `bool` and `enum` settings, `preview` can map each value to its own image so the preview updates as the player switches choices and lets them compare values side-by-side in the enlarged view before applying:
+
+```json
+{
+  "key": "rtReflections",
+  "type": "bool",
+  "label": "Ray-traced reflections",
+  "default": false,
+  "preview": {
+    "false": "textures/mymod/rt_reflections_off.dds",
+    "true": "textures/mymod/rt_reflections_on.dds"
+  }
+},
+{
+  "key": "giQuality",
+  "type": "enum",
+  "label": "Global illumination quality",
+  "default": "medium",
+  "options": {
+    "less": "Less",
+    "medium": "Medium",
+    "maximum": "Maximum"
+  },
+  "preview": {
+    "less": "textures/mymod/gi_low.dds",
+    "medium": "textures/mymod/gi_medium.dds",
+    "maximum": "textures/mymod/gi_maximum.dds"
+  }
+}
+```
+
+Any setting type (`bool`, `int`, `float`, `enum`, `string`, `key`) also accepts a single path string for a static preview:
+
+```json
+"preview": "textures/mymod/exposure_guide.dds"
+```
+
+- **Paths & packaging**: Relative to `Data/`, starting with `textures/` or `interface/` and ending in `.dds` (case-insensitive, max 256 bytes, forward slashes or backslashes). Ship preview `.dds` files as loose files under `Data/` or inside a **General (`GNRL`)** `.ba2` archive (such as `MyMod - Main.ba2`); `DX10` texture archives (`- Textures.ba2`) are not readable by Scaleform's file loader.
+- **Per-value maps**: On `bool`, keys must be `"false"` and/or `"true"`. On `enum`, keys must match declared option values exactly (case-sensitive). Omitted values show no preview thumbnail. `type: "action"` does not support `preview`.
+- **DDS formats**: Starfield's Scaleform image reader supports legacy DDS (`DXT1`/BC1, `DXT3`/BC2, `DXT5`/BC3, uncompressed 32-bit RGBA / 24-bit RGB) and DX10-header **BC7**. Note that Starfield's UI DDS reader treats any `DX10` FourCC header unconditionally as BC7—if you export BC1/BC3/RGBA, use the legacy DDS header, or export BC7 (`BC7_UNORM` / `BC7_UNORM_SRGB`) with a DX10 header.
+- **Sizing**: Images scale to fit cleanly with letterboxing. A 16:9 aspect ratio (for example `1280×720` or `1920×1080`) fills both the details thumbnail and the enlarged view cleanly.
+
 ## C++ integration
 
 Add [OSFSettings.h](../sdk/OSFSettings.h) to your plugin's includes. Initialize the client at SFSE `kPostLoad` or later and check `IsReady()`. OSF Settings loads schemas and values and starts its services during its own plugin load callback. `kPostLoad` is the earliest point independent of plugin load order; `kPostPostLoad` is also valid but is not required. Game language has separate readiness: `GetLanguage()` can return `NotReady` until translation resources load.

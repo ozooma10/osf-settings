@@ -30,6 +30,7 @@ package
         private var profiles:Array = [];
         private var themeOptions:Array;
         private var themeColors:Dictionary;
+        private var previewUrls:Dictionary = new Dictionary();
         private var selectedTheme:String = "default";
         private var fontNames:Array = [];
         private var domain:ApplicationDomain;
@@ -111,6 +112,10 @@ package
             }
             for each (var library:XML in config.libraries.library) libraries.push(String(library.@url));
             for each (var font:XML in config.fonts.font) fontNames.push(String(font.@name));
+            previewUrls = new Dictionary();
+            for each (var preview:XML in config.previews.preview) {
+                previewUrls[String(preview.@path).split("\\").join("/").toLowerCase()] = String(preview.@url);
+            }
             for each (var row:XML in config.rows.row) {
                 if (String(row.@type) == "action") {
                     rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
@@ -127,7 +132,11 @@ package
                 else if (String(row.@type) == "int" || String(row.@type) == "enum" || String(row.@type) == "string") value = String(row.@value);
                 else value = String(row.@value) == "true";
                 var choices:Array = [];
-                for each (var option:XML in row.option) choices.push({value:String(option.@value), label:String(option.@label)});
+                for each (var option:XML in row.option) {
+                    var choice:Object = {value:String(option.@value), label:String(option.@label)};
+                    if (option.@preview.length()) choice.preview = String(option.@preview);
+                    choices.push(choice);
+                }
                 rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
                     page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
                     group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
@@ -137,6 +146,7 @@ package
                     slider:row.@slider.length() ? String(row.@slider) == "true" : undefined,
                     allowMouse:String(row.@allowMouse) == "true",
                     minimum:String(row.@minimum), maximum:String(row.@maximum), value:value, defaultValue:value, options:choices,
+                    preview:String(row.@preview), previewFalse:String(row.@previewFalse), previewTrue:String(row.@previewTrue),
                     valueName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
                     defaultName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
                     decimals:row.@decimals.length() ? int(row.@decimals) : -1, sliderMinimum:Number(row.@sliderMinimum), sliderMaximum:Number(row.@sliderMaximum),
@@ -212,6 +222,10 @@ package
                 beginKeyCapture:beginKeyCapture, pollKeyCapture:function():Object { return captureState; },
                 commitKeyCapture:commitKeyCapture, cancelKeyCapture:function():void { captureState.state = "idle"; },
                 previewKey:captureButton,
+                previewImageUrl:function(path:String):String {
+                    var normalized:String = String(path || "").split("\\").join("/").toLowerCase();
+                    return previewUrls[normalized] || "previews/missing.png";
+                },
                 previewBindingTitle:function(entry:Object):String { return nativeBindings.labels[entry.sInputName] || entry.sInputName; },
                 previewBindingCell:fitNativeBindingCell,
                 previewGamepad:publishGamepad,

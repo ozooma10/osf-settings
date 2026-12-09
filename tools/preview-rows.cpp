@@ -67,8 +67,11 @@ int wmain(int argc, wchar_t** argv)
                             },
                             [&](std::span<const OSFSettings::EnumOption> options) {
                                 row["options"] = nlohmann::json::array();
-                                for (const auto& option : options)
-                                    row["options"].push_back({ { "value", option.value }, { "label", option.label } });
+                                for (const auto& option : options) {
+                                    nlohmann::json entry{ { "value", option.value }, { "label", option.label } };
+                                    if (!option.preview.empty()) entry["preview"] = option.preview;
+                                    row["options"].push_back(std::move(entry));
+                                }
                             });
                     } else {
                         const auto& action = std::get<OSFSettings::ActionDefinition>(control);

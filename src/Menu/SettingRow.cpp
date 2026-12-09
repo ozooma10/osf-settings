@@ -15,11 +15,14 @@ namespace OSFSettings
             emit(name, static_cast<const char*>(buffer));
         };
         emit("requiresRestart", setting.requiresRestart);
+        if (!setting.preview.empty()) emit("preview", setting.preview.c_str());
         if (const auto* boolean = std::get_if<BoolDefinition>(&setting.definition)) {
             emit("type", "bool");
             emit("value", std::get<bool>(value));
             emit("defaultValue", boolean->defaultValue);
             emit("editable", true);
+            if (!boolean->previewFalse.empty()) emit("previewFalse", boolean->previewFalse.c_str());
+            if (!boolean->previewTrue.empty()) emit("previewTrue", boolean->previewTrue.c_str());
         } else if (const auto* integer = std::get_if<IntDefinition>(&setting.definition)) {
             emit("type", "int");
             emitInt("value", std::get<std::int64_t>(value));

@@ -46,6 +46,48 @@ namespace OSFSettings
         });
     }
 
+    namespace
+    {
+        bool IsWindowsDeviceName(std::string_view segment)
+        {
+            const auto base = FoldAscii(segment.substr(0, segment.find('.')));
+            return base == "con" || base == "prn" || base == "aux" || base == "nul" ||
+                (base.size() == 4 && (base.starts_with("com") || base.starts_with("lpt")) && base[3] >= '0' && base[3] <= '9');
+        }
+    }
+
+    std::optional<std::string> NormalizePreviewPath(std::string_view path)
+    {
+        if (path.empty() || !IsValidString(path, 256)) return std::nullopt;
+        std::string normalized;
+        normalized.reserve(path.size());
+        std::size_t start = 0;
+        std::size_t segmentCount = 0;
+        std::string_view firstSegment;
+        std::string_view lastSegment;
+        while (true) {
+            const auto sep = path.find_first_of("/\\", start);
+            const auto segment = sep == std::string_view::npos ? path.substr(start) : path.substr(start, sep - start);
+            if (segment.empty() || segment == "." || segment == "..") return std::nullopt;
+            if (segment.back() == ' ' || segment.back() == '.') return std::nullopt;
+            if (segment.find_first_of(":<>\"|?*") != std::string_view::npos) return std::nullopt;
+            if (IsWindowsDeviceName(segment)) return std::nullopt;
+            if (segmentCount == 0) firstSegment = segment;
+            lastSegment = segment;
+            if (!normalized.empty()) normalized.push_back('/');
+            normalized.append(segment);
+            ++segmentCount;
+            if (sep == std::string_view::npos) break;
+            start = sep + 1;
+        }
+        if (segmentCount < 2) return std::nullopt;
+        const auto root = FoldAscii(firstSegment);
+        if (root != "textures" && root != "interface") return std::nullopt;
+        const auto file = FoldAscii(lastSegment);
+        if (file.size() <= 4 || !file.ends_with(".dds")) return std::nullopt;
+        return normalized;
+    }
+
     bool IsValidIdentifier(std::string_view id)
     {
         return !id.empty() && std::ranges::all_of(id, [](char c) {

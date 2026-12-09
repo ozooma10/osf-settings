@@ -54,7 +54,8 @@ function Build-Preview {
     if (Test-Path -LiteralPath "$output/preview.xml") {
         try {
             [xml]$config = Get-Content -LiteralPath "$output/preview.xml" -Raw
-            $outputs += @($config.preview.libraries.library | ForEach-Object { Join-Path $output $_.url })
+            $outputs += @($config.preview.libraries.library | Where-Object { $_ } | ForEach-Object { Join-Path $output $_.url })
+            $outputs += @($config.preview.previews.preview | Where-Object { $_ } | ForEach-Object { Join-Path $output $_.url })
         } catch { # A corrupt generated config must rebuild, not prevent recovery.
             $outputs += "$output/invalid-config"
         }
@@ -63,7 +64,7 @@ function Build-Preview {
         & python -B "$PSScriptRoot/prepare-menu-preview.py" @prepareArgs @schemas
         if ($LASTEXITCODE -ne 0) { throw 'Could not prepare preview assets.' }
         [xml]$config = Get-Content -LiteralPath "$output/preview.xml" -Raw
-        $outputs = @("$output/menu.swf", "$output/preview.xml") + @($config.preview.libraries.library | ForEach-Object { Join-Path $output $_.url })
+        $outputs = @("$output/menu.swf", "$output/preview.xml") + @($config.preview.libraries.library | Where-Object { $_ } | ForEach-Object { Join-Path $output $_.url }) + @($config.preview.previews.preview | Where-Object { $_ } | ForEach-Object { Join-Path $output $_.url })
         Save-BuildCache $stamp $fingerprint $outputs
     }
     $env:JAVA_HOME = Join-Path $repo 'external/temurin8'

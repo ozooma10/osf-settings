@@ -121,6 +121,32 @@ class PreviewRowsTests(unittest.TestCase):
         self.assertEqual(only["options"], [{"value": "", "label": "Use scene"}])
         self.assertFalse(only["editable"])
 
+    def test_preview_image_fields_and_normalization(self):
+        rows = self.rows([
+            {
+                "key": "rtToggle", "type": "bool", "default": False,
+                "preview": {"false": "Textures\\RT\\Off.DDS", "true": "textures/rt/on.dds"},
+            },
+            {
+                "key": "giQuality", "type": "enum", "default": "medium",
+                "options": {"less": "Less", "medium": "Medium", "maximum": "Maximum"},
+                "preview": {"less": "textures/rt/gi_low.dds", "maximum": "Interface\\RT\\GI_Max.dds"},
+            },
+            {
+                "key": "exposure", "type": "int", "default": 0, "min": -5, "max": 5,
+                "preview": "interface/rt/exposure.dds",
+            },
+        ])
+        self.assertEqual(rows[0]["previewFalse"], "Textures/RT/Off.DDS")
+        self.assertEqual(rows[0]["previewTrue"], "textures/rt/on.dds")
+        self.assertNotIn("preview", rows[0])
+        self.assertEqual(rows[1]["options"], [
+            {"value": "less", "label": "Less", "preview": "textures/rt/gi_low.dds"},
+            {"value": "medium", "label": "Medium"},
+            {"value": "maximum", "label": "Maximum", "preview": "Interface/RT/GI_Max.dds"},
+        ])
+        self.assertEqual(rows[2]["preview"], "interface/rt/exposure.dds")
+
     def test_production_schema_rejections(self):
         # Keep exporter-specific key resolution and one ordinary parser failure.
         # The native schema/store suites own the general validation matrix.

@@ -840,6 +840,7 @@ namespace OSFSettings
                                     root->CreateObject(&choice);
                                     Text(choice, "value", option.value);
                                     Text(choice, "label", option.label);
+                                    if (!option.preview.empty()) Text(choice, "preview", option.preview);
                                     options.PushBack(choice);
                                 }
                                 row.SetMember("options", options);

@@ -63,6 +63,7 @@ package
         private var keybindings:KeybindingsPage;
         private var stringEditor:StringSetting;
         private var actionConfirmation:ActionConfirmation;
+        private var previewOverlay:PreviewOverlay;
         private var actionAcceptHeld:Boolean = false;
         private var revision:String = "";
         private var launcher:LauncherPage;
@@ -208,7 +209,7 @@ package
             options.addEventListener(MouseEvent.MOUSE_OUT, hoverEntry);
             options.addEventListener(MouseEvent.MOUSE_WHEEL, wheelList);
             options.addEventListener(MouseEvent.CLICK, clickSetting, true);
-            settingsDetails = new SettingsDetails(); addChild(settingsDetails);
+            settingsDetails = new SettingsDetails(BGSCodeObj, enlargePreview); addChild(settingsDetails);
             issueDetails = new IssueDetails(function():void { if (!closing && issuesPage()) openIssueModPage(current()); }, issueConfirmHint,
                 function():void { footerDirty = true; }, function():void { if (!closing && issuesPage()) copyIssue(current()); });
             issueDetails.visible = false; addChild(issueDetails);
@@ -271,6 +272,8 @@ package
             popup.y = (1080 - bounds.height) / 2 - bounds.y;
             startupPhase = "build action confirmation";
             actionConfirmation = new ActionConfirmation(finishActionConfirmation); addChild(actionConfirmation);
+            startupPhase = "build preview overlay";
+            previewOverlay = new PreviewOverlay(BGSCodeObj, finishPreviewOverlay, applyPreviewChoice); addChild(previewOverlay);
             menuStage.stageFocusRect = false;
             menuStage.addEventListener(Event.RESIZE, resizeBackground); resizeBackground();
             menuStage.addEventListener(Event.DEACTIVATE, focusLost);
@@ -295,7 +298,7 @@ package
             nav.applyPalette(); settingsList.applyPalette(); settingsDetails.applyPalette();
             homeEmpty.applyPalette(); homeDetails.applyPalette(); profileDetails.applyPalette(); launcher.applyPalette();
             issueDetails.applyPalette(); issueSummary.update(issues);
-            keybindings.applyPalette(); stringEditor.applyPalette(); actionConfirmation.applyPalette();
+            keybindings.applyPalette(); stringEditor.applyPalette(); actionConfirmation.applyPalette(); previewOverlay.applyPalette();
             if (options.ScrollBar) options.ScrollBar.transform.colorTransform = next.scrollTint();
             footerWidth = NaN;
             decorate(); updateSelection();
@@ -406,8 +409,9 @@ package
         private function searching():Boolean { return keybindings && keybindings.searching; }
         private function editingString():Boolean { return stringEditor && stringEditor.visible; }
         private function confirmingAction():Boolean { return actionConfirmation && actionConfirmation.visible; }
-        // A key capture, native rebind, text editor or confirmation owns input until it finishes.
-        private function modalBusy():Boolean { return Boolean(captureRow) || bindingBusy() || editingString() || confirmingAction(); }
+        private function previewing():Boolean { return previewOverlay && previewOverlay.visible; }
+        // A key capture, native rebind, text editor, confirmation or enlarged preview owns input until it finishes.
+        private function modalBusy():Boolean { return Boolean(captureRow) || bindingBusy() || editingString() || confirmingAction() || previewing(); }
         // Changing page also waits for search, a pending refresh and any drag.
         private function pageLocked():Boolean { return modalBusy() || searching() || requestedRefresh || settingsList.dragging; }
         private function inputCoolingDown():Boolean { return frame <= inputBlockedThroughFrame; }
@@ -870,7 +874,7 @@ package
             var hasHotkeys:Boolean = false;
             var selected:int = preserve ? options.selectedIndex : 0;
             var scroll:int = preserve ? options.scrollPosition : 0;
-            var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || profilesPage() || editingPanel) ? current() : null;
+            var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || profilesPage() || editingPanel || previewing()) ? current() : null;
             var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : profilesPage() ? profileRows() : modID ? allRows : homePages;
             for each (var row:Object in source) {
                 if (row.type == "launcher") continue;
@@ -883,7 +887,7 @@ package
             for (var i:int = 0; selectedRow && i < data.length; ++i) {
                 row = data[i].row;
                 if (bindingsPage() ? row.identity == selectedRow.identity : profilesPage() ? row.type == selectedRow.type && row.id == selectedRow.id : row.mod == selectedRow.mod &&
-                    (editingPanel ? row.type == selectedRow.type && row.key == selectedRow.key : row.id == selectedRow.id)) {
+                    (editingPanel || previewing() ? row.type == selectedRow.type && row.key == selectedRow.key : row.id == selectedRow.id)) {
                     selected = i;
                     scroll = Math.max(0, selected - (options.selectedIndex - options.scrollPosition));
                     keptSelection = true;
@@ -919,7 +923,7 @@ package
             syncValueEditing();
             if (shelfPage() && launcher.hasEntries && !data.length && !nav.focused) launcher.focused = true;
             syncInput();
-            if (!searching()) menuStage.focus = focusTarget();
+            if (!searching() && !modalBusy()) menuStage.focus = focusTarget();
             empty.visible = !expandedLauncher() && !homeEmptyState();
             MenuStyle.setText(empty, data.length ? "" : bindingsPage() ? keybindings.emptyText : issuesPage() ? tr("menu.noIssues") : tr("menu.noSettings"));
             var title:String = bindingsPage() ? tr("menu.keybindings") : profilesPage() ? tr("menu.profiles") : issuesPage() ? tr("menu.issues") : tr("menu.home"); var summary:String = "";
@@ -982,13 +986,13 @@ package
         }
         private function syncInput():void
         {
-            var modal:Boolean = Boolean(captureRow) || editingString() || confirmingAction();
+            var modal:Boolean = Boolean(captureRow) || editingString() || confirmingAction() || previewing();
             var disabled:Boolean = closing || modal || bindingBusy() || nav.focused || launcherPage();
             options.disableInput = disabled || searching();
             options.disableSelection = disabled;
             MovieClip(options).mouseEnabled = MovieClip(options).mouseChildren = !modal;
-            nav.mouseChildren = !editingString() && !confirmingAction();
-            MovieClip(bar).visible = !confirmingAction();
+            nav.mouseChildren = !editingString() && !confirmingAction() && !previewing();
+            MovieClip(bar).visible = !confirmingAction() && !previewing();
             footerBacking.visible = MovieClip(bar).visible && !bindingBusy();
         }
         private function updateSelection():void
@@ -1001,6 +1005,13 @@ package
                 var detailRow:Object = !modalBusy() && !editingValue() && hovered && hovered.row.type != "section" ? hovered.row : row;
                 settingsDetails.show(detailRow, launcher.visible ? launcher.y : options.y, editingString());
                 stringEditor.y = settingsDetails.editorTop;
+            }
+            if (previewing()) {
+                var previewRow:Object = previewOverlay.activeRow;
+                var liveRow:Object = previewRow && valueRows[previewRow.mod] ? valueRows[previewRow.mod][previewRow.key] : null;
+                if (!liveRow && row && previewRow && row.mod == previewRow.mod && row.key == previewRow.key) liveRow = row;
+                if (liveRow && SettingPreview.hasPreview(liveRow)) previewOverlay.syncRow(liveRow);
+                else previewOverlay.close();
             }
             homeDetails.visible = homePage() && !homeEmptyState();
             if (homeDetails.visible) homeDetails.show(row, launcher.visible ? launcher.y : MenuStyle.LIST_TOP);
@@ -1043,8 +1054,11 @@ package
             var resetVisible:Boolean = Boolean(!captureRow && !busy && !searching() && canResetSetting(row));
             var slot:Object = selectedAssignment(row);
             var numericInput:Boolean = Boolean(!captureRow && !busy && !searching() && !editing && modID && !nav.focused && !launcherPage() && NumericSetting.isSlider(row));
-            var clearVisible:Boolean = Boolean(numericInput || !captureRow && !busy && (modID || bindingsPage()) && row &&
+            var clearBindingVisible:Boolean = Boolean(!captureRow && !busy && (modID || bindingsPage()) && row &&
                 (row.type == "key" && slot.allowUnbound && Number(slot.value) != 255 || row.type == "hotkey" && nativeHotkeys.canClear));
+            var previewEnlarge:Boolean = Boolean(!captureRow && !busy && !searching() && !editing && modID && !nav.focused && !launcherPage() &&
+                !numericInput && !clearBindingVisible && SettingPreview.hasPreview(row));
+            var clearVisible:Boolean = Boolean(numericInput || clearBindingVisible || previewEnlarge);
             var acceptText:String = acceptLabel(row);
             var backText:String = editing || captureRow || nativeHotkeys.busy ? tr("buttons.cancel") : editingPanel ? tr("buttons.done") : expandedLauncher() && !launcher.locked ? tr("home.showLess") : tr("buttons.back");
             var acceptVisible:Boolean = !busy && (captureRow ? captureReady : Boolean(row && (!modID || row.editable && (ACCEPT_TYPES[row.type] || inlineSetting(row)))));
@@ -1087,7 +1101,8 @@ package
             changed = updateButton("XButton", reporting ?
                 tr(issueDetails.detailsExpanded && issueDetails.atEnd ? "buttons.copyDetails" : "buttons.scroll") :
                 profiling ? tr("profiles.deleteButton") :
-                numericInput ? tr("buttons.enterValue") : tr("buttons.clearBinding"), clearVisible) || changed;
+                numericInput ? tr("buttons.enterValue") :
+                previewEnlarge ? tr("buttons.enlargePreview") : tr("buttons.clearBinding"), clearVisible) || changed;
             var pages:Boolean = !captureRow && !busy && !searching() && !editing;
             changed = updateButton("LShoulder", tr("buttons.previousPage"), pages) || changed;
             changed = updateButton("RShoulder", tr("buttons.nextPage"), pages) || changed;
@@ -1140,7 +1155,7 @@ package
         }
         private function accept():void
         {
-            if (confirmingAction() || launcherPage() && launcher.acceptHeld) return;
+            if (confirmingAction() || previewing() || launcherPage() && launcher.acceptHeld) return;
             if (editingString()) { stringEditor.save(frame); return; }
             if (bindingBusy() || searching() || inputCoolingDown()) return;
             if (captureRow) { confirmBinding(); return; }
@@ -1184,7 +1199,7 @@ package
         private function reset():void
         {
             var row:Object = current();
-            if (searching() || editingString() || confirmingAction() || row && row.type == "action") return;
+            if (searching() || editingString() || confirmingAction() || previewing() || row && row.type == "action") return;
             if (issuesPage()) { issueDetails.toggleDetails(); return; }
             if (profilesPage()) {
                 if (row && row.type == "profile") requestUpdateProfile(row);
@@ -1226,7 +1241,7 @@ package
         }
         private function edit(row:Object, value:*):void
         {
-            if (row.type == "action" || confirmingAction()) return;
+            if (row.type == "action" || confirmingAction() || previewing()) return;
             if (closing || refreshing || bindingBusy() || options.scrollbarScrolling || !row.editable) return;
             if (inlineSetting(row) && (!editingValue() || row != current())) return;
             activationFrame = frame;
@@ -1279,6 +1294,37 @@ package
             sliderHeld = false;
             row.value = sliderOriginal;
             if (value != sliderOriginal && row.editable) saveSetting(row, value);
+        }
+        private function enlargePreview(targetRow:Object = null):void
+        {
+            if (closing || modalBusy() || searching() || refreshing || requestedRefresh || settingsList.dragging) return;
+            var row:Object = targetRow || settingsDetails.activeRow || current();
+            if (!row || !SettingPreview.hasPreview(row)) return;
+            commitSlider();
+            menuStage.focus = null;
+            previewOverlay.open(row, actionAcceptHeld);
+            syncInput();
+        }
+        private function finishPreviewOverlay():void
+        {
+            deferInput(); activationFrame = frame;
+            syncInput();
+            updateSelection();
+            if (!modalBusy() && !searching()) menuStage.focus = focusTarget();
+        }
+        private function applyPreviewChoice(row:Object, value:*):void
+        {
+            if (!row || closing || refreshing || bindingBusy() || !row.editable || row.type == "action") return;
+            activationFrame = frame;
+            if (value === row.value) { previewOverlay.syncRow(row); return; }
+            if (row.appearance) { selectTheme(String(value)); previewOverlay.syncRow(row); return; }
+            if (row.gameplayID !== undefined) {
+                if (!gameplayOptions.edit(row, value)) { settingsList.updateEntry(row); setStatus(tr("errors.save"), true); }
+                previewOverlay.syncRow(row);
+                return;
+            }
+            saveSetting(row, value);
+            previewOverlay.syncRow(row);
         }
         private function beginAction(row:Object):void
         {
@@ -1466,6 +1512,7 @@ package
         }
         private function back():void
         {
+            if (previewing()) { previewOverlay.close(); return; }
             if (confirmingAction()) { actionConfirmation.cancel(); return; }
             if (editingString()) { stringEditor.cancel(); return; }
             if (nativeHotkeys.busy) { nativeHotkeys.cancel(); return; }
@@ -1617,6 +1664,11 @@ package
         // A text owner may decline a named event so native forwards its characters.
         private function modalInput(name:String, pressed:Boolean, event:KeyboardEvent = null):Boolean
         {
+            if (previewing()) {
+                if (event) { event.stopImmediatePropagation(); event.preventDefault(); }
+                var previewEvent:String = !name && event && event.keyCode == Keyboard.X ? "XButton" : name;
+                return previewOverlay.userEvent(previewEvent, pressed);
+            }
             if (confirmingAction()) {
                 if (event) { event.stopImmediatePropagation(); event.preventDefault(); }
                 return actionConfirmation.userEvent(name, pressed);
@@ -1659,7 +1711,7 @@ package
             if (nav.focused) return;
             var row:Object = current();
             if (event.keyCode == Keyboard.B) reset();
-            else if (event.keyCode == Keyboard.X && (issuesPage() || profilesPage() || row && (row.type == "key" || row.type == "hotkey" || NumericSetting.isSlider(row)))) clearBinding();
+            else if (event.keyCode == Keyboard.X && (issuesPage() || profilesPage() || row && (row.type == "key" || row.type == "hotkey" || NumericSetting.isSlider(row) || SettingPreview.hasPreview(row)))) clearBinding();
             else if (issuesPage() && (input == "PageUp" || input == "PageDown")) issueDetails.scroll(input == "PageUp" ? -360 : 360);
             else if (input == "Left" || input == "Right") {
                 if (modID && row && row.editable) {
@@ -1789,7 +1841,7 @@ package
         }
         private function clearBinding():void
         {
-            if (searching() || editingString() || confirmingAction()) return;
+            if (searching() || editingString() || confirmingAction() || previewing()) return;
             if (issuesPage()) {
                 if (!issueDetails.detailsExpanded) issueDetails.scrollOn();
                 else if (issueDetails.atEnd) copyIssue(current());
@@ -1807,9 +1859,16 @@ package
                 beginNumber(row);
                 return;
             }
-            if (row && row.type == "hotkey") { nativeHotkeys.clearBinding(); return; }
+            if (row && row.type == "hotkey" && nativeHotkeys.canClear) { nativeHotkeys.clearBinding(); return; }
             var assignment:Object = selectedAssignment(row);
-            if (!captureRow && (modID || bindingsPage()) && assignment && assignment.type == "key" && assignment.allowUnbound) edit(assignment, 255);
+            if (!captureRow && (modID || bindingsPage()) && assignment && assignment.type == "key" && assignment.allowUnbound && Number(assignment.value) != 255) {
+                edit(assignment, 255);
+                return;
+            }
+            if (modID && !nav.focused && !launcherPage() && !captureRow && !bindingBusy() && !inputCoolingDown() &&
+                activationFrame != frame && !closing && !refreshing && !requestedRefresh && !settingsList.dragging && SettingPreview.hasPreview(row)) {
+                enlargePreview(row);
+            }
         }
         private function selectedAssignment(row:Object):Object
         {
@@ -1866,6 +1925,7 @@ package
             finishValue();
             actionAcceptHeld = false;
             launcher.releaseAccept();
+            if (previewing()) previewOverlay.close();
             if (confirmingAction()) actionConfirmation.cancel();
             stringEditor.cancel();
             nativeHotkeys.cancel();
@@ -1910,6 +1970,8 @@ package
             if (event.target != this) return;
             commitSlider();
             if (stringEditor) stringEditor.close();
+            if (settingsDetails) settingsDetails.dispose();
+            if (previewOverlay) previewOverlay.dispose();
             if (nativeHotkeys) nativeHotkeys.dispose();
             if (gameplayOptions) gameplayOptions.dispose();
             if (captureRow) BGSCodeObj.cancelKeyCapture();
