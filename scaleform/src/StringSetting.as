@@ -18,6 +18,8 @@ package
         private var finished:Function;
         private var openedFrame:int;
         private var confirmHeld:Boolean;
+        private var inset:Number = 0;
+        private var numericHint:String = "";
 
         public function StringSetting(code:Object, onFinished:Function)
         {
@@ -38,15 +40,21 @@ package
             input.addEventListener(Event.CHANGE, changed);
             input.addEventListener(TextEvent.TEXT_INPUT, entering);
             addChild(input);
-            feedback = MenuStyle.field("", 0, 34 + box, column, 60, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true);
+            feedback = MenuStyle.field("", 0, 34 + box, column, CONFIG::largeText ? 78 : 60, MenuStyle.SMALL_SIZE, MenuPalette.active.muted, true);
             feedback.multiline = true; feedback.wordWrap = true; addChild(feedback);
             visible = false; applyPalette();
         }
 
+        private function numericMode():Boolean { return NumericSetting.isNumeric(row); }
+
         public function applyPalette():void
         {
+            var width:Number = MenuStyle.DETAIL_WIDTH - inset * 2;
+            x = MenuStyle.DETAIL_X + inset;
+            label.width = feedback.width = width;
+            input.width = width - 16;
             graphics.clear();
-            graphics.lineStyle(1, MenuPalette.active.line); graphics.drawRect(0, 26, MenuStyle.DETAIL_WIDTH, MenuStyle.DETAIL_BODY_SIZE + 22);
+            graphics.lineStyle(1, MenuPalette.active.line); graphics.drawRect(0, 26, width, MenuStyle.DETAIL_BODY_SIZE + 22);
             input.textColor = MenuPalette.active.text;
             label.textColor = MenuPalette.active.muted;
             feedback.textColor = feedbackError ? MenuPalette.active.accent : MenuPalette.active.muted;
@@ -56,31 +64,61 @@ package
         {
             bridge.textInput(true);
             row = value; visible = true; openedFrame = frame; confirmHeld = false;
-            MenuStyle.setText(input, String(row.value));
+            inset = Number(row.editorInset || 0);
+            var numeric:Boolean = numericMode();
+            numericHint = numeric ? NumericSetting.inputHint(row) : "";
+            input.restrict = numeric ? (row.type == "int" ? "0-9\\-+ " : "0-9\\-+.eE ") : null;
+            applyPalette();
+            MenuStyle.setText(label, String(row.editorLabel || tr("strings.edit")));
+            MenuStyle.setText(input, numeric ? NumericSetting.inputText(row) : String(row.value || ""));
             stage.focus = input; input.setSelection(0, input.length); changed();
         }
         public function close():void
         {
             if (!visible) return;
             row = null; visible = false; confirmHeld = false;
+            numericHint = "";
+            input.restrict = null;
             bridge.textInput(false);
         }
         public function cancel():void { if (visible) finish(true); }
         private function finish(cancelled:Boolean):void
         {
-            close(); finished(cancelled);
+            var numeric:Boolean = numericMode();
+            close(); finished(cancelled, numeric);
         }
         public function save(frame:int):void
         {
             if (!visible || frame <= openedFrame + 1) return;
+            if (numericMode()) {
+                var parsed:Object = NumericSetting.parse(row, input.text);
+                if (!parsed.ok) {
+                    showError(parsed.error);
+                    stage.focus = input; return;
+                }
+                var numericResult:Object = row.type == "int" ?
+                    bridge.setInt(row.mod, row.key, String(parsed.value)) :
+                    bridge.setFloat(row.mod, row.key, Number(parsed.value));
+                if (!numericResult || !numericResult.ok) {
+                    showError(numericResult && numericResult.error ? numericResult.error : tr("errors.saveText"));
+                    stage.focus = input; return;
+                }
+                finish(false);
+                return;
+            }
+            var value:String = input.text;
+            if (row.requireNonEmpty && value.replace(/^[\s]+|[\s]+$/g, "") == "") {
+                showError(String(row.emptyError || tr("strings.invalid")));
+                stage.focus = input; return;
+            }
             if (!valid) {
                 showError(tr("strings.limit", {limit:row.maxLength}));
                 stage.focus = input; return;
             }
-            var value:String = input.text;
-            var result:Object = bridge.setString(row.mod, row.key, value, Number(byteLength(value)));
+            var result:Object = row.onSave ? row.onSave(value, byteLength(value)) :
+                bridge.setString(row.mod, row.key, value, Number(byteLength(value)));
             if (!result || !result.ok) {
-                showError(result ? result.error : tr("errors.saveText"));
+                showError(result && result.error ? result.error : tr("errors.saveText"));
                 stage.focus = input; return;
             }
             finish(false);
@@ -111,7 +149,11 @@ package
                     focused:stage && stage.focus == input, maxLength:row ? row.maxLength : 0};
             }
         }
-        public function get valid():Boolean { return row && withinLimit(byteLength(input.text)); }
+        public function get valid():Boolean
+        {
+            if (!row) return false;
+            return numericMode() ? NumericSetting.parse(row, input.text).ok : withinLimit(byteLength(input.text));
+        }
         private function withinLimit(bytes:int):Boolean { return bytes >= 0 && bytes <= int(row.maxLength); }
         public function showError(message:String):void
         {
@@ -120,6 +162,13 @@ package
         private function changed(event:Event = null):void
         {
             if (!row) return;
+            if (numericMode()) {
+                var parsed:Object = NumericSetting.parse(row, input.text);
+                feedbackError = !parsed.ok;
+                feedback.textColor = !feedbackError ? MenuPalette.active.muted : MenuPalette.active.accent;
+                MenuStyle.setText(feedback, parsed.ok ? numericHint : parsed.error);
+                return;
+            }
             var bytes:int = byteLength(input.text);
             feedbackError = !withinLimit(bytes);
             feedback.textColor = !feedbackError ? MenuPalette.active.muted : MenuPalette.active.accent;

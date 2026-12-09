@@ -27,8 +27,10 @@ package
         private var loaders:Array = [];
         private var rows:Array = [];
         private var issues:Array = [];
+        private var profiles:Array = [];
         private var themeOptions:Array;
         private var themeColors:Dictionary;
+        private var previewUrls:Dictionary = new Dictionary();
         private var selectedTheme:String = "default";
         private var fontNames:Array = [];
         private var domain:ApplicationDomain;
@@ -73,6 +75,8 @@ package
             if (menu) { removeChild(menu as MovieClip); menu = null; }
             for each (var loader:Loader in loaders) loader.unloadAndStop();
             loaders = []; libraries = []; fontNames = []; rows = []; issues = [];
+            profiles = [{id:"survival", name:"Survival Run", updatedAt:"2026-12-07T22:35:00Z",
+                modCount:2, settingCount:8, gameplayCount:14, values:{}}];
             domain = new ApplicationDomain(ApplicationDomain.currentDomain);
             var config:URLLoader = new URLLoader();
             config.addEventListener(IOErrorEvent.IO_ERROR, ioFailed);
@@ -108,6 +112,10 @@ package
             }
             for each (var library:XML in config.libraries.library) libraries.push(String(library.@url));
             for each (var font:XML in config.fonts.font) fontNames.push(String(font.@name));
+            previewUrls = new Dictionary();
+            for each (var preview:XML in config.previews.preview) {
+                previewUrls[String(preview.@path).split("\\").join("/").toLowerCase()] = String(preview.@url);
+            }
             for each (var row:XML in config.rows.row) {
                 if (String(row.@type) == "action") {
                     rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
@@ -124,18 +132,24 @@ package
                 else if (String(row.@type) == "int" || String(row.@type) == "enum" || String(row.@type) == "string") value = String(row.@value);
                 else value = String(row.@value) == "true";
                 var choices:Array = [];
-                for each (var option:XML in row.option) choices.push({value:String(option.@value), label:String(option.@label)});
+                for each (var option:XML in row.option) {
+                    var choice:Object = {value:String(option.@value), label:String(option.@label)};
+                    if (option.@preview.length()) choice.preview = String(option.@preview);
+                    choices.push(choice);
+                }
                 rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
                     page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
                     group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
                     mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint),
                     requiresRestart:String(row.@requiresRestart) == "true", maxLength:int(row.@maxLength),
                     type:String(row.@type), editable:String(row.@editable) == "true", allowUnbound:String(row.@allowUnbound) == "true",
+                    slider:row.@slider.length() ? String(row.@slider) == "true" : undefined,
                     allowMouse:String(row.@allowMouse) == "true",
                     minimum:String(row.@minimum), maximum:String(row.@maximum), value:value, defaultValue:value, options:choices,
+                    preview:String(row.@preview), previewFalse:String(row.@previewFalse), previewTrue:String(row.@previewTrue),
                     valueName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
                     defaultName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
-                    decimals:int(row.@decimals), sliderMinimum:Number(row.@sliderMinimum), sliderMaximum:Number(row.@sliderMaximum),
+                    decimals:row.@decimals.length() ? int(row.@decimals) : -1, sliderMinimum:Number(row.@sliderMinimum), sliderMaximum:Number(row.@sliderMaximum),
                     sliderStep:Number(row.@sliderStep), sliderScale:Number(row.@sliderScale), sliderSteps:Number(row.@sliderSteps)});
             }
             loadNext();
@@ -196,6 +210,8 @@ package
         {
             menu = event.target.content;
             menu.BGSCodeObj = {getRows:getRows, getIssues:getIssues, openIssueModPage:openIssueModPage,
+                getProfiles:getProfiles, saveProfile:saveProfile, updateProfile:updateProfile,
+                loadProfile:loadProfile, deleteProfile:deleteProfile,
                 copyIssue:function(mod:String, id:String):Boolean { return true; }, setBool:setBool, setInt:setInt, setFloat:setFloat, setEnum:setEnum, setString:setString, close:closeMenu,
                 revision:function():String { return String(optionalHost) + ":" + String(rows.length); }, invokeAction:invokeAction, reset:resetSetting,
                 launch:function(mod:String, id:String):Boolean {
@@ -206,6 +222,10 @@ package
                 beginKeyCapture:beginKeyCapture, pollKeyCapture:function():Object { return captureState; },
                 commitKeyCapture:commitKeyCapture, cancelKeyCapture:function():void { captureState.state = "idle"; },
                 previewKey:captureButton,
+                previewImageUrl:function(path:String):String {
+                    var normalized:String = String(path || "").split("\\").join("/").toLowerCase();
+                    return previewUrls[normalized] || "previews/missing.png";
+                },
                 previewBindingTitle:function(entry:Object):String { return nativeBindings.labels[entry.sInputName] || entry.sInputName; },
                 previewBindingCell:fitNativeBindingCell,
                 previewGamepad:publishGamepad,
@@ -375,6 +395,90 @@ package
             return result;
         }
 
+        private function getProfiles():Array
+        {
+            var result:Array = [];
+            for each (var p:Object in profiles) {
+                result.push({id:p.id, name:p.name, updatedAt:p.updatedAt, modCount:p.modCount, settingCount:p.settingCount, gameplayCount:p.gameplayCount});
+            }
+            return result;
+        }
+
+        private function snapshotPreviewValues():Object
+        {
+            var saved:Object = {};
+            for each (var row:Object in rows) {
+                if (row.mod == "osfsettings" || row.type == "action" || row.type == "hotkey" || row.type == "launcher") continue;
+                if (!saved[row.mod]) saved[row.mod] = {};
+                saved[row.mod][row.key] = row.value;
+            }
+            return saved;
+        }
+
+        private function saveProfile(name:String, bytes:Number, gameplayJson:String):Object
+        {
+            var trimmed:String = name.replace(/^\s+|\s+$/g, "");
+            if (!trimmed.length) return {ok:false, error:"Enter a valid single-line profile name."};
+            for each (var existing:Object in profiles) {
+                if (existing.name.toLowerCase() == trimmed.toLowerCase()) return {ok:false, error:"A profile with that name already exists."};
+            }
+            var id:String = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "profile";
+            var values:Object = snapshotPreviewValues();
+            var modsCount:int = 0, settingsCount:int = 0;
+            for (var mod:String in values) {
+                ++modsCount;
+                for (var key:String in values[mod]) ++settingsCount;
+            }
+            profiles.push({id:id, name:trimmed, updatedAt:"2026-12-07T22:45:00Z", modCount:modsCount, settingCount:settingsCount, gameplayCount:0, values:values});
+            profiles.sortOn("name", Array.CASEINSENSITIVE);
+            return {ok:true, id:id, name:trimmed, error:"", modCount:modsCount, settingCount:settingsCount, gameplayCount:0, preservedGameplay:false};
+        }
+
+        private function updateProfile(id:String, gameplayJson:String):Object
+        {
+            for each (var p:Object in profiles) {
+                if (p.id != id) continue;
+                p.values = snapshotPreviewValues();
+                var modsCount:int = 0, settingsCount:int = 0;
+                for (var mod:String in p.values) {
+                    ++modsCount;
+                    for (var key:String in p.values[mod]) ++settingsCount;
+                }
+                p.modCount = modsCount; p.settingCount = settingsCount;
+                p.updatedAt = "2026-12-07T22:50:00Z";
+                var preserved:Boolean = !gameplayJson && p.gameplayCount > 0;
+                return {ok:true, id:p.id, name:p.name, error:"", modCount:modsCount, settingCount:settingsCount, gameplayCount:p.gameplayCount, preservedGameplay:preserved};
+            }
+            return {ok:false, error:"This profile could not be found."};
+        }
+
+        private function loadProfile(id:String):Object
+        {
+            for each (var p:Object in profiles) {
+                if (p.id != id) continue;
+                var applied:int = 0, unchanged:int = 0;
+                for each (var row:Object in rows) {
+                    if (!p.values[row.mod] || !(row.key in p.values[row.mod])) continue;
+                    if (row.value == p.values[row.mod][row.key]) ++unchanged;
+                    else { row.value = p.values[row.mod][row.key]; ++applied; }
+                }
+                var gp:Array = [];
+                for (var i:int = 0; i < p.gameplayCount; ++i) gp.push({plugin:"starfield.esm", localId:String(i + 1), index:0});
+                return {ok:true, id:p.id, name:p.name, error:"", appliedSettings:applied, unchangedSettings:unchanged, skippedSettings:0, failedMods:0, gameplayOptions:gp};
+            }
+            return {ok:false, error:"This profile could not be found."};
+        }
+
+        private function deleteProfile(id:String):Object
+        {
+            for (var i:int = 0; i < profiles.length; ++i) {
+                if (profiles[i].id != id) continue;
+                var removed:Object = profiles.splice(i, 1)[0];
+                return {ok:true, name:removed.name, error:""};
+            }
+            return {ok:false, error:"This profile could not be found."};
+        }
+
         private function invokeAction(mod:String, key:String):Object
         {
             for each (var row:Object in rows) {
@@ -412,13 +516,14 @@ package
 
         private function setInt(mod:String, key:String, value:String):Object
         {
-            var number:Number = Number(value);
+            var numeric:Class = domain.getDefinition("NumericSetting") as Class;
             for each (var row:Object in rows) {
-                if (row.mod == mod && row.key == key && row.type == "int" && row.editable &&
-                    /^-?\d+$/.test(value) && isFinite(number) && number == Math.round(number) &&
-                    number >= Number(row.minimum) && number <= Number(row.maximum)) {
-                    row.value = String(number); trace("[preview] " + mod + "/" + key + " = " + row.value);
-                    return {ok:true, error:""};
+                if (row.mod == mod && row.key == key && row.type == "int" && row.editable) {
+                    var parsed:Object = Object(numeric).parse(row, value);
+                    if (parsed.ok && parsed.value === value) {
+                        row.value = value; trace("[preview] " + mod + "/" + key + " = " + row.value);
+                        return {ok:true, error:""};
+                    }
                 }
             }
             return {ok:false, error:"Invalid preview integer setting."};
@@ -427,8 +532,8 @@ package
         private function setFloat(mod:String, key:String, value:Number):Object
         {
             for each (var row:Object in rows) {
-                if (row.mod == mod && row.key == key && row.type == "float" && isFinite(value) &&
-                    (row.minimum == "" || value >= Number(row.minimum)) && (row.maximum == "" || value <= Number(row.maximum))) {
+                if (row.mod == mod && row.key == key && row.type == "float" && row.editable && isFinite(value) &&
+                    (row.minimum === "" || value >= Number(row.minimum)) && (row.maximum === "" || value <= Number(row.maximum))) {
                     row.value = value; trace("[preview] " + mod + "/" + key + " = " + value);
                     return {ok:true, error:""};
                 }

@@ -1,6 +1,7 @@
 """Prepare local Starfield libraries and schema defaults for the Ruffle host."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import struct
@@ -91,6 +92,151 @@ class InterfaceArchive:
         return data
 
 
+def _png_chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+
+def _encode_png_rgb(width, height, rows):
+    raw = bytearray()
+    for row in rows:
+        raw.append(0)
+        raw.extend(row)
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n"
+            + _png_chunk(b"IHDR", ihdr)
+            + _png_chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+            + _png_chunk(b"IEND", b""))
+
+
+def _render_preview_scene(variant):
+    # Generate crisp 16:9 lighting-comparison mockups for Ruffle preview/verification.
+    width, height = 320, 180
+    presets = {
+        "rt-off":      ((14, 22, 30), (24, 34, 44), (18, 24, 32), (82, 110, 134), 0.15, (60, 88, 112)),
+        "rt-on":       ((18, 28, 38), (44, 54, 60), (34, 38, 42), (255, 226, 168), 0.92, (226, 164, 96)),
+        "gi-low":      ((12, 18, 24), (20, 28, 36), (16, 22, 28), (112, 146, 174), 0.22, (74, 108, 136)),
+        "gi-medium":   ((20, 32, 42), (42, 56, 64), (30, 40, 48), (218, 198, 152), 0.58, (176, 142, 96)),
+        "gi-maximum":  ((26, 40, 52), (68, 78, 76), (48, 52, 50), (255, 236, 186), 1.00, (242, 182, 108)),
+        "static":      ((14, 28, 36), (34, 58, 70), (22, 36, 46), (222, 157, 101), 0.65, (113, 158, 181)),
+    }
+    if variant in presets:
+        ceil_rgb, wall_rgb, floor_rgb, light_rgb, strength, bounce_rgb = presets[variant]
+    else:
+        digest = hashlib.sha256(variant.encode("utf-8")).digest()
+        ceil_rgb = (14 + digest[0] % 18, 22 + digest[1] % 20, 30 + digest[2] % 24)
+        wall_rgb = (28 + digest[3] % 36, 36 + digest[4] % 36, 44 + digest[5] % 36)
+        floor_rgb = (20 + digest[6] % 24, 26 + digest[7] % 24, 34 + digest[8] % 24)
+        light_rgb = (180 + digest[9] % 75, 160 + digest[10] % 85, 120 + digest[11] % 110)
+        strength = 0.4 + (digest[12] / 255.0) * 0.55
+        bounce_rgb = (120 + digest[13] % 120, 120 + digest[14] % 100, 100 + digest[15] % 120)
+
+    def mix(a, b, t):
+        t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+        return (
+            int(a[0] + (b[0] - a[0]) * t),
+            int(a[1] + (b[1] - a[1]) * t),
+            int(a[2] + (b[2] - a[2]) * t),
+        )
+
+    rows = []
+    horizon = 112
+    for y in range(height):
+        row = bytearray(width * 3)
+        if y < 34:
+            # Ceiling plane with subtle bounce from central skylight/window.
+            t = (y / 34.0) * strength * 0.55
+            base = mix(ceil_rgb, bounce_rgb, t)
+            row[:] = bytes(base) * width
+            # Recessed light fixture strip.
+            if 10 <= y <= 18:
+                strip = bytes(mix(base, light_rgb, 0.5 + 0.5 * strength))
+                row[110 * 3:210 * 3] = strip * 100
+        elif y < horizon:
+            # Back wall + side walls + illuminated viewport window + bounced light falloff.
+            vy = (y - 34) / float(horizon - 34)
+            side = mix(wall_rgb, bounce_rgb, (0.15 + 0.45 * (1.0 - abs(vy - 0.45))) * strength)
+            back = mix(wall_rgb, bounce_rgb, (0.25 + 0.55 * (1.0 - abs(vy - 0.4))) * strength)
+            row[0:66 * 3] = bytes(side) * 66
+            row[66 * 3:254 * 3] = bytes(back) * 188
+            row[254 * 3:width * 3] = bytes(side) * (width - 254)
+            # Wall framing pillars.
+            pillar = bytes(mix(ceil_rgb, bounce_rgb, 0.2 * strength))
+            row[64 * 3:70 * 3] = pillar * 6
+            row[250 * 3:256 * 3] = pillar * 6
+            # Central window / light emitter panel.
+            if 48 <= y <= 94:
+                glow_t = 0.35 + 0.65 * strength
+                win_c = mix(wall_rgb, light_rgb, glow_t)
+                row[104 * 3:216 * 3] = bytes(win_c) * 112
+                # Mullion bars across the window.
+                bar = bytes(mix(ceil_rgb, wall_rgb, 0.5))
+                row[158 * 3:162 * 3] = bar * 4
+                if 70 <= y <= 72:
+                    row[104 * 3:216 * 3] = bar * 112
+            # Left accent console / sphere silhouette casting bounce.
+            if 64 <= y <= 108:
+                console = bytes(mix((28, 42, 54), bounce_rgb, 0.5 * strength))
+                row[26 * 3:54 * 3] = console * 28
+                if 72 <= y <= 84:
+                    row[32 * 3:48 * 3] = bytes(mix((48, 120, 148), light_rgb, 0.35 * strength)) * 16
+        else:
+            # Floor with ray-traced reflection corridor & specular band under window.
+            fy = (y - horizon) / float(height - horizon)
+            base = mix(floor_rgb, bounce_rgb, (1.0 - fy) * 0.45 * strength)
+            row[:] = bytes(base) * width
+            # Reflection cone widening toward viewer.
+            half_w = int(52 + fy * 34)
+            x0 = max(0, 160 - half_w)
+            x1 = min(width, 160 + half_w)
+            refl_t = (1.0 - fy * 0.55) * strength * 0.85
+            refl = bytes(mix(base, light_rgb, refl_t))
+            row[x0 * 3:x1 * 3] = refl * (x1 - x0)
+            # Subtle floor tile grid seams.
+            if (y - horizon) % 16 == 0:
+                seam = bytes(mix(base, ceil_rgb, 0.6))
+                row[:] = seam * width
+        rows.append(row)
+    return _encode_png_rgb(width, height, rows)
+
+
+def _write_preview_fixtures(output, config, exported_rows):
+    previews_dir = output / "previews"
+    previews_dir.mkdir(parents=True, exist_ok=True)
+    # Always prepare the standard Ruffle verification fixtures plus any schema-declared preview paths.
+    paths = [
+        ("textures/preview/rt-off.dds", "rt-off"),
+        ("textures/preview/rt-on.dds", "rt-on"),
+        ("textures/preview/gi-low.dds", "gi-low"),
+        ("textures/preview/gi-medium.dds", "gi-medium"),
+        ("textures/preview/gi-maximum.dds", "gi-maximum"),
+        ("interface/preview/static.dds", "static"),
+    ]
+    seen = {path.lower() for path, _ in paths}
+    for fields in exported_rows:
+        for key in ("preview", "previewFalse", "previewTrue"):
+            value = fields.get(key)
+            if value and value.lower() not in seen:
+                seen.add(value.lower())
+                paths.append((value, PurePosixPath(value.replace("\\", "/")).stem.lower()))
+        for option in fields.get("options", []):
+            value = option.get("preview")
+            if value and value.lower() not in seen:
+                seen.add(value.lower())
+                paths.append((value, PurePosixPath(value.replace("\\", "/")).stem.lower()))
+    previews = ET.SubElement(config, "previews")
+    used_files = set()
+    for path, variant in paths:
+        slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in variant) or "preview"
+        digest = hashlib.sha256(path.lower().encode("utf-8")).hexdigest()[:8]
+        filename = f"{slug}-{digest}.png"
+        used_files.add(filename)
+        (previews_dir / filename).write_bytes(_render_preview_scene(variant))
+        ET.SubElement(previews, "preview", path=path, url="previews/" + filename)
+    for stale in previews_dir.glob("*.png"):
+        if stale.name not in used_files:
+            stale.unlink()
+
+
 def prepare(archive_path, output, schema_paths, large, menu_path, exporter, executable, issues_path=None, themes_path=None):
     exported = export_rows(exporter, executable, output, schema_paths)
     archive = InterfaceArchive(archive_path)
@@ -176,6 +322,7 @@ def prepare(archive_path, output, schema_paths, large, menu_path, exporter, exec
         row = ET.SubElement(rows, "row", **{key: attribute(value) for key, value in fields.items() if key != "options"})
         for option in fields.get("options", []):
             ET.SubElement(row, "option", **option)
+    _write_preview_fixtures(output, config, exported["rows"])
     issues = ET.SubElement(config, "issues")
     if issues_path:
         titles = exported["titles"]

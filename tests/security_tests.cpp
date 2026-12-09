@@ -38,6 +38,45 @@ int main()
             check(IsValidModId(id), "ordinary identifiers remain valid");
         check(IsValidModId(std::string(128, 'x')) && !IsValidModId(std::string(129, 'x')), "mod id length boundary");
 
+        // Preview image paths must stay inside Data/Textures or Data/Interface and end in .dds.
+        for (const auto* validPath : {
+                "textures/mymod/rt_on.dds",
+                "Textures\\MyMod\\Sub Dir\\Sample-01.DDS",
+                "interface/mymod/preview.dds" }) {
+            const auto normalized = NormalizePreviewPath(validPath);
+            check(normalized.has_value() && normalized->find('\\') == std::string::npos, "valid preview path normalizes cleanly");
+        }
+        for (const auto* rejectedPath : {
+                "",
+                "textures/a.swf",
+                "textures/a.png",
+                "textures/.dds",
+                "textures/a.dds/",
+                "textures//a.dds",
+                "/textures/a.dds",
+                "\\textures\\a.dds",
+                "C:/Starfield/Data/textures/a.dds",
+                "textures/../scripts/a.dds",
+                "textures/./a.dds",
+                "img://textures/a.dds",
+                "http://example.com/a.dds",
+                "scripts/a.dds",
+                "data/textures/a.dds",
+                "textures/nul.dds",
+                "textures/com1/a.dds",
+                "textures/lpt9.extra/a.dds",
+                "textures/bad:name.dds",
+                "textures/bad?name.dds",
+                "textures/trailing /a.dds",
+                "textures/trailing./a.dds",
+                "textures/a.dds ",
+                "textures/line\nbreak.dds" }) {
+            check(!NormalizePreviewPath(rejectedPath).has_value(), "unsafe or non-DDS preview path is rejected");
+        }
+        check(NormalizePreviewPath("textures/" + std::string(243, 'a') + ".dds").has_value() &&
+            !NormalizePreviewPath("textures/" + std::string(244, 'a') + ".dds").has_value(),
+            "preview path length boundary is enforced at 256 bytes");
+
         const auto root = fs::current_path() / "build" / "tests" / "security" /
             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         fs::create_directories(root / "values");

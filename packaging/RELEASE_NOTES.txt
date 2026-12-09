@@ -1,67 +1,27 @@
-OSF Settings 1.2.0
+OSF Settings 1.3.0
 
-- Mod key settings assigned to F9 now explain the default Starfield quickload
-  conflict and how to choose another key on the same page.
-- Completed Japanese UI text for dependency warnings, extension issues,
-  controller buttons, reserved bindings and mod-page actions.
+- Added a PROFILES page. Save the current mod settings and base-game Gameplay
+  Options under a name, then load, update or delete it later. Loading asks for
+  confirmation and only changes values stored in the profile; anything else
+  stays as it is. Profiles are stored next to your saved settings.
+- Added typed number entry. Select a slider and press Enter Value (R on
+  keyboard) or click its value to type an exact number. Values outside the
+  allowed range are rejected with a hint; Escape cancels. Number settings
+  without a range can now be edited this way too.
+- Added optional preview images for settings. Mod authors can show a picture
+  in the Selected Setting panel, either one image or a different image for each
+  choice of an on/off or list setting. Enlarge Preview (or clicking the image)
+  opens a full-size view to compare choices and apply one.
+- Fixed hook cleanup order at game exit and a race when key observers were
+  removed while a key press was being delivered.
+- Added Japanese text for Profiles and preview images.
 
-- Choose Default, Light (cream and teal), or Solar (green, gold, and orange)
-  under Mod Settings > OSF Settings > Appearance > Theme. The menu changes
-  immediately and remembers your choice after restarting Starfield.
-- Theme authors can ship loose JSON palettes as standalone mods. Place each
-  palette at SFSE/Plugins/OSF/Settings/themes/<id>.json and restart the game.
-  The bundled Light and Solar files are working examples. Disabling a selected
-  pack falls back to Default. Re-enabling the pack restores the selection.
-- Added shared settings pages: add-ons can place their controls on another
-  mod's page while keeping their own saved values, actions and hotkeys.
-  Contributed settings identify the mod that provides them.
-- Added optional page integrations. When the host is absent, integration
-  controls, hotkeys and launchers are hidden without losing saved values.
-  Optional hotkeys also follow hosts that register or unregister during play.
-- Added schema-based dependency checks for missing mods and minimum versions.
-  Reports refresh when runtime providers change and retain valid dependency
-  guidance even when a consumer's settings schema fails validation.
-- Redesigned Mod Issues around the problem, affected mods and suggested fix.
-  Dependency details show installed/required versions and can open a Nexus
-  Mods page when the provider, or a mod that needs it, supplies its Nexus ID.
-- Added each mod's interface launchers and contextual keybindings link as cards
-  on its settings page, above its groups.
-- Added contextual hotkeys for keyboard, mouse, and controller with primary and
-  alternate slots. Mods declare them under hotkeys with a context and turn them
-  on only while active via C++ ABI 1.1 or Papyrus SetContextHotkeyEnabled.
-- Added Remember last page under OSF Settings > General to reopen Mod Settings
-  on the last visited page and section, and added an All Mods filter in
-  Keybindings.
-- Controls from add-ons that contribute to the same settings group appear
-  together under one heading. Each control still identifies its owning mod.
-- Action rows now draw as buttons with an optional author verb and live state.
-- Fixed localization falling back to English when the game's language is
-  overridden in an INI file, including Japanese mod-manager profiles.
-- Fixed garbled count labels when translated text precedes a placeholder.
-- Kept long action names inside the keybinding conflict dialog.
-- Wrapped Home count badges when translated or large text needs more room.
-- Moved Open Mod Settings to the top of the keybindings list.
-- Right now moves from the sidebar into a settings panel without starting
-  editing; Accept or clicking an inline setting enters editing. Fixed held
-  Accept state when leaving launchers and fixed UI::RegisterMenu argument
-  handling on Starfield 1.16.244.0.
-- Reduced menu refresh, slider persistence, and hotkey dispatch overhead:
-  immutable localized snapshots, incremental value and action status updates,
-  single-write slider commits on mouse or directional release, and indexed
-  hotkey dispatch off the settings lock. These are menu/data-path improvements;
-  no gameplay FPS improvement is claimed.
-- Added an editor JSON Schema for mod authors, including dependency metadata
-  and shared-page declarations. Existing integrations must opt in to these
-  features; OSF Settings does not inspect every installed mod's dependencies.
-
-For mod authors: existing 1.1 C++ plugins (ABI 1.0), Papyrus scripts, and
-schemas remain compatible. C++ ABI 1.1 adds SetContextHotkeyEnabled and
-Status::Unavailable at the end of ISettings. expectedSettingsVersion keeps
-working and is read as a dependencies.osfsettings minimum; new schemas should
-use dependencies. A dependency can be "*" for any version, or an object that
-adds its Nexus ID so a missing dependency links to its page. The former
-special-case OSF UI DLL version check is removed; consumers now declare that
-dependency using the osfui settings mod ID.
+For mod authors: add "preview" to any setting with a Data-relative .dds path
+under textures/ or interface/, or, on bool and enum settings, map each value to
+its own image. Loose files and BA2 archives both work. See docs/SETTINGS.md for
+supported DDS formats and sizing. Schemas without previews, C++ plugins and
+Papyrus scripts written for 1.2 remain compatible. OSF Settings 1.2 ignores
+the preview field, so a schema that uses it still loads there without images.
 
 Upgrade by replacing the previous OSF Settings installation. Keep existing
 settings and Starfield Controls files. Restart Starfield after updating.

@@ -56,7 +56,7 @@ Display text can be translated with separate [localization catalogs](LOCALIZATIO
 
 Defaults must satisfy the setting's type and limits.
 
-Float `step` controls the editor increment; writes need not be multiples of it.
+Float `step` controls the editor increment; writes need not be multiples of it. Bounded `int` and `float` settings offer both a slider and direct numeric entry (`X` or clicking the value); unbounded or wide-range numeric settings edit through direct numeric entry.
 
 Enum option values are strings, unique ignoring ASCII case; the default and API values must match a value exactly. An empty string is allowed when explicitly declared as an option. Options appear in authored order. Use an object to give each value a display label:
 
@@ -86,6 +86,52 @@ Strings are single-line UTF-8. Empty text is allowed; NUL, control characters, a
 A `key` setting stores a value for your own input handler. Use [hotkeys](KEYBINDINGS.md) for OSF-dispatched actions. Key defaults accept recognized names or bindable VK integers. Unbinding and `"UNBOUND"` / `255` defaults are allowed unless `allowUnbound` is explicitly `false`. `allowMouse: true` also permits the five physical mouse buttons (`MOUSE1` through `MOUSE5`, VK `1, 2, 4, 5, 6`). [Runtime providers](PROVIDERS.md) can observe key settings without consuming input.
 
 Add `"requires": "restart"` to show a restart notice. This is only a notice: values still save immediately, and your mod decides when to apply them.
+
+### Preview images
+
+Any setting can declare an optional `preview` image shown in the **Selected Setting** panel. Players can enlarge it (using the **Enlarge Preview** button or clicking the image) to inspect fine visual differences such as lighting or post-processing.
+
+For `bool` and `enum` settings, `preview` can map each value to its own image so the preview updates as the player switches choices and lets them compare values side-by-side in the enlarged view before applying:
+
+```json
+{
+  "key": "rtReflections",
+  "type": "bool",
+  "label": "Ray-traced reflections",
+  "default": false,
+  "preview": {
+    "false": "textures/mymod/rt_reflections_off.dds",
+    "true": "textures/mymod/rt_reflections_on.dds"
+  }
+},
+{
+  "key": "giQuality",
+  "type": "enum",
+  "label": "Global illumination quality",
+  "default": "medium",
+  "options": {
+    "less": "Less",
+    "medium": "Medium",
+    "maximum": "Maximum"
+  },
+  "preview": {
+    "less": "textures/mymod/gi_low.dds",
+    "medium": "textures/mymod/gi_medium.dds",
+    "maximum": "textures/mymod/gi_maximum.dds"
+  }
+}
+```
+
+Any setting type (`bool`, `int`, `float`, `enum`, `string`, `key`) also accepts a single path string for a static preview:
+
+```json
+"preview": "textures/mymod/exposure_guide.dds"
+```
+
+- **Paths & packaging**: Relative to `Data/`, starting with `textures/` or `interface/` and ending in `.dds` (case-insensitive, max 256 bytes, forward slashes or backslashes). Ship preview `.dds` files as loose files under `Data/` or inside a **General (`GNRL`)** `.ba2` archive (such as `MyMod - Main.ba2`); `DX10` texture archives (`- Textures.ba2`) are not readable by Scaleform's file loader.
+- **Per-value maps**: On `bool`, keys must be `"false"` and/or `"true"`. On `enum`, keys must match declared option values exactly (case-sensitive). Omitted values show no preview thumbnail. `type: "action"` does not support `preview`.
+- **DDS formats**: Starfield's Scaleform image reader supports legacy DDS (`DXT1`/BC1, `DXT3`/BC2, `DXT5`/BC3, uncompressed 32-bit RGBA / 24-bit RGB) and DX10-header **BC7**. Note that Starfield's UI DDS reader treats any `DX10` FourCC header unconditionally as BC7—if you export BC1/BC3/RGBA, use the legacy DDS header, or export BC7 (`BC7_UNORM` / `BC7_UNORM_SRGB`) with a DX10 header.
+- **Sizing**: Images scale to fit cleanly with letterboxing. A 16:9 aspect ratio (for example `1280×720` or `1920×1080`) fills both the details thumbnail and the enlarged view cleanly.
 
 ## C++ integration
 

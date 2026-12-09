@@ -16,6 +16,8 @@ namespace OSFSettings
     struct BoolDefinition
     {
         bool defaultValue{};
+        std::string previewFalse;
+        std::string previewTrue;
     };
 
     struct IntDefinition
@@ -37,6 +39,7 @@ namespace OSFSettings
     {
         std::string value;
         std::string label;
+        std::string preview;
     };
 
     struct EnumDefinition
@@ -102,11 +105,14 @@ namespace OSFSettings
         std::string hint;
         bool requiresRestart{};
         std::variant<BoolDefinition, IntDefinition, FloatDefinition, EnumDefinition, KeyDefinition, StringDefinition> definition;
+        std::string preview;
 
         SettingValue DefaultValue() const;
     };
 
     bool IsValidModId(std::string_view id);
+    // Validates and normalizes a Data-relative .dds preview path under textures/ or interface/.
+    std::optional<std::string> NormalizePreviewPath(std::string_view path);
     // Non-empty ASCII letters, digits, underscores, or hyphens (action, hotkey, and language ids).
     bool IsValidIdentifier(std::string_view id);
     // Lowercases ASCII letters only, for case-insensitive identifier comparison.

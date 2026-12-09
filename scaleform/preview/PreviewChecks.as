@@ -59,6 +59,9 @@ package
         private var panelBaseline:int = 0;
         private var modPageRows:Function;
         private var launchedInterface:String = "";
+        private var previewBridge:Object;
+        private var previewFixtureRows:Array;
+        private var previewFixtureRev:int = 0;
 
         public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean, screen:String)
         {
@@ -85,9 +88,11 @@ package
             if (screen == "rebind-confirmation") return 106;
             if (screen == "contextual-bindings") return 310;
             if (screen.indexOf("issue") == 0) return 53;
+            if (screen.indexOf("profile") == 0) return 320;
+            if (screen.indexOf("setting-preview") == 0) return 370;
             if (screen.indexOf("home") == 0) return 54;
             if (screen == "action-confirmation" || screen == "mixed-controls") return 71;
-            if (screen == "native-controls") return 200;
+            if (screen == "native-controls" || screen == "numeric-input") return 200;
             if (screen == "mod-page-interfaces") return 222;
             if (screen.indexOf("key-") == 0) return 10;
             return step;
@@ -1112,6 +1117,113 @@ package
                     dragSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
                     Object(menu).BGSCodeObj.setInt = saveInt;
                     clickAt(dragClip, 24, 12);
+                    step = 350;
+                    break;
+                case 350:
+                    require(list.selectedEntry.row.key == "panelNumber" && footerShows("ENTER VALUE"),
+                        "slider rows expose Enter Value in the footer");
+                    userEvent("XButton"); step = 351; break;
+                case 351:
+                    var numberInput:TextField = findInput(menu);
+                    require(numberInput != null && numberInput.text == String(list.selectedEntry.row.value),
+                        "X opens numeric entry populated with the current slider value");
+                    capture("numeric-input");
+                    var writesBeforeInvalid:int = panelWrites;
+                    numberInput.text = "abc"; numberInput.dispatchEvent(new Event(Event.CHANGE));
+                    numberInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    numberInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    require(findInput(menu) != null && panelWrites == writesBeforeInvalid,
+                        "non-numeric text is rejected without saving");
+                    numberInput.text = "12"; numberInput.dispatchEvent(new Event(Event.CHANGE));
+                    numberInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    numberInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    require(findInput(menu) != null && panelWrites == writesBeforeInvalid,
+                        "out-of-range numeric text is rejected without saving");
+                    numberInput.text = "7"; numberInput.dispatchEvent(new Event(Event.CHANGE));
+                    step = 352; break;
+                case 352:
+                    var activeNumber:TextField = findInput(menu);
+                    activeNumber.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    activeNumber.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    step = 353; break;
+                case 353:
+                    var syncedClip:MovieClip = list.FindClipForEntry(indexOf("panelNumber"));
+                    var syncedSlider:Object = Object(syncedClip).Slider_mc;
+                    require(findInput(menu) == null && list.selectedEntry.row.value == "7" && syncedSlider.value == 7,
+                        "saving numeric entry updates both the value and slider position");
+                    var readoutStyle:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
+                    var readoutX:Number = readoutStyle.CONTROL_X + readoutStyle.CONTROL_WIDTH - 24;
+                    // Dragging from the slider track and releasing over the readout must not open numeric entry.
+                    syncedSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    syncedSlider.SliderBackground_mc.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    syncedClip.dispatchEvent(new MouseEvent(MouseEvent.CLICK, true, false, readoutX, 12));
+                    require(findInput(menu) == null, "releasing a slider drag over the readout does not open numeric entry");
+                    step = 363; break;
+                case 363:
+                    var readoutStyle2:Object = menu.loaderInfo.applicationDomain.getDefinition("MenuStyle");
+                    clickAt(list.FindClipForEntry(indexOf("panelNumber")),
+                        readoutStyle2.CONTROL_X + readoutStyle2.CONTROL_WIDTH - 24, 12);
+                    step = 354; break;
+                case 354:
+                    var clickedInput:TextField = findInput(menu);
+                    require(clickedInput != null && clickedInput.text == String(list.selectedEntry.row.value),
+                        "clicking a slider value readout opens numeric entry");
+                    clickedInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ESCAPE));
+                    clickedInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ESCAPE));
+                    step = 355; break;
+                case 355:
+                    require(findInput(menu) == null && findText(menu, "Value unchanged.", true) != null,
+                        "cancelling numeric entry preserves the value and reports status");
+                    list.selectedIndex = indexOf("panelInt64");
+                    step = 362; break;
+                case 362:
+                    require(!Object(list.FindClipForEntry(list.selectedIndex)).IsSlider() && footerShows("ENTER VALUE"),
+                        "unbounded integers omit the slider and offer direct numeric entry");
+                    userEvent("Accept"); step = 356; break;
+                case 356:
+                    var int64Input:TextField = findInput(menu);
+                    require(int64Input != null && int64Input.text == "9223372036854775806",
+                        "Accept opens numeric entry for unbounded 64-bit integers");
+                    var writesBeforeOverflow:int = panelWrites;
+                    int64Input.text = "9223372036854775808"; int64Input.dispatchEvent(new Event(Event.CHANGE));
+                    int64Input.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    int64Input.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    require(findInput(menu) != null && panelWrites == writesBeforeOverflow,
+                        "values beyond int64 max are rejected");
+                    int64Input.text = "+9223372036854775807"; int64Input.dispatchEvent(new Event(Event.CHANGE));
+                    step = 357; break;
+                case 357:
+                    var activeInt64:TextField = findInput(menu);
+                    activeInt64.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    activeInt64.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    step = 358; break;
+                case 358:
+                    require(findInput(menu) == null && list.selectedEntry.row.value == "9223372036854775807",
+                        "exact int64 values normalize leading + and save without precision loss");
+                    list.selectedIndex = indexOf("panelFloat");
+                    require(findText(menu, ">= 0", true) != null, "one-sided numeric bounds display in details");
+                    userEvent("Accept"); step = 359; break;
+                case 359:
+                    var floatInput:TextField = findInput(menu);
+                    require(floatInput != null && floatInput.text == "1.5",
+                        "Accept opens numeric entry for non-slider floats");
+                    var writesBeforeNeg:int = panelWrites;
+                    floatInput.text = "-0.5"; floatInput.dispatchEvent(new Event(Event.CHANGE));
+                    floatInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    floatInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    require(findInput(menu) != null && panelWrites == writesBeforeNeg,
+                        "one-sided minimum bound rejects lower floats");
+                    floatInput.text = "0.125"; floatInput.dispatchEvent(new Event(Event.CHANGE));
+                    step = 360; break;
+                case 360:
+                    var activeFloat:TextField = findInput(menu);
+                    activeFloat.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    activeFloat.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER));
+                    step = 361; break;
+                case 361:
+                    require(findInput(menu) == null && list.selectedEntry.row.value == 0.125,
+                        "non-slider float saves typed decimal values");
+                    clickAt(list.FindClipForEntry(indexOf("panelNumber")), 24, 12);
                     step = 241;
                     break;
                 case 241:
@@ -1200,6 +1312,122 @@ package
                     Object(menu).BGSCodeObj.revision = function():String { return "mod-interface-removed"; };
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 226; break;
                 case 226:
+                    findNamed(menu,"profiles").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 320; break;
+                case 320:
+                    require(list.entryCount == 2 && list.GetDataForEntry(0).row.type == "profileNew" &&
+                        list.GetDataForEntry(1).row.type == "profile" && list.GetDataForEntry(1).row.id == "survival",
+                        "Profiles page lists Save new profile and existing profiles");
+                    userEvent("Right"); list.selectedIndex = 1; break;
+                case 321:
+                    require(findNamed(menu, "profileLoad") != null && findNamed(menu, "profileUpdate") != null &&
+                        findNamed(menu, "profileDelete") != null,
+                        "selected profile detail card shows Load, Update and Delete buttons");
+                    capture("profiles");
+                    list.selectedIndex = 0; break;
+                case 322:
+                    userEvent("Accept"); break;
+                case 323:
+                    var profileInput:TextField = findInput(menu);
+                    require(profileInput != null, "Save new profile opens the profile name editor");
+                    capture("profiles-new");
+                    profileInput.text = "Chill Build";
+                    profileInput.dispatchEvent(new Event(Event.CHANGE)); break;
+                case 324:
+                    var activeInput:TextField = findInput(menu);
+                    activeInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.ENTER));
+                    activeInput.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.ENTER)); break;
+                case 325:
+                    require(list.entryCount == 3 && list.selectedEntry.row.id == "chill-build",
+                        "saving a new profile adds and selects it");
+                    userEvent("Accept"); break;
+                case 326:
+                    userEvent("Right"); userEvent("Accept"); break;
+                case 327:
+                    require(findText(menu, "Loaded \"Chill Build\"", true) != null, "loading a profile confirms and reports status");
+                    userEvent("YButton"); break;
+                case 328:
+                    userEvent("Right"); userEvent("Accept"); break;
+                case 329:
+                    require(findText(menu, "Updated profile", true) != null, "updating a profile confirms and saves");
+                    userEvent("XButton"); break;
+                case 330:
+                    userEvent("Right"); userEvent("Accept"); break;
+                case 331:
+                    require(list.entryCount == 2 && findText(menu, "Deleted profile", true) != null,
+                        "deleting a profile removes it from the list");
+                    startPreviewFixture();
+                    findNamed(menu,"mod/design-preview").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    step = 370; break;
+                case 370:
+                    var previewDetails:Object = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewVisible && previewDetails.previewPath == "textures/preview/rt-off.dds" &&
+                        previewDetails.previewState == "loaded",
+                        "bool setting with per-value previews loads its initial preview image");
+                    userEvent("Right"); break;
+                case 371:
+                    require(footerShows("ENLARGE PREVIEW"), "XButton exposes Enlarge Preview on bool settings with previews");
+                    userEvent("Accept"); break;
+                case 372:
+                    userEvent("Accept"); break;
+                case 373:
+                    require(list.selectedEntry.row.value === true &&
+                        Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/rt-on.dds",
+                        "toggling a bool setting swaps its preview image");
+                    list.selectedIndex = indexOf("rtQuality"); break;
+                case 374:
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewVisible && previewDetails.previewPath == "textures/preview/gi-medium.dds" &&
+                        footerShows("ENLARGE PREVIEW"),
+                        "enum setting loads its active choice preview and exposes Enlarge Preview");
+                    capture("setting-preview");
+                    userEvent("XButton"); break;
+                case 375:
+                    var overlay:Object = findNamed(menu, "previewOverlay");
+                    require(overlay.visible && overlay.choiceCount == 3 && overlay.selectedIndex == 1 &&
+                        overlay.previewPath == "textures/preview/gi-medium.dds" && list.disableInput,
+                        "XButton opens the enlarged preview overlay at the active choice and blocks background input");
+                    userEvent("Right"); break;
+                case 376:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.selectedIndex == 2 && overlay.previewPath == "textures/preview/gi-maximum.dds" &&
+                        list.selectedEntry.row.value == "medium",
+                        "Right in enlarged preview compares the next choice without changing the saved value");
+                    capture("setting-preview-enlarged");
+                    userEvent("Accept"); break;
+                case 377:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(list.selectedEntry.row.value == "maximum" && overlay.visible,
+                        "Accept in enlarged preview applies the previewed choice and keeps the overlay open");
+                    userEvent("Cancel"); break;
+                case 378:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(!overlay.visible && !list.disableInput && menu.stage.focus == list &&
+                        Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-maximum.dds",
+                        "Cancel closes the preview overlay, restores focus, and keeps the details preview synced");
+                    list.selectedIndex = indexOf("rtExposure"); break;
+                case 379:
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewVisible && previewDetails.previewPath == "interface/preview/static.dds" &&
+                        footerShows("ENTER VALUE"),
+                        "slider settings keep XButton for Enter Value while displaying a static preview");
+                    findNamed(menu, "settingPreviewFrame").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true)); break;
+                case 380:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.visible && overlay.choiceCount == 1 && overlay.previewPath == "interface/preview/static.dds",
+                        "clicking the details preview enlarges a slider static preview");
+                    findNamed(menu, "previewOverlayBackdrop").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true)); break;
+                case 381:
+                    require(!Object(findNamed(menu, "previewOverlay")).visible,
+                        "clicking the dimmed backdrop closes the preview overlay");
+                    list.selectedIndex = indexOf("rtMissing"); break;
+                case 382:
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewVisible && previewDetails.previewState == "error" &&
+                        findText(DisplayObjectContainer(previewDetails), "Preview unavailable") != null,
+                        "missing preview files show Preview unavailable cleanly");
+                    restorePreviewFixture();
+                    findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 332; break;
+                case 332:
                     userEvent("Right"); list.selectedIndex = 0; step = 79; break;
                 case 79:
                     Object(menu).BGSCodeObj.launch = function(mod:String, id:String):int { return 2; };
@@ -1339,6 +1567,27 @@ package
             if (step == 226) return launcher.visible && launcher.count == 10;
             if (step == 212) return list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
                 list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
+            if (step == 370) return indexOf("rtReflections") >= 0 && Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 371) return !navFocused() && !list.disableInput;
+            if (step == 373) return list.selectedEntry && list.selectedEntry.row.value === true &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/rt-on.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 374) return list.selectedEntry && list.selectedEntry.row.key == "rtQuality" &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-medium.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 375) return Object(findNamed(menu, "previewOverlay")).visible &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 376) return Object(findNamed(menu, "previewOverlay")).previewPath == "textures/preview/gi-maximum.dds" &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 379) return list.selectedEntry && list.selectedEntry.row.key == "rtExposure" &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "interface/preview/static.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 380) return Object(findNamed(menu, "previewOverlay")).visible &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 382) return list.selectedEntry && list.selectedEntry.row.key == "rtMissing" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "error";
+            if (step == 332) return list.entryCount == 3 && list.selectedEntry && list.selectedEntry.row.mod == "design-preview" &&
+                list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
             return true;
         }
         private function loadingCaptionVisible():Boolean
@@ -1365,7 +1614,7 @@ package
         {
             var bridge:Object = Object(menu).BGSCodeObj;
             panelBridge = {getRows:bridge.getRows, getActionStates:bridge.getActionStates, getIssues:bridge.getIssues, revision:bridge.revision, getValueUpdates:bridge.getValueUpdates,
-                setBool:bridge.setBool, setInt:bridge.setInt, setEnum:bridge.setEnum, invokeAction:bridge.invokeAction};
+                setBool:bridge.setBool, setInt:bridge.setInt, setFloat:bridge.setFloat, setEnum:bridge.setEnum, invokeAction:bridge.invokeAction};
             panelRows = panelBridge.getRows();
             var advanced:Array = panelRows.filter(function(row:Object, index:int, source:Array):Boolean {
                 return row.page == "design-preview" && row.group == "Advanced";
@@ -1384,7 +1633,14 @@ package
             number.title = "Transition steps"; number.hint = "Choose how many steps to use between stages.";
             number.defaultKnown = true; number.defaultValue = "2";
             choice.title = "Transition order"; binding.title = "Preview shortcut";
-            panelRows = panelRows.concat([debug, disabled, number, choice, binding], advanced);
+            var int64Row:Object = panelRow("panelInt64", "int", "9223372036854775806");
+            int64Row.slider = false; int64Row.defaultKnown = true; int64Row.defaultValue = "9223372036854775806";
+            int64Row.title = "World seed"; int64Row.hint = "An unbounded 64-bit integer edited by direct entry.";
+            var floatRow:Object = panelRow("panelFloat", "float", 1.5);
+            floatRow.slider = false; floatRow.minimum = "0"; floatRow.decimals = -1;
+            floatRow.defaultKnown = true; floatRow.defaultValue = 1.5;
+            floatRow.title = "Gravity scale"; floatRow.hint = "A non-slider float with a lower bound.";
+            panelRows = panelRows.concat([debug, disabled, number, choice, binding], advanced, [int64Row, floatRow]);
             panelGeneration = 1; panelWrites = 0; panelActions = 0;
             panelUpdates = []; panelDiagnostics = panelIssueReads = panelDefinitionReads = panelActionRevision = panelActionReads = 0;
             bridge.getRows = function(scope:String = ""):Array {
@@ -1413,6 +1669,7 @@ package
             bridge.getValueUpdates = function(since:String):Array { return panelUpdates.slice(int(since)); };
             bridge.setBool = function(mod:String, key:String, value:Boolean):Object { return savePanelValue(mod, key, value); };
             bridge.setInt = function(mod:String, key:String, value:String):Object { return savePanelValue(mod, key, value); };
+            bridge.setFloat = function(mod:String, key:String, value:Number):Object { return savePanelValue(mod, key, value); };
             bridge.setEnum = function(mod:String, key:String, value:String):Object { return savePanelValue(mod, key, value); };
             bridge.invokeAction = function(mod:String, key:String):Object { ++panelActions; return panelBridge.invokeAction(mod, key); };
         }
@@ -1451,6 +1708,75 @@ package
             var bridge:Object = Object(menu).BGSCodeObj;
             for (var field:String in panelBridge) bridge[field] = panelBridge[field];
             panelRows = null; panelBridge = null;
+        }
+        private function startPreviewFixture():void
+        {
+            var bridge:Object = Object(menu).BGSCodeObj;
+            previewBridge = {getRows:bridge.getRows, revision:bridge.revision,
+                setBool:bridge.setBool, setEnum:bridge.setEnum, setInt:bridge.setInt};
+            var baseRows:Array = previewBridge.getRows();
+            var rtRows:Array = [
+                {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
+                    groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
+                    key:"rtReflections", type:"bool", title:"Ray-traced reflections",
+                    hint:"Render real-time ray-traced reflections on metallic and glass surfaces.",
+                    value:false, defaultValue:false, editable:true, defaultKnown:true,
+                    previewFalse:"textures/preview/rt-off.dds", previewTrue:"textures/preview/rt-on.dds"},
+                {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
+                    groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
+                    key:"rtQuality", type:"enum", title:"Global illumination quality",
+                    hint:"Choose how many indirect light bounces are computed each frame.",
+                    value:"medium", defaultValue:"medium", editable:true, defaultKnown:true,
+                    options:[
+                        {value:"less", label:"Less", preview:"textures/preview/gi-low.dds"},
+                        {value:"medium", label:"Medium", preview:"textures/preview/gi-medium.dds"},
+                        {value:"maximum", label:"Maximum", preview:"textures/preview/gi-maximum.dds"}
+                    ]},
+                {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
+                    groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
+                    key:"rtExposure", type:"int", title:"Exposure bias",
+                    hint:"Fine-tune highlight brightness. Click the preview image to inspect it full size.",
+                    value:"0", defaultValue:"0", minimum:"-5", maximum:"5", editable:true, defaultKnown:true,
+                    slider:true, sliderMinimum:-5, sliderMaximum:5, sliderStep:1, sliderScale:1, sliderSteps:11,
+                    preview:"interface/preview/static.dds"},
+                {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
+                    groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
+                    key:"rtMissing", type:"bool", title:"Missing preview fallback",
+                    hint:"Verifies graceful fallback when a preview asset is absent.",
+                    value:true, defaultValue:true, editable:true, defaultKnown:true,
+                    preview:"textures/preview/missing.dds"}
+            ];
+            previewFixtureRows = rtRows.concat(baseRows);
+            previewFixtureRev = 1;
+            bridge.getRows = function(scope:String = ""):Array {
+                var copies:Array = [];
+                for each (var row:Object in previewFixtureRows) {
+                    var copy:Object = {};
+                    for (var key:String in row) copy[key] = row[key];
+                    copies.push(copy);
+                }
+                return copies;
+            };
+            bridge.revision = function():String { return "preview-fixture:" + previewFixtureRev; };
+            var saveFixture:Function = function(mod:String, key:String, value:*):Object {
+                for each (var row:Object in previewFixtureRows) {
+                    if (row.mod == mod && row.key == key) {
+                        row.value = value;
+                        ++previewFixtureRev;
+                        return {ok:true, error:""};
+                    }
+                }
+                return {ok:false, error:"Unknown preview fixture setting."};
+            };
+            bridge.setBool = function(mod:String, key:String, value:Boolean):Object { return saveFixture(mod, key, value); };
+            bridge.setEnum = function(mod:String, key:String, value:String):Object { return saveFixture(mod, key, value); };
+            bridge.setInt = function(mod:String, key:String, value:String):Object { return saveFixture(mod, key, value); };
+        }
+        private function restorePreviewFixture():void
+        {
+            var bridge:Object = Object(menu).BGSCodeObj;
+            for (var field:String in previewBridge) bridge[field] = previewBridge[field];
+            previewFixtureRows = null; previewBridge = null;
         }
         private function checkLocalization():void
         {

@@ -59,9 +59,9 @@ namespace
         ~Fixture()
         {
             editor.End(false);
-            if (g_validateHook) {
-                g_validateHook->Disable();
-                g_validateHook.reset();
+            if (auto& hook = ValidateHookSlot()) {
+                hook->Disable();
+                hook.reset();
             }
         }
     };

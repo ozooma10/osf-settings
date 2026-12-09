@@ -6,7 +6,7 @@ target("osfsettings-test-core")
     add_rules("osfsettings.localization")
     add_includedirs("../src", "../build/generated", { public = true })
     add_packages("nlohmann_json", { public = true })
-    add_files("../src/Settings/*.cpp|SettingsService.cpp", "../src/Persistence/AtomicFile.cpp",
+    add_files("../src/Settings/*.cpp|SettingsService.cpp|ProfileStore.cpp", "../src/Persistence/AtomicFile.cpp",
         "../src/Menu/FloatSlider.cpp", "../src/Diagnostics/*.cpp")
 target_end()
 
@@ -15,7 +15,7 @@ target("osfsettings-test-services")
     set_default(false)
     set_group("tests/support")
     add_deps("osfsettings-test-core", "commonlibsf", { public = true })
-    add_files("../src/Settings/SettingsService.cpp", "../src/API/*.cpp", "../src/Actions/*.cpp",
+    add_files("../src/Settings/SettingsService.cpp", "../src/Settings/ProfileStore.cpp", "../src/API/*.cpp", "../src/Actions/*.cpp",
         "../src/Launcher/LauncherService.cpp", "../src/Input/KeyNames.cpp", "../src/Input/KeyCapture.cpp",
         "../src/Input/HotkeyInputState.cpp", "../src/Input/KeyActions.cpp", "../src/Input/ContextHotkeys.cpp", "../src/Input/BSInputEventUserStandalone.cpp",
         "../src/Papyrus/Actions.cpp", "../src/Papyrus/Values.cpp", "../src/Papyrus/Subscriptions.cpp",
@@ -54,6 +54,9 @@ test_target("osfsettings-security-tests", "settings")
 
 test_target("osfsettings-service-tests", "settings", true)
     add_files("native/service_tests.cpp")
+
+test_target("osfsettings-profile-tests", "settings", true)
+    add_files("profile_tests.cpp")
 
 test_target("osfsettings-providers-tests", "settings", true)
     add_files("providers_api_tests.cpp")
@@ -106,6 +109,20 @@ test_target("osfsettings-diagnostics-api-tests", "diagnostics", true)
 
 test_target("osfsettings-hotkey-block-tests", "input", true)
     add_files("hotkey_block_tests.cpp")
+
+test_target("osfsettings-hook-teardown-tests", "input", true)
+    add_files("hook_teardown_tests.cpp")
+
+test_target("osfsettings-menu-abi-tests", "menu", true)
+    add_defines("NOMINMAX")
+    add_forceincludes("SFSE/SFSE.h")
+    add_files("menu_factory_abi_tests.cpp",
+        "../src/Menu/OSFSettingsMenu.cpp", "../src/Menu/SettingRow.cpp", "../src/Menu/ModPage.cpp",
+        "../src/Menu/GameplayOptionCommit.cpp", "../src/Menu/Clipboard.cpp",
+        "../src/Input/NativeBindingEditor.cpp", "../src/Input/BindingSnapshot.cpp",
+        "../src/Input/NativeHotkeys.cpp", "../src/Input/HotkeyBindingMigration.cpp",
+        "../src/Core/Runtime.cpp", "../src/Core/Localization.cpp", "../src/Utils/Paths.cpp")
+    add_syslinks("user32", "ole32", "shlwapi")
 
 -- Callback state has no engine dependency.
 target("osfsettings-hotkey-callback-tests")

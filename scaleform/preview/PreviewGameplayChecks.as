@@ -43,6 +43,11 @@ package
                 },
                 commitGameplayChange:function(id:uint, type:uint, selected:uint):Boolean {
                     commits.push({id:id, type:type, selected:selected}); return allowCommit;
+                },
+                commitGameplayBatch:function(payload:String):Object {
+                    commits.push({batch:payload});
+                    return {available:allowCommit, applied:allowCommit ? 2 : 0, unchanged:0, skipped:0, failed:0,
+                        appliedIds:allowCommit ? [0x00000123, 0x02000003] : []};
                 }
             };
             var adapterClass:Class = menu.loaderInfo.applicationDomain.getDefinition("NativeGameplayOptions") as Class;
@@ -102,6 +107,22 @@ package
                     "gameplay commit forwards exact engine ID, type and choice");
                 require(adapter.edit(adapter.rows[4], 0) && commits[commits.length - 1].type == 3 && adapter.rows[4].value == "0",
                     "gameplay checkbox edits retain the engine checkbox type");
+
+                var snap:String = adapter.snapshotJson();
+                require(snap.indexOf("\"plugin\":\"starfield.esm\"") >= 0 && snap.indexOf("\"localId\":\"123\"") >= 0 &&
+                    snap.indexOf("\"plugin\":\"example.esm\"") >= 0,
+                    "gameplay snapshot serializes plugin and local form IDs");
+                var batchRes:Object = adapter.applyBatch([
+                    {plugin:"starfield.esm", localId:"123", index:1},
+                    {plugin:"example.esm", localId:"3", index:1},
+                    {plugin:"example.esm", localId:"1", index:1},
+                    {plugin:"example.esm", localId:"2", index:1},
+                    {plugin:"missing.esm", localId:"1", index:0},
+                    {plugin:"starfield.esm", localId:"123", index:9}
+                ]);
+                require(batchRes.available && batchRes.applied == 2 && batchRes.unchanged == 1 && batchRes.skipped == 3 &&
+                    base.value == "1" && adapter.rows[4].value == "1",
+                    "gameplay batch apply commits valid changed options and skips disabled, missing and out-of-range entries");
 
                 // The engine feed is authoritative, including changed values and
                 // removed rows. Old row objects must never remain writable.

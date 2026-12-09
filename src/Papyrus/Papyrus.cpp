@@ -7,6 +7,7 @@
 #include <charconv>
 #include "RE/B/BSScriptUtil.h"
 #include "RE/E/Events.h"
+#include "REL/FHookStore.h"
 #include "REL/THook.h"
 #include "REX/FModule.h"
 #include "Harness/TestHarness.h"
@@ -21,7 +22,13 @@ namespace OSFSettings::Papyrus
         using String = RE::BSFixedStringCS;
         constexpr std::string_view Script = "OSFSettings";
         constexpr std::ptrdiff_t kBindCall = 0x802;
-        std::optional<REL::THook<void(VM**)>> g_bindHook;
+        using BindHook = REL::THook<void(VM**)>;
+        std::optional<BindHook>& BindHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<BindHook> hook;
+            return hook;
+        }
 
         void Dispatch(const Receiver& receiver, Subscriptions::Kind kind, const std::string& mod, const std::string& key);
 
@@ -234,7 +241,7 @@ namespace OSFSettings::Papyrus
 
         void BindEverythingToScript(VM** vm)
         {
-            (*g_bindHook)(vm);
+            (*BindHookSlot())(vm);
             Bind(**vm);
         }
 
@@ -272,12 +279,13 @@ namespace OSFSettings::Papyrus
 
     bool Install()
     {
-        if (g_bindHook) {
-            return g_bindHook->GetEnabled();
+        auto& hook = BindHookSlot();
+        if (hook) {
+            return hook->GetEnabled();
         }
-        g_bindHook.emplace("Papyrus::Bind", RE::ID::GameVM::Ctor, kBindCall, &BindEverythingToScript);
-        if ( !g_bindHook->Init() || !g_bindHook->Enable()) {
-            g_bindHook.reset();
+        hook.emplace("Papyrus::Bind", RE::ID::GameVM::Ctor, kBindCall, &BindEverythingToScript);
+        if (!hook->Init() || !hook->Enable()) {
+            hook.reset();
             return false;
         }
         return true;

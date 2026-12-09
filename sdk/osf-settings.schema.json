@@ -183,6 +183,13 @@
       ],
       "description": "Single-line UTF-8, at most 4096 bytes. The editor counts characters; the runtime enforces the byte limit."
     },
+    "previewPath": {
+      "allOf": [
+        { "$ref": "#/definitions/text256" },
+        { "pattern": "^([Tt][Ee][Xx][Tt][Uu][Rr][Ee][Ss]|[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee])[/\\\\].+\\.[Dd][Dd][Ss]$" }
+      ],
+      "description": "Relative .dds texture path under Data/Textures or Data/Interface (loose or packed in a BA2). Forward slashes recommended. Supports legacy DXT1/DXT3/DXT5, uncompressed 24/32-bit RGB/RGBA, or DX10 BC7."
+    },
     "integer": {
       "type": "integer",
       "minimum": -9223372036854775808,
@@ -208,6 +215,9 @@
         "requires": {
           "const": "restart",
           "description": "Show a restart notice. Values still save immediately."
+        },
+        "preview": {
+          "description": "Optional .dds preview image shown in the Selected Setting panel. Use a single path string for any setting, or a value-to-path object on bool (\"true\"/\"false\") and enum (option values) settings."
         }
       },
       "oneOf": [
@@ -215,7 +225,21 @@
           "title": "Boolean setting",
           "properties": {
             "type": { "const": "bool" },
-            "default": { "type": "boolean" }
+            "default": { "type": "boolean" },
+            "preview": {
+              "oneOf": [
+                { "$ref": "#/definitions/previewPath" },
+                {
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": false,
+                  "properties": {
+                    "false": { "$ref": "#/definitions/previewPath" },
+                    "true": { "$ref": "#/definitions/previewPath" }
+                  }
+                }
+              ]
+            }
           }
         },
         {
@@ -224,7 +248,8 @@
             "type": { "const": "int" },
             "default": { "$ref": "#/definitions/integer" },
             "min": { "$ref": "#/definitions/integer" },
-            "max": { "$ref": "#/definitions/integer" }
+            "max": { "$ref": "#/definitions/integer" },
+            "preview": { "$ref": "#/definitions/previewPath" }
           }
         },
         {
@@ -239,7 +264,8 @@
               "exclusiveMinimum": 0,
               "default": 0.1,
               "description": "Editor increment. Stored values need not be multiples of this step."
-            }
+            },
+            "preview": { "$ref": "#/definitions/previewPath" }
           }
         },
         {
@@ -271,7 +297,18 @@
                 }
               ]
             },
-            "optionLabels": false
+            "optionLabels": false,
+            "preview": {
+              "oneOf": [
+                { "$ref": "#/definitions/previewPath" },
+                {
+                  "type": "object",
+                  "minProperties": 1,
+                  "propertyNames": { "$ref": "#/definitions/text" },
+                  "additionalProperties": { "$ref": "#/definitions/previewPath" }
+                }
+              ]
+            }
           }
         },
         {
@@ -285,7 +322,8 @@
               "maximum": 4096,
               "default": 256,
               "description": "Maximum UTF-8 bytes, not characters. The default must fit this limit."
-            }
+            },
+            "preview": { "$ref": "#/definitions/previewPath" }
           }
         },
         {
@@ -314,7 +352,8 @@
               "type": "boolean",
               "default": false,
               "description": "Allow MOUSE1-MOUSE5 (VK 1, 2, 4, 5, 6)."
-            }
+            },
+            "preview": { "$ref": "#/definitions/previewPath" }
           },
           "allOf": [
             {
@@ -394,7 +433,8 @@
         "key": false,
         "default": false,
         "value": false,
-        "requires": false
+        "requires": false,
+        "preview": false
       }
     },
     "hotkey": {

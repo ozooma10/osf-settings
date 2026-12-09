@@ -93,9 +93,9 @@ namespace
                 if (hook && hook->GetEnabled()) hook->Disable();
                 hook.reset();
             };
-            remove(g_visitHook);
-            remove(g_contextNameHook);
-            remove(g_loadTranslationsHook);
+            remove(VisitHookSlot());
+            remove(ContextNameHookSlot());
+            remove(LoadTranslationsHookSlot());
         }
     };
 }
@@ -170,7 +170,7 @@ int main()
         for (auto* call : { publisher + kVisitCall, visitor + kContextNameCall, manager + kLoadTranslationsCall }) {
             const auto savedOpcode = *call;
             *call = std::byte{0x90};
-            check(!InstallHooks() && !g_visitHook && !g_contextNameHook && !g_loadTranslationsHook,
+            check(!InstallHooks() && !VisitHookSlot() && !ContextNameHookSlot() && !LoadTranslationsHookSlot(),
                 "initialization failure clears every hook for retry");
             *call = savedOpcode;
             check(REL::ASM::CALL5::TARGET(reinterpret_cast<std::uintptr_t>(publisher + kVisitCall)) == reinterpret_cast<std::uintptr_t>(visitor) &&

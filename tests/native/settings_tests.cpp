@@ -192,6 +192,115 @@ namespace
         std::cout << "Integer probe: default=3, bounds=1..10, exact signed 64-bit save/reload verified\n";
     }
 
+    void TestPreviews()
+    {
+        std::string error;
+        const Json valid = {
+            { "title", "Ray Tracing" },
+            { "groups", {
+                { "Lighting", {
+                    {
+                        { "key", "rtReflections" }, { "type", "bool" }, { "default", false },
+                        { "preview", { { "false", "Textures\\RT\\Reflections_Off.DDS" }, { "true", "textures/rt/reflections_on.dds" } } }
+                    },
+                    {
+                        { "key", "rtShadows" }, { "type", "bool" }, { "default", true },
+                        { "preview", { { "true", "interface/rt/shadows_on.dds" } } }
+                    },
+                    {
+                        { "key", "giQuality" }, { "type", "enum" }, { "default", "medium" },
+                        { "options", { { "less", "Less" }, { "medium", "Medium" }, { "maximum", "Maximum" } } },
+                        { "preview", { { "less", "textures/rt/gi_low.dds" }, { "maximum", "Interface\\RT\\GI_Max.dds" } } }
+                    },
+                    { { "key", "exposure" }, { "type", "int" }, { "default", 0 }, { "min", -5 }, { "max", 5 }, { "preview", "textures/rt/exposure.dds" } },
+                    { { "key", "bounceGain" }, { "type", "float" }, { "default", 1.0 }, { "preview", "interface/rt/gain.dds" } },
+                    { { "key", "preset" }, { "type", "string" }, { "default", "cinematic" }, { "preview", "textures/rt/preset.dds" } },
+                    { { "key", "toggleKey" }, { "type", "key" }, { "default", "F4" }, { "preview", "textures/rt/key.dds" } },
+                    { { "key", "staticBool" }, { "type", "bool" }, { "default", true }, { "preview", "textures/rt/static_bool.dds" } },
+                    { { "key", "staticEnum" }, { "type", "enum" }, { "default", "a" }, { "options", { "a", "b" } }, { "preview", "textures/rt/static_enum.dds" } }
+                } }
+            } }
+        };
+        const auto parsed = OSFSettings::SettingsJson::ParseSchema(valid, "rtmod", error);
+        Check(parsed.has_value() && error.empty(), "valid static and per-value preview paths parse across all setting types");
+        if (parsed) {
+            const auto* refl = parsed->FindSetting("rtReflections");
+            const auto* reflBool = refl ? std::get_if<OSFSettings::BoolDefinition>(&refl->definition) : nullptr;
+            Check(refl && refl->preview.empty() && reflBool &&
+                reflBool->previewFalse == "Textures/RT/Reflections_Off.DDS" &&
+                reflBool->previewTrue == "textures/rt/reflections_on.dds",
+                "bool per-value previews normalize backslashes and populate previewFalse/previewTrue");
+
+            const auto* shadows = parsed->FindSetting("rtShadows");
+            const auto* shadowsBool = shadows ? std::get_if<OSFSettings::BoolDefinition>(&shadows->definition) : nullptr;
+            Check(shadowsBool && shadowsBool->previewFalse.empty() && shadowsBool->previewTrue == "interface/rt/shadows_on.dds",
+                "bool preview maps may specify only one branch");
+
+            const auto* gi = parsed->FindSetting("giQuality");
+            const auto* giEnum = gi ? std::get_if<OSFSettings::EnumDefinition>(&gi->definition) : nullptr;
+            Check(gi && gi->preview.empty() && giEnum && giEnum->options.size() == 3 &&
+                giEnum->options[0].preview == "textures/rt/gi_low.dds" &&
+                giEnum->options[1].preview.empty() &&
+                giEnum->options[2].preview == "Interface/RT/GI_Max.dds",
+                "enum per-value previews map to declared options and leave omitted choices empty");
+
+            Check(parsed->FindSetting("exposure")->preview == "textures/rt/exposure.dds" &&
+                parsed->FindSetting("bounceGain")->preview == "interface/rt/gain.dds" &&
+                parsed->FindSetting("preset")->preview == "textures/rt/preset.dds" &&
+                parsed->FindSetting("toggleKey")->preview == "textures/rt/key.dds" &&
+                parsed->FindSetting("staticBool")->preview == "textures/rt/static_bool.dds" &&
+                parsed->FindSetting("staticEnum")->preview == "textures/rt/static_enum.dds",
+                "static string previews are supported on all six setting types");
+        }
+
+        const auto single = [](Json control) {
+            return Json{ { "groups", { { "General", Json::array({ std::move(control) }) } } } };
+        };
+
+        Reject(single({ { "type", "action" }, { "id", "rebuild" }, { "label", "Rebuild" }, { "preview", "textures/rt/a.dds" } }),
+            "actions do not have a preview");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", 42 } }),
+            "preview must be");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", Json::object() } }),
+            "preview map must not be empty");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", { { "on", "textures/rt/a.dds" } } } }),
+            "bool preview keys must be");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", { { "true", 123 } } } }),
+            "preview must be a relative .dds path");
+        Reject(single({ { "key", "e" }, { "type", "enum" }, { "default", "a" }, { "options", { "a", "b" } },
+            { "preview", { { "c", "textures/rt/a.dds" } } } }), "preview key does not match an option");
+        Reject(single({ { "key", "e" }, { "type", "enum" }, { "default", "a" }, { "options", { "a", "b" } },
+            { "preview", { { "A", "textures/rt/a.dds" } } } }), "preview key does not match an option");
+        Reject(single({ { "key", "e" }, { "type", "enum" }, { "default", "a" }, { "options", { "a", "b" } },
+            { "preview", Json::object() } }), "preview map must not be empty");
+        Reject(single({ { "key", "n" }, { "type", "int" }, { "default", 1 }, { "preview", { { "1", "textures/rt/a.dds" } } } }),
+            "preview object is only supported for bool and enum settings");
+        Reject(single({ { "key", "f" }, { "type", "float" }, { "default", 1.0 }, { "preview", { { "1", "textures/rt/a.dds" } } } }),
+            "preview object is only supported for bool and enum settings");
+        Reject(single({ { "key", "s" }, { "type", "string" }, { "default", "x" }, { "preview", { { "x", "textures/rt/a.dds" } } } }),
+            "preview object is only supported for bool and enum settings");
+        Reject(single({ { "key", "k" }, { "type", "key" }, { "default", "F4" }, { "preview", { { "F4", "textures/rt/a.dds" } } } }),
+            "preview object is only supported for bool and enum settings");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", "textures/rt/a.png" } }),
+            "preview must be a relative .dds path");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", "meshes/rt/a.dds" } }),
+            "preview must be a relative .dds path");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", "textures/.dds" } }),
+            "preview must be a relative .dds path");
+
+        // Stream parser must also reject duplicate keys inside preview objects.
+        std::istringstream dupPreview(R"({
+            "groups": { "General": [{
+                "key": "b", "type": "bool", "default": true,
+                "preview": { "true": "textures/rt/a.dds", "true": "textures/rt/b.dds" }
+            }] }
+        })");
+        error.clear();
+        Check(!OSFSettings::SettingsJson::ParseSchema(dupPreview, "rtmod", error) &&
+            error.find("duplicate preview key") != std::string::npos,
+            "duplicate keys inside a preview object are rejected");
+    }
+
     void TestFloatSlider(const Json& example)
     {
         std::string error;
@@ -834,6 +943,7 @@ int main(int argc, char** argv)
         TestIntegers(example);
         TestFloats(example);
         TestEnums(example);
+        TestPreviews();
         TestFloatSlider(example);
         std::cout << checks - failures << '/' << checks << " checks passed\n";
         return failures == 0 ? 0 : 1;

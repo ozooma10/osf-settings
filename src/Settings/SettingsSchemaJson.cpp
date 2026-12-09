@@ -243,6 +243,7 @@ namespace OSFSettings::SettingsJson
             std::set<std::string> hotkeyIds;
             std::set<std::string> menuIds;
             std::set<std::string> optionValues;
+            std::set<std::string> previewKeys;
             std::set<std::string> dependencyIds;
             bool inDependencies{};
             bool sawDependencies{};
@@ -250,6 +251,7 @@ namespace OSFSettings::SettingsJson
             bool inHotkeys{};
             bool inMenus{};
             bool inOptions{};
+            bool inPreview{};
             const auto document = nlohmann::ordered_json::parse(input,
                 [&](int depth, nlohmann::ordered_json::parse_event_t event, nlohmann::ordered_json& value) {
                     if (event == nlohmann::ordered_json::parse_event_t::key) {
@@ -279,9 +281,16 @@ namespace OSFSettings::SettingsJson
                             if (inOptions) {
                                 optionValues.clear();
                             }
+                            inPreview = value == "preview";
+                            if (inPreview) {
+                                previewKeys.clear();
+                            }
                         } else if (depth == 5 && inGroups && inOptions) {
                             const auto& option = value.get_ref<const std::string&>();
                             Require(optionValues.insert(option).second, "duplicate option: ", option);
+                        } else if (depth == 5 && inGroups && inPreview) {
+                            const auto& key = value.get_ref<const std::string&>();
+                            Require(previewKeys.insert(key).second, "duplicate preview key: ", key);
                         }
                     }
                     return true;
@@ -376,6 +385,7 @@ namespace OSFSettings::SettingsJson
                         Require(!sourceSetting.contains("key"), "actions use id, not a setting key");
                         Require(!sourceSetting.contains("default") && !sourceSetting.contains("value"), "actions do not have a default or value");
                         Require(!sourceSetting.contains("requires"), "actions do not have a restart requirement");
+                        Require(!sourceSetting.contains("preview"), "actions do not have a preview");
                         group.controls.emplace_back(std::move(action));
                         continue;
                     }
@@ -455,6 +465,39 @@ namespace OSFSettings::SettingsJson
                     if (const auto requirement = sourceSetting.find("requires"); requirement != sourceSetting.end()) {
                         Require(requirement->is_string() && *requirement == "restart", "requires must be \"restart\" when present: ", setting.key);
                         setting.requiresRestart = true;
+                    }
+                    if (const auto preview = sourceSetting.find("preview"); preview != sourceSetting.end()) {
+                        const auto readPath = [&](const nlohmann::ordered_json& value, std::string_view context) {
+                            Require(value.is_string(), "preview must be a relative .dds path under textures/ or interface/: ", context);
+                            auto normalized = NormalizePreviewPath(value.get_ref<const std::string&>());
+                            Require(normalized.has_value(), "preview must be a relative .dds path under textures/ or interface/: ", context);
+                            return std::move(*normalized);
+                        };
+                        if (preview->is_string()) {
+                            setting.preview = readPath(*preview, setting.key);
+                        } else if (preview->is_object()) {
+                            Require(!preview->empty(), "preview map must not be empty: ", setting.key);
+                            if (auto* boolean = std::get_if<BoolDefinition>(&setting.definition)) {
+                                for (const auto& [entryKey, entryValue] : preview->items()) {
+                                    Require(entryKey == "true" || entryKey == "false",
+                                        "bool preview keys must be \"true\" or \"false\": ", setting.key, " / ", entryKey);
+                                    auto path = readPath(entryValue, setting.key + " / " + entryKey);
+                                    if (entryKey == "true") boolean->previewTrue = std::move(path);
+                                    else boolean->previewFalse = std::move(path);
+                                }
+                            } else if (auto* enumeration = std::get_if<EnumDefinition>(&setting.definition)) {
+                                for (const auto& [entryKey, entryValue] : preview->items()) {
+                                    const auto option = std::ranges::find(enumeration->options, entryKey, &EnumOption::value);
+                                    Require(option != enumeration->options.end(),
+                                        "preview key does not match an option: ", setting.key, " / ", entryKey);
+                                    option->preview = readPath(entryValue, setting.key + " / " + entryKey);
+                                }
+                            } else {
+                                Require(false, "preview object is only supported for bool and enum settings: ", setting.key);
+                            }
+                        } else {
+                            Require(false, "preview must be a .dds path string or a value-to-path object: ", setting.key);
+                        }
                     }
                     group.controls.emplace_back(std::move(setting));
                 }

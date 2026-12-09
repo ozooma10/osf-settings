@@ -78,6 +78,15 @@ namespace OSFSettings
         SettingsError SetValue(std::string_view mod, std::string_view key, SettingValue value);
         SettingsError Reset(std::string_view mod, std::string_view key);
         SettingsError ResetMod(std::string_view mod);
+        struct ProfileApplyStats
+        {
+            std::size_t applied{};
+            std::size_t unchanged{};
+            std::size_t skipped{};
+            std::size_t failedMods{};
+        };
+        // Applies every valid setting present in modsObject, keeping current values for anything omitted.
+        ProfileApplyStats ApplyModSettings(const nlohmann::json& modsObject, std::string_view excludedMod = "osfsettings");
         SettingsError RegisterProvider(ModSettings mod, SettingsStore::Save save, std::uint64_t& registration);
         SettingsError UnregisterProvider(std::uint64_t registration);
         std::uint64_t Revision() const noexcept { return m_revision.load(); }

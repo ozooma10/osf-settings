@@ -6,6 +6,7 @@
 #include "RE/B/BSScaleformTranslator.h"
 #include "RE/C/ControlMap.h"
 #include "RE/S/SettingsDataModel.h"
+#include "REL/FHookStore.h"
 #include "REL/THook.h"
 #include "REX/CONVERT.h"
 #include "Harness/TranslationRegistration.h"
@@ -38,9 +39,24 @@ namespace OSFSettings::NativeBindingsMenu
         using VisitHook = REL::THook<std::uint32_t(VisitorState*, const BindingDefinition*)>;
         using ContextNameHook = REL::THook<void(RE::BSStringPool::Entry*&, const char*, bool)>;
         using LoadTranslationsHook = REL::THook<void(Translator*, Translator::StreamParser*)>;
-        std::optional<VisitHook> g_visitHook;
-        std::optional<ContextNameHook> g_contextNameHook;
-        std::optional<LoadTranslationsHook> g_loadTranslationsHook;
+        std::optional<VisitHook>& VisitHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<VisitHook> hook;
+            return hook;
+        }
+        std::optional<ContextNameHook>& ContextNameHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<ContextNameHook> hook;
+            return hook;
+        }
+        std::optional<LoadTranslationsHook>& LoadTranslationsHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<LoadTranslationsHook> hook;
+            return hook;
+        }
         struct OrderedAction
         {
             std::size_t order;
@@ -87,13 +103,13 @@ namespace OSFSettings::NativeBindingsMenu
 
         void ContextName(RE::BSStringPool::Entry*& result, const char* name, bool caseSensitive)
         {
-            (*g_contextNameHook)(result, g_modRow ? kModContextName : name, caseSensitive);
+            (*ContextNameHookSlot())(result, g_modRow ? kModContextName : name, caseSensitive);
         }
 
         void LoadTranslations(Translator* translator, Translator::StreamParser* parser)
         {
             TestHarness::BeforeTranslationLoad(translator);
-            (*g_loadTranslationsHook)(translator, parser);
+            (*LoadTranslationsHookSlot())(translator, parser);
             Localization::Initialize();
             BuildLabels(SettingsService::Get().Snapshot());
             TestHarness::BeforeTranslationRegistration(translator, g_labels);
@@ -104,9 +120,10 @@ namespace OSFSettings::NativeBindingsMenu
 
         std::uint32_t VisitBindings(VisitorState* state, const BindingDefinition* first)
         {
+            auto& visitHook = VisitHookSlot();
             const auto definitions = RE::SettingsDataModel::GetBindingDefinitions();
             if (g_order.empty() || first != definitions.data()) {
-                return (*g_visitHook)(state, first);
+                return (*visitHook)(state, first);
             }
 
             std::vector<std::pair<std::size_t, const BindingDefinition*>> mods;
@@ -126,14 +143,14 @@ namespace OSFSettings::NativeBindingsMenu
                     ~ModRows() { g_modRow = previous; }
                 } scope;
                 for (const auto& [order, row] : mods) {
-                    if ((*g_visitHook)(state, row) != 1) return 0;
+                    if ((*visitHook)(state, row) != 1) return 0;
                 }
                 // Mod rows also use MainGameplay; force its vanilla divider next.
                 *state->previousContext = Context::kCount;
             }
             for (const auto& row : definitions) {
                 if (row.context == Context::kMainGameplay && g_order.contains(std::string_view(row.event))) continue;
-                if ((*g_visitHook)(state, &row) != 1) return 0;
+                if ((*visitHook)(state, &row) != 1) return 0;
             }
             // The enclosing native loop stops when its visitor returns != 1; all rows were emitted above, so it must not visit them again.
             return 0;
@@ -141,26 +158,29 @@ namespace OSFSettings::NativeBindingsMenu
 
         bool InstallHooks()
         {
-            g_visitHook.emplace("ModBindings::Rows", RE::ID::SettingsDataModel::PublishBindings, kVisitCall, &VisitBindings);
-            g_contextNameHook.emplace("ModBindings::ContextName", RE::ID::SettingsDataModel::PublishBinding, kContextNameCall, &ContextName);
-            g_loadTranslationsHook.emplace("ModBindings::Translations", RE::ID::BSScaleformManager::Ctor, kLoadTranslationsCall, &LoadTranslations);
-            if (!g_visitHook->Init() || !g_contextNameHook->Init() || !g_loadTranslationsHook->Init()) {
-                g_visitHook.reset();
-                g_contextNameHook.reset();
-                g_loadTranslationsHook.reset();
+            auto& visitHook = VisitHookSlot();
+            auto& contextNameHook = ContextNameHookSlot();
+            auto& loadTranslationsHook = LoadTranslationsHookSlot();
+            visitHook.emplace("ModBindings::Rows", RE::ID::SettingsDataModel::PublishBindings, kVisitCall, &VisitBindings);
+            contextNameHook.emplace("ModBindings::ContextName", RE::ID::SettingsDataModel::PublishBinding, kContextNameCall, &ContextName);
+            loadTranslationsHook.emplace("ModBindings::Translations", RE::ID::BSScaleformManager::Ctor, kLoadTranslationsCall, &LoadTranslations);
+            if (!visitHook->Init() || !contextNameHook->Init() || !loadTranslationsHook->Init()) {
+                visitHook.reset();
+                contextNameHook.reset();
+                loadTranslationsHook.reset();
                 return false;
             }
-            g_loadTranslationsHook->Enable();
-            g_contextNameHook->Enable();
-            g_visitHook->Enable();
+            loadTranslationsHook->Enable();
+            contextNameHook->Enable();
+            visitHook->Enable();
             return true;
         }
     }
 
     bool Install()
     {
-        if (g_visitHook) {
-            return g_visitHook->GetEnabled();
+        if (const auto& visitHook = VisitHookSlot()) {
+            return visitHook->GetEnabled();
         }
 
         if (RE::BSScaleformManager::GetSingleton()) {

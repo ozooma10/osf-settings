@@ -79,7 +79,8 @@ package
                 seen[id] = true;
                 var official:Boolean = source.official === true;
                 var file:String = String(source.file), mod:String = official ? STARFIELD : "gameplay/" + file.toLowerCase();
-                var key:String = uint(id & ~uint(source.mask)).toString(16);
+                var localId:String = uint(id & ~uint(source.mask)).toString(16);
+                var key:String = localId;
                 // Official plugins share one page, but may reuse local form IDs.
                 if (official) key = file.toLowerCase() + "/" + key;
                 // Headers need not carry form IDs. Anchor each section to its first option.
@@ -108,7 +109,8 @@ package
                     hint:translated(entry.sDescription, substitutions), type:"enum", options:choices,
                     value:String(index(entry)), defaultKnown:false,
                     editable:entry.bEnabled !== false && source.editable === true,
-                    gameplayID:id, gameplayType:uint(entry.uType)};
+                    gameplayID:id, gameplayType:uint(entry.uType),
+                    gameplayPlugin:file.toLowerCase(), gameplayLocalID:localId};
                 rows.push(row);
             }
             for each (row in rows) if (row.mod != STARFIELD && groups[row.mod].length == 1) row.modTitle = row.groupTitle;
@@ -125,6 +127,101 @@ package
             row.value = String(uint(selected));
             changed("gameplay.saved", false);
             return true;
+        }
+
+        private static function jsonString(text:String):String
+        {
+            var out:String = "";
+            var start:int = 0;
+            for (var i:int = 0; i < text.length; ++i) {
+                var code:uint = text.charCodeAt(i);
+                var escaped:String = null;
+                if (code == 34) escaped = "\\\"";
+                else if (code == 92) escaped = "\\\\";
+                else if (code == 8) escaped = "\\b";
+                else if (code == 12) escaped = "\\f";
+                else if (code == 10) escaped = "\\n";
+                else if (code == 13) escaped = "\\r";
+                else if (code == 9) escaped = "\\t";
+                else if (code < 0x20) escaped = "\\u" + ("0000" + code.toString(16)).substr(-4);
+                if (escaped) {
+                    if (i > start) out += text.substring(start, i);
+                    out += escaped;
+                    start = i + 1;
+                }
+            }
+            if (start == 0) return "\"" + text + "\"";
+            if (start < text.length) out += text.substring(start);
+            return "\"" + out + "\"";
+        }
+
+        public function snapshotJson():String
+        {
+            if (!published) return "";
+            var parts:Array = [];
+            for each (var row:Object in rows) {
+                var idx:uint = uint(row.value);
+                var choice:String = idx < row.options.length ? String(row.options[idx].label || "") : "";
+                parts.push("{\"plugin\":" + jsonString(String(row.gameplayPlugin)) +
+                    ",\"localId\":" + jsonString(String(row.gameplayLocalID)) +
+                    ",\"index\":" + idx +
+                    ",\"title\":" + jsonString(String(row.title || "")) +
+                    ",\"choice\":" + jsonString(choice) + "}");
+            }
+            return "[" + parts.join(",") + "]";
+        }
+
+        public function applyBatch(entries:Array):Object
+        {
+            var result:Object = {available:published, applied:0, unchanged:0, skipped:0, failed:0};
+            if (!entries || !entries.length) return result;
+            if (!published) { result.skipped = entries.length; return result; }
+            var byKey:Dictionary = new Dictionary();
+            var byId:Dictionary = new Dictionary();
+            for each (var row:Object in rows) {
+                byKey[String(row.gameplayPlugin) + "/" + String(row.gameplayLocalID)] = row;
+                byId[uint(row.gameplayID)] = row;
+            }
+            var pending:Array = [];
+            var pendingIndex:Dictionary = new Dictionary();
+            var pendingPos:Dictionary = new Dictionary();
+            for each (var entry:Object in entries) {
+                var key:String = String(entry.plugin || "").toLowerCase() + "/" + String(entry.localId || "").toLowerCase();
+                var target:Object = byKey[key];
+                var selected:Number = Number(entry.index);
+                if (!target || !target.editable || !isFinite(selected) || selected != uint(selected) || selected >= target.options.length) {
+                    result.skipped++;
+                    continue;
+                }
+                var formId:uint = uint(target.gameplayID);
+                if (uint(target.value) == uint(selected) && pendingPos[formId] === undefined) {
+                    result.unchanged++;
+                    continue;
+                }
+                var payload:String = "{\"id\":" + formId + ",\"type\":" + uint(target.gameplayType) + ",\"value\":" + uint(selected) + "}";
+                if (pendingPos[formId] !== undefined) pending[int(pendingPos[formId])] = payload;
+                else { pendingPos[formId] = pending.length; pending.push(payload); }
+                pendingIndex[formId] = uint(selected);
+            }
+            if (!pending.length) return result;
+            var committed:Object = bridge.commitGameplayBatch("[" + pending.join(",") + "]");
+            if (!committed || !committed.available) {
+                result.available = false;
+                result.skipped += pending.length;
+                return result;
+            }
+            result.applied = int(committed.applied);
+            result.unchanged += int(committed.unchanged);
+            result.skipped += int(committed.skipped);
+            result.failed = int(committed.failed);
+            for each (var appliedId:* in committed.appliedIds) {
+                var id:uint = uint(appliedId);
+                if (byId[id] && pendingIndex[id] !== undefined) {
+                    byId[id].value = String(pendingIndex[id]);
+                }
+            }
+            if (result.applied > 0) changed("", false);
+            return result;
         }
 
         public function dispose():void

@@ -3,6 +3,7 @@
 #include "REX/LOG.h"
 
 #include <algorithm>
+#include <nlohmann/json.hpp>
 #include <unordered_map>
 #include <utility>
 
@@ -236,6 +237,56 @@ namespace OSFSettings
     SettingsError SettingsService::ResetMod(std::string_view mod)
     {
         return Edit(mod, std::nullopt, std::nullopt);
+    }
+
+    SettingsService::ProfileApplyStats SettingsService::ApplyModSettings(const nlohmann::json& modsObject, std::string_view excludedMod)
+    {
+        ProfileApplyStats stats;
+        if (!modsObject.is_object()) return stats;
+        std::shared_lock registry(m_registryMutex);
+        if (!IsReady()) return stats;
+
+        for (const auto& [modId, valuesObj] : modsObject.items()) {
+            if (!valuesObj.is_object()) continue;
+            if (!excludedMod.empty() && modId == excludedMod) continue;
+            const auto found = m_store.m_records.find(modId);
+            if (found == m_store.m_records.end() || m_store.m_mods[found->second.position].schema.hidden) {
+                stats.skipped += valuesObj.size();
+                continue;
+            }
+            auto& record = found->second;
+            std::lock_guard transaction(record.writer);
+            auto saved = m_store.SaveBatch(record, valuesObj);
+            stats.unchanged += saved.result.unchanged;
+            stats.skipped += saved.result.skipped;
+            if (saved.result.saveFailed) {
+                ++stats.failedMods;
+                REX::ERROR("Settings profile {}: {}", modId, saved.result.error);
+                continue;
+            }
+            if (!saved.values) continue;
+
+            stats.applied += saved.result.applied;
+            auto updated = record.resolved ? *record.resolved : m_store.m_mods[record.position].ResolvedValues();
+            for (const auto& key : saved.changedKeys) {
+                if (const auto it = saved.values->find(key); it != saved.values->end()) {
+                    updated.insert_or_assign(key, it->second);
+                }
+            }
+            auto nextResolved = std::make_shared<const SettingValues>(std::move(updated));
+            record.resolved = nextResolved;
+            SnapshotPtr retired;
+            {
+                std::lock_guard lock(m_mutex);
+                m_store.m_mods[record.position].values.swap(*saved.values);
+                auto nextPublished = std::make_shared<std::vector<ModSnapshot>>(*m_published);
+                (*nextPublished)[record.position].values = std::move(nextResolved);
+                retired = std::exchange(m_published, std::move(nextPublished));
+                if (saved.affectsBindings) ++m_bindingRevision;
+                Notify(modId, std::nullopt);
+            }
+        }
+        return stats;
     }
 
     SettingsError SettingsService::Subscribe(std::string_view mod, Changed callback, Subscription& out)

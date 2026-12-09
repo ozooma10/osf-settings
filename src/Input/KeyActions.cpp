@@ -31,7 +31,13 @@ namespace OSFSettings
             listener = std::move(found->second);
             m_listeners.erase(found);
             ++m_listenerRevision;
-            m_hasListeners.store(!m_listeners.empty());
+            if (m_listeners.empty()) {
+                for (auto& bucket : m_byKey) bucket.clear();
+                m_indexedListeners.store(m_listenerRevision.load());
+                m_hasListeners.store(false);
+            } else {
+                m_hasListeners.store(true);
+            }
         }
         // Removal prevents a new invocation. Wait outside the registry lock for any existing call.
         std::lock_guard wait(listener->invoking);
@@ -88,12 +94,15 @@ namespace OSFSettings
             // A callback can unsubscribe or rebind another observer before its turn.
             RefreshBindings();
             std::unique_lock lock(m_mutex);
+            if (m_listeners.empty()) return;
             const auto& bucket = m_byKey[key];
             if (bucket.empty()) return;
             const auto next = std::ranges::upper_bound(bucket, previous);
             if (next == bucket.end() || *next > last) return;
             previous = *next;
-            const auto listener = m_listeners.at(previous);
+            const auto found = m_listeners.find(previous);
+            if (found == m_listeners.end()) continue;
+            const auto listener = found->second;
             std::lock_guard invoking(listener->invoking);
             lock.unlock();
             listener->callback();

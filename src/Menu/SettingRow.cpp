@@ -15,11 +15,14 @@ namespace OSFSettings
             emit(name, static_cast<const char*>(buffer));
         };
         emit("requiresRestart", setting.requiresRestart);
+        if (!setting.preview.empty()) emit("preview", setting.preview.c_str());
         if (const auto* boolean = std::get_if<BoolDefinition>(&setting.definition)) {
             emit("type", "bool");
             emit("value", std::get<bool>(value));
             emit("defaultValue", boolean->defaultValue);
             emit("editable", true);
+            if (!boolean->previewFalse.empty()) emit("previewFalse", boolean->previewFalse.c_str());
+            if (!boolean->previewTrue.empty()) emit("previewTrue", boolean->previewTrue.c_str());
         } else if (const auto* integer = std::get_if<IntDefinition>(&setting.definition)) {
             emit("type", "int");
             emitInt("value", std::get<std::int64_t>(value));
@@ -27,9 +30,12 @@ namespace OSFSettings
             if (integer->minimum) emitInt("minimum", *integer->minimum);
             if (integer->maximum) emitInt("maximum", *integer->maximum);
             // AS3 Number must preserve both bounds; BSSlider stores its range as uint32.
-            emit("editable", integer->minimum && integer->maximum && *integer->minimum < *integer->maximum &&
+            const bool slider = integer->minimum && integer->maximum && *integer->minimum < *integer->maximum &&
                 *integer->minimum >= -kMaxSafeInteger && *integer->maximum <= kMaxSafeInteger &&
-                *integer->maximum - *integer->minimum <= 4294967295LL);
+                *integer->maximum - *integer->minimum <= 4294967295LL;
+            emit("slider", slider);
+            // Any non-fixed range can be edited by direct numeric entry, with or without a slider.
+            emit("editable", !(integer->minimum && integer->maximum && *integer->minimum == *integer->maximum));
         } else if (const auto* floating = std::get_if<FloatDefinition>(&setting.definition)) {
             emit("type", "float");
             emit("value", std::get<double>(value));
@@ -37,7 +43,8 @@ namespace OSFSettings
             if (floating->minimum) emit("minimum", *floating->minimum);
             if (floating->maximum) emit("maximum", *floating->maximum);
             const auto slider = MakeFloatSlider(*floating);
-            emit("editable", slider.has_value());
+            emit("slider", slider.has_value());
+            emit("editable", !(floating->minimum && floating->maximum && *floating->minimum == *floating->maximum));
             emit("decimals", static_cast<double>(slider ? slider->decimals : -1));
             if (slider) {
                 emit("sliderMinimum", static_cast<double>(slider->minimum));

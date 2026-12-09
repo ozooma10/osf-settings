@@ -49,7 +49,8 @@ $stamp = Join-Path $captureOutput 'verification.stamp'
 # The receipt lists this case's outputs; the stamp covers it and them, so an edited capture reruns the checks.
 $receiptPath = Join-Path $captureOutput 'receipt.json'
 $inputs = @($PSCommandPath, "$PSScriptRoot/BuildCache.ps1", "$output/PreviewHost.swf", "$output/menu.swf", "$output/preview.xml")
-$inputs += @($config.preview.libraries.library | ForEach-Object { Join-Path $output $_.url })
+$inputs += @($config.preview.libraries.library | Where-Object { $_ } | ForEach-Object { Join-Path $output $_.url })
+$inputs += @($config.preview.previews.preview | Where-Object { $_ } | ForEach-Object { Join-Path $output $_.url })
 $fingerprint = Get-BuildFingerprint -Files $inputs -MetadataFiles @($ruffle) -Values @([string]$LargeText, [string]$Bindings, $mode, $ThemeId)
 $receipt = $null
 if (-not $Force -and (Test-Path -LiteralPath $receiptPath)) {

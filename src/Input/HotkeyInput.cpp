@@ -10,6 +10,7 @@
 #include "BSInputEventUserStandalone.h"
 #include "RE/M/MenuControls.h"
 #include "RE/U/UIMessageQueue.h"
+#include "REL/FHookStore.h"
 #include "REL/THook.h"
 
 #include <Windows.h>
@@ -36,7 +37,12 @@ namespace OSFSettings::HotkeyInput
     {
         constexpr std::ptrdiff_t kInitializeCall = 0x303;
         using InitializeHook = REL::THook<void(RE::MenuControls*)>;
-        std::optional<InitializeHook> g_initializeHook;
+        std::optional<InitializeHook>& InitializeHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<InitializeHook> hook;
+            return hook;
+        }
 
         class HotkeyHandler final : public BSInputEventUserStandalone
         {
@@ -101,7 +107,7 @@ namespace OSFSettings::HotkeyInput
 
         void InitializeHandlers(RE::MenuControls* controls)
         {
-            (*g_initializeHook)(controls);
+            (*InitializeHookSlot())(controls);
             Attach(controls);
         }
     }
@@ -113,9 +119,10 @@ namespace OSFSettings::HotkeyInput
             return false;
         }
 
-        g_initializeHook.emplace("Hotkeys::Initialize", RE::ID::Main::InitializeInputSingletons, kInitializeCall, &InitializeHandlers);
-        if(!g_initializeHook->Init() || !g_initializeHook->Enable()) {
-            g_initializeHook.reset();
+        auto& hook = InitializeHookSlot();
+        hook.emplace("Hotkeys::Initialize", RE::ID::Main::InitializeInputSingletons, kInitializeCall, &InitializeHandlers);
+        if (!hook->Init() || !hook->Enable()) {
+            hook.reset();
             return false;
         }
       
