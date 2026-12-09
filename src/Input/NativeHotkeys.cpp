@@ -5,6 +5,7 @@
 #include "RE/U/UserEvents.h"
 #include "KeyNames.h"
 #include "HotkeyBindingMigration.h"
+#include "REL/FHookStore.h"
 #include "REL/THook.h"
 
 #include <cstddef>
@@ -22,9 +23,19 @@ namespace OSFSettings::NativeHotkeys
         constexpr std::ptrdiff_t kApplyCustomMappingsCallOffset = 0x12A;
 
         using ParseHook = REL::THook<void(RE::ControlMap*, const char*)>;
-        std::optional<ParseHook> g_parseHook;
         using CustomBlockHook = REL::THook<void(RE::ControlMap*, std::uint8_t, const char*)>;
-        std::optional<CustomBlockHook> g_customBlockHook;
+        std::optional<ParseHook>& ParseHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<ParseHook> hook;
+            return hook;
+        }
+        std::optional<CustomBlockHook>& CustomBlockHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<CustomBlockHook> hook;
+            return hook;
+        }
         std::string g_hotkeyDefinitions;
         std::map<std::string, Action, std::less<>> g_actions;
         std::vector<std::string> g_registeredActions;
@@ -39,7 +50,7 @@ namespace OSFSettings::NativeHotkeys
         void HookedParseMappings(RE::ControlMap* map, const char* vanilla)
         {
             const auto definitions = g_hotkeyDefinitions + vanilla;
-            (*g_parseHook)(map, definitions.c_str());
+            (*ParseHookSlot())(map, definitions.c_str());
         }
 
         void HookedApplyCustomMappings(RE::ControlMap* map, std::uint8_t device, const char* block)
@@ -55,7 +66,7 @@ namespace OSFSettings::NativeHotkeys
                 }
             }
             // The complete device block goes through native loading exactly once; the caller still resolves links and sorts. Never rewrite the file.
-            (*g_customBlockHook)(map, device, replacement ? replacement->c_str() : block);
+            (*CustomBlockHookSlot())(map, device, replacement ? replacement->c_str() : block);
         }
     }
 
@@ -98,18 +109,20 @@ namespace OSFSettings::NativeHotkeys
         }
         bool migrationAvailable = true;
         if (!g_hotkeyDefinitions.empty()) {
-            g_parseHook.emplace("Hotkeys::ParseMappings", RE::ID::ControlMap::LoadMappings, kParseMappingsCallOffset, &HookedParseMappings);
-            if (!g_parseHook->Init() || !g_parseHook->Enable()) {
-                g_parseHook.reset();
+            auto& parseHook = ParseHookSlot();
+            parseHook.emplace("Hotkeys::ParseMappings", RE::ID::ControlMap::LoadMappings, kParseMappingsCallOffset, &HookedParseMappings);
+            if (!parseHook->Init() || !parseHook->Enable()) {
+                parseHook.reset();
                 g_actions.clear();
                 g_registeredActions.clear();
                 return false;
             }
             REX::INFO("Hotkeys: native defaults hook installed");
-            g_customBlockHook.emplace("Hotkeys::SavedBindings", RE::ID::ControlMap::LoadCustomMappings, kApplyCustomMappingsCallOffset, &HookedApplyCustomMappings);
-            migrationAvailable = g_customBlockHook->Init() && g_customBlockHook->Enable();
+            auto& customBlockHook = CustomBlockHookSlot();
+            customBlockHook.emplace("Hotkeys::SavedBindings", RE::ID::ControlMap::LoadCustomMappings, kApplyCustomMappingsCallOffset, &HookedApplyCustomMappings);
+            migrationAvailable = customBlockHook->Init() && customBlockHook->Enable();
             if (!migrationAvailable) {
-                g_customBlockHook.reset();
+                customBlockHook.reset();
                 REX::ERROR("Hotkeys: saved binding migration is unavailable");
             }
         }

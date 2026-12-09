@@ -34,9 +34,9 @@ namespace
     {
         void Reset()
         {
-            auto& custom = OSFSettings::NativeHotkeys::g_customBlockHook;
+            auto& custom = OSFSettings::NativeHotkeys::CustomBlockHookSlot();
             if (custom) { custom->Disable(); custom.reset(); }
-            auto& hook = OSFSettings::NativeHotkeys::g_parseHook;
+            auto& hook = OSFSettings::NativeHotkeys::ParseHookSlot();
             if (hook) {
                 hook->Disable();
                 hook.reset();
@@ -251,7 +251,7 @@ int main()
         fixture.Reset();
         load(&reset, vanilla);
         check(parsedTexts.size() == 5 && parsedTexts.back() == vanilla &&
-            !OSFSettings::NativeHotkeys::g_parseHook,
+            !OSFSettings::NativeHotkeys::ParseHookSlot(),
             "fixture restores the original call and destroys the hook before host teardown");
         std::cout << checks << '/' << checks << " native registration checks passed\n";
         return 0;

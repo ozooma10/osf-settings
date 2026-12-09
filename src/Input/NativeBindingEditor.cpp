@@ -3,6 +3,7 @@
 #include "Settings/SettingValue.h"
 #include "RE/C/ControlMap.h"
 #include "RE/S/SettingsDataModel.h"
+#include "REL/FHookStore.h"
 #include "REL/THook.h"
 #include "REX/W32/USER32.h"
 #include <optional>
@@ -18,11 +19,16 @@ namespace OSFSettings
         using Slot = RE::ControlMap::BindingSlot;
         using Device = RE::InputEvent::DeviceType;
         using ValidateHook = REL::THook<std::uint8_t(RE::ControlMap*, const RE::BSFixedString*, std::uint8_t, const std::uint32_t*, Slot, Context)>;
-        std::optional<ValidateHook> g_validateHook;
+        std::optional<ValidateHook>& ValidateHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<ValidateHook> hook;
+            return hook;
+        }
 
         std::uint8_t ValidateCandidate(RE::ControlMap* map, const RE::BSFixedString* action, std::uint8_t device, const std::uint32_t* keys, Slot slot, Context context)
         {
-            const auto result = (*g_validateHook)(map, action, device, keys, slot, context);
+            const auto result = (*ValidateHookSlot())(map, action, device, keys, slot, context);
             // OSF capture confirms occupied-key swaps on the candidate's device;
             // native rejection and commit rules remain intact.
             if (result != kAllowed || !NativeBindingEditor::IsActive() || context != Context::kMainGameplay || device > static_cast<std::uint8_t>(Device::kGamepad) || keys[0] == KeyBinding::Unbound) {
@@ -39,12 +45,13 @@ namespace OSFSettings
 
     bool NativeBindingEditor::Install()
     {
-        if (g_validateHook) {
-            return g_validateHook->GetEnabled();
+        auto& hook = ValidateHookSlot();
+        if (hook) {
+            return hook->GetEnabled();
         }
-        g_validateHook.emplace("NativeBindings::Validate", RE::ID::SettingsDataModel::EvaluateRemapCandidate, kValidateCandidateCall, &ValidateCandidate);
-        if (!g_validateHook->Init() || !g_validateHook->Enable()) {
-            g_validateHook.reset();
+        hook.emplace("NativeBindings::Validate", RE::ID::SettingsDataModel::EvaluateRemapCandidate, kValidateCandidateCall, &ValidateCandidate);
+        if (!hook->Init() || !hook->Enable()) {
+            hook.reset();
             return false;
         }
         return true;
@@ -53,7 +60,8 @@ namespace OSFSettings
     bool NativeBindingEditor::Begin()
     {
         std::lock_guard lock(m_mutex);
-        if (m_input || !g_validateHook || !g_validateHook->GetEnabled()) return false;
+        const auto& hook = ValidateHookSlot();
+        if (m_input || !hook || !hook->GetEnabled()) return false;
         m_input = RE::SettingsDataModel::GetSingleton();
         if (!m_input) return false;
         m_hotkeyBlock = HotkeyInputState::Get().AcquireBlock();

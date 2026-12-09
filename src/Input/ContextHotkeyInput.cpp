@@ -2,6 +2,7 @@
 #include "HotkeyInput.h"
 #include "Harness/TestHarness.h"
 #include "RE/C/ControlMap.h"
+#include "REL/FHookStore.h"
 #include "REL/THook.h"
 
 namespace OSFSettings::HotkeyInput
@@ -9,7 +10,12 @@ namespace OSFSettings::HotkeyInput
     namespace
     {
         using Translator = REL::THook<void(RE::ControlMap*, RE::InputEvent*)>;
-        std::optional<Translator> translator;
+        std::optional<Translator>& TranslatorHookSlot()
+        {
+            (void)REL::FHookStore::GetSingleton();
+            static std::optional<Translator> hook;
+            return hook;
+        }
 
         // A held button is renamed every frame. Intern each event name once so that is a reference-count copy,
         // not a string-pool lookup. Leaked like the menu names: they must outlive the pool at shutdown.
@@ -23,7 +29,7 @@ namespace OSFSettings::HotkeyInput
 
         void Translate(RE::ControlMap* map, RE::InputEvent* event)
         {
-            (*translator)(map, event);
+            (*TranslatorHookSlot())(map, event);
             auto& contexts = ContextHotkeys::Get();
             // HasInput is a lock-free check, so input costs nothing while no context is enabled or held.
             if (!event || event->eventType != RE::InputEvent::EventType::kButton ||
@@ -60,12 +66,16 @@ namespace OSFSettings::HotkeyInput
         const auto site = append.address() + offset;
         if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8 || REL::ASM::CALL5::TARGET(site) != resolve.address()) return false;
 
+        auto& hook = TranslatorHookSlot();
 #ifdef OSFSETTINGS_TEST_HARNESS
-        translator.emplace("Contextual hotkey translation", append, offset, &TranslateTestInput);
+        hook.emplace("Contextual hotkey translation", append, offset, &TranslateTestInput);
 #else
-        translator.emplace("Contextual hotkey translation", append, offset, &Translate);
+        hook.emplace("Contextual hotkey translation", append, offset, &Translate);
 #endif
-        if (!translator->Init() || !translator->Enable()) return false;
+        if (!hook->Init() || !hook->Enable()) {
+            hook.reset();
+            return false;
+        }
         ContextHotkeys::Get().EnableRouting();
         return true;
     }

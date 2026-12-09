@@ -5,6 +5,7 @@
 
 #include "RE/B/BSFixedString.h"
 #include "RE/E/Events.h"
+#include "REL/FHookStore.h"
 #include "REL/THook.h"
 
 #include <atomic>
@@ -20,18 +21,24 @@ namespace OSFSettings
 		constexpr std::uint32_t  kActionID = 101;
 
 		using QueueActionHook = REL::THook<void(void*, const RE::BSFixedStringCS*, std::uint32_t, const RE::BSFixedStringCS*, bool)>;
-		std::optional<QueueActionHook> g_queueActionHook;
+		std::optional<QueueActionHook>& QueueActionHookSlot()
+		{
+			(void)REL::FHookStore::GetSingleton();
+			static std::optional<QueueActionHook> hook;
+			return hook;
+		}
 		std::atomic_bool g_registered{};
 
 		void HookedQueueAction(void* a_model, const RE::BSFixedStringCS* a_label, std::uint32_t a_actionType, const RE::BSFixedStringCS* a_confirmText, bool a_disabled)
 		{
-			(*g_queueActionHook)(a_model, a_label, a_actionType, a_confirmText, a_disabled);
+			auto& hook = QueueActionHookSlot();
+			(*hook)(a_model, a_label, a_actionType, a_confirmText, a_disabled);
 			if (!g_registered.load(std::memory_order_acquire)) {return;}
 
 			// leaked: the engine can touch these strings after static teardown
 			static const auto* label = new RE::BSFixedStringCS{ tr("menu.title").c_str() };
 			static const auto* confirm = new RE::BSFixedStringCS{ "" };
-			(*g_queueActionHook)(a_model, label, kActionID, confirm, false);
+			(*hook)(a_model, label, kActionID, confirm, false);
 		}
 
 		class ActionSink final : public RE::BSTEventSink<RE::PauseMenu_StartAction>
@@ -58,13 +65,14 @@ namespace OSFSettings
 
 	bool PauseMenu::Install()
 	{
-		if (g_queueActionHook) {
-			return g_queueActionHook->GetEnabled();
+		auto& hook = QueueActionHookSlot();
+		if (hook) {
+			return hook->GetEnabled();
 		}
 
-		g_queueActionHook.emplace("PauseMenu::QueueAction", RE::ID::PauseMenu::RebuildActionList, kQuitCallOffset, &HookedQueueAction);
-		if (!g_queueActionHook->Init() || !g_queueActionHook->Enable()) {
-			g_queueActionHook.reset();
+		hook.emplace("PauseMenu::QueueAction", RE::ID::PauseMenu::RebuildActionList, kQuitCallOffset, &HookedQueueAction);
+		if (!hook->Init() || !hook->Enable()) {
+			hook.reset();
 			return false;
 		}
 
@@ -75,7 +83,8 @@ namespace OSFSettings
 	bool PauseMenu::RegisterSink()
 	{
 		if (g_registered.load(std::memory_order_acquire)) return true;
-		if (!g_queueActionHook || !g_queueActionHook->GetEnabled()) return false;
+		const auto& hook = QueueActionHookSlot();
+		if (!hook || !hook->GetEnabled()) return false;
 
 		auto* eventSource = RE::PauseMenu_StartAction::GetEventSource();
 		if (!eventSource) {

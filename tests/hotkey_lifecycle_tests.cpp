@@ -104,9 +104,10 @@ namespace
     // Fixture-only reset: production keeps its single startup hook for the process.
     void ResetInitializeFixture()
     {
-        if (HotkeyInput::g_initializeHook) HotkeyInput::g_initializeHook->Disable();
+        auto& hook = HotkeyInput::InitializeHookSlot();
+        if (hook) hook->Disable();
         ::FlushInstructionCache(::GetCurrentProcess(), nullptr, 0);
-        HotkeyInput::g_initializeHook.reset();
+        hook.reset();
     }
 
     struct HookFixture
@@ -208,7 +209,7 @@ int main()
 
         REL::GetTrampoline().create(4096);
         initializeCode[0x303] = std::byte{ 0x90 };
-        check(!HotkeyInput::Install() && !HotkeyInput::g_initializeHook,
+        check(!HotkeyInput::Install() && !HotkeyInput::InitializeHookSlot(),
             "reject a changed initialization opcode before patching");
         initializeCode[0x303] = std::byte{ 0xE8 };
         singleton = &controls;
