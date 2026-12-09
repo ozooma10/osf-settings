@@ -1666,8 +1666,7 @@ package
         {
             if (previewing()) {
                 if (event) { event.stopImmediatePropagation(); event.preventDefault(); }
-                var previewEvent:String = !name && event && event.keyCode == Keyboard.X ? "XButton" : name;
-                return previewOverlay.userEvent(previewEvent, pressed);
+                return previewOverlay.userEvent(name, pressed);
             }
             if (confirmingAction()) {
                 if (event) { event.stopImmediatePropagation(); event.preventDefault(); }
