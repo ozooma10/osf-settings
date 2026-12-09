@@ -1,4 +1,4 @@
-OSF Settings 1.2.0 - Native MCM and Keybindings
+OSF Settings 1.3.0 - Native MCM and Keybindings
 
 Requirements: Starfield 1.16.244.0 (Steam), matching SFSE, and Address Library
 for SFSE Plugins with the 1.16.244.0 database (v21). OSF UI and WebView2 are
@@ -35,6 +35,14 @@ HOME lists supporting mods. Settings save automatically; individual reset
 restores the mod author's default. Text drafts save with Enter/SAVE and can be
 cancelled. A setting marked as requiring a restart takes effect when its owning
 mod applies it after restarting Starfield.
+To type an exact number, select a slider and press the Enter Value button
+(R on keyboard) or click its value. Enter saves; Escape cancels.
+Some settings show a preview image; press the Enlarge Preview button or click
+the image to compare choices full size.
+
+PROFILES saves the current mod settings and base-game Gameplay Options under a
+name. Loading a profile applies its saved values; values it does not contain stay
+unchanged. Profiles are stored in the profiles folder next to your settings.
 
 Add-ons can contribute controls to another mod's page; the details identify
 their source. Optional integrations can hide their controls while their host
