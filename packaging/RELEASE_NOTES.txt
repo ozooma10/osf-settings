@@ -14,8 +14,7 @@ OSF Settings 1.3.0
   opens a full-size view to compare choices and apply one.
 - Fixed hook cleanup order at game exit and a race when key observers were
   removed while a key press was being delivered.
-- New Profiles and preview text is shown in English in the Japanese
-  translation for now.
+- Added Japanese text for Profiles and preview images.
 
 For mod authors: add "preview" to any setting with a Data-relative .dds path
 under textures/ or interface/, or, on bool and enum settings, map each value to
