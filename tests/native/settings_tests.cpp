@@ -204,15 +204,36 @@ namespace
                         { "preview", { { "false", "Textures\\RT\\Reflections_Off.DDS" }, { "true", "textures/rt/reflections_on.dds" } } }
                     },
                     {
+                        { "key", "rtMultiBool" }, { "type", "bool" }, { "default", false },
+                        { "preview", {
+                            { "false", Json::array({
+                                Json{ { "path", "Textures\\RT\\NA_Off.dds" }, { "label", "New Atlantis" } },
+                                "textures/rt/neon_off.dds"
+                            }) },
+                            { "true", Json{ { "path", "textures/rt/na_on.dds" }, { "label", "New Atlantis" } } }
+                        } }
+                    },
+                    {
                         { "key", "rtShadows" }, { "type", "bool" }, { "default", true },
                         { "preview", { { "true", "interface/rt/shadows_on.dds" } } }
                     },
                     {
                         { "key", "giQuality" }, { "type", "enum" }, { "default", "medium" },
                         { "options", { { "less", "Less" }, { "medium", "Medium" }, { "maximum", "Maximum" } } },
-                        { "preview", { { "less", "textures/rt/gi_low.dds" }, { "maximum", "Interface\\RT\\GI_Max.dds" } } }
+                        { "preview", {
+                            { "less", "textures/rt/gi_low.dds" },
+                            { "maximum", Json::array({
+                                Json{ { "path", "Interface\\RT\\GI_Max_NA.dds" }, { "label", "New Atlantis" } },
+                                Json{ { "path", "textures/rt/gi_max_neon.dds" }, { "label", "Neon" } }
+                            }) }
+                        } }
                     },
                     { { "key", "exposure" }, { "type", "int" }, { "default", 0 }, { "min", -5 }, { "max", 5 }, { "preview", "textures/rt/exposure.dds" } },
+                    { { "key", "exposureMulti" }, { "type", "int" }, { "default", 0 }, { "min", -5 }, { "max", 5 },
+                        { "preview", Json::array({
+                            Json{ { "path", "textures/rt/day.dds" }, { "label", "Daytime" } },
+                            "interface/rt/night.dds"
+                        }) } },
                     { { "key", "bounceGain" }, { "type", "float" }, { "default", 1.0 }, { "preview", "interface/rt/gain.dds" } },
                     { { "key", "preset" }, { "type", "string" }, { "default", "cinematic" }, { "preview", "textures/rt/preset.dds" } },
                     { { "key", "toggleKey" }, { "type", "key" }, { "default", "F4" }, { "preview", "textures/rt/key.dds" } },
@@ -222,34 +243,52 @@ namespace
             } }
         };
         const auto parsed = OSFSettings::SettingsJson::ParseSchema(valid, "rtmod", error);
-        Check(parsed.has_value() && error.empty(), "valid static and per-value preview paths parse across all setting types");
+        Check(parsed.has_value() && error.empty(), "valid static, per-value, and multi-image preview paths parse across all setting types");
         if (parsed) {
             const auto* refl = parsed->FindSetting("rtReflections");
             const auto* reflBool = refl ? std::get_if<OSFSettings::BoolDefinition>(&refl->definition) : nullptr;
             Check(refl && refl->preview.empty() && reflBool &&
-                reflBool->previewFalse == "Textures/RT/Reflections_Off.DDS" &&
-                reflBool->previewTrue == "textures/rt/reflections_on.dds",
+                reflBool->previewFalse.size() == 1 && reflBool->previewFalse[0].path == "Textures/RT/Reflections_Off.DDS" && reflBool->previewFalse[0].label.empty() &&
+                reflBool->previewTrue.size() == 1 && reflBool->previewTrue[0].path == "textures/rt/reflections_on.dds" && reflBool->previewTrue[0].label.empty(),
                 "bool per-value previews normalize backslashes and populate previewFalse/previewTrue");
+
+            const auto* multiBool = parsed->FindSetting("rtMultiBool");
+            const auto* multiBoolDef = multiBool ? std::get_if<OSFSettings::BoolDefinition>(&multiBool->definition) : nullptr;
+            Check(multiBoolDef && multiBoolDef->previewFalse.size() == 2 &&
+                multiBoolDef->previewFalse[0].path == "Textures/RT/NA_Off.dds" && multiBoolDef->previewFalse[0].label == "New Atlantis" &&
+                multiBoolDef->previewFalse[1].path == "textures/rt/neon_off.dds" && multiBoolDef->previewFalse[1].label.empty() &&
+                multiBoolDef->previewTrue.size() == 1 && multiBoolDef->previewTrue[0].path == "textures/rt/na_on.dds" &&
+                multiBoolDef->previewTrue[0].label == "New Atlantis",
+                "bool preview maps support arrays and labeled preview entry objects");
 
             const auto* shadows = parsed->FindSetting("rtShadows");
             const auto* shadowsBool = shadows ? std::get_if<OSFSettings::BoolDefinition>(&shadows->definition) : nullptr;
-            Check(shadowsBool && shadowsBool->previewFalse.empty() && shadowsBool->previewTrue == "interface/rt/shadows_on.dds",
+            Check(shadowsBool && shadowsBool->previewFalse.empty() &&
+                shadowsBool->previewTrue.size() == 1 && shadowsBool->previewTrue[0].path == "interface/rt/shadows_on.dds",
                 "bool preview maps may specify only one branch");
 
             const auto* gi = parsed->FindSetting("giQuality");
             const auto* giEnum = gi ? std::get_if<OSFSettings::EnumDefinition>(&gi->definition) : nullptr;
             Check(gi && gi->preview.empty() && giEnum && giEnum->options.size() == 3 &&
-                giEnum->options[0].preview == "textures/rt/gi_low.dds" &&
+                giEnum->options[0].preview.size() == 1 && giEnum->options[0].preview[0].path == "textures/rt/gi_low.dds" &&
                 giEnum->options[1].preview.empty() &&
-                giEnum->options[2].preview == "Interface/RT/GI_Max.dds",
-                "enum per-value previews map to declared options and leave omitted choices empty");
+                giEnum->options[2].preview.size() == 2 &&
+                giEnum->options[2].preview[0].path == "Interface/RT/GI_Max_NA.dds" && giEnum->options[2].preview[0].label == "New Atlantis" &&
+                giEnum->options[2].preview[1].path == "textures/rt/gi_max_neon.dds" && giEnum->options[2].preview[1].label == "Neon",
+                "enum per-value previews support both single paths and multi-scene arrays");
 
-            Check(parsed->FindSetting("exposure")->preview == "textures/rt/exposure.dds" &&
-                parsed->FindSetting("bounceGain")->preview == "interface/rt/gain.dds" &&
-                parsed->FindSetting("preset")->preview == "textures/rt/preset.dds" &&
-                parsed->FindSetting("toggleKey")->preview == "textures/rt/key.dds" &&
-                parsed->FindSetting("staticBool")->preview == "textures/rt/static_bool.dds" &&
-                parsed->FindSetting("staticEnum")->preview == "textures/rt/static_enum.dds",
+            const auto* expMulti = parsed->FindSetting("exposureMulti");
+            Check(expMulti && expMulti->preview.size() == 2 &&
+                expMulti->preview[0].path == "textures/rt/day.dds" && expMulti->preview[0].label == "Daytime" &&
+                expMulti->preview[1].path == "interface/rt/night.dds" && expMulti->preview[1].label.empty(),
+                "static preview arrays preserve paths and optional labels");
+
+            Check(parsed->FindSetting("exposure")->preview.size() == 1 && parsed->FindSetting("exposure")->preview[0].path == "textures/rt/exposure.dds" &&
+                parsed->FindSetting("bounceGain")->preview.size() == 1 && parsed->FindSetting("bounceGain")->preview[0].path == "interface/rt/gain.dds" &&
+                parsed->FindSetting("preset")->preview.size() == 1 && parsed->FindSetting("preset")->preview[0].path == "textures/rt/preset.dds" &&
+                parsed->FindSetting("toggleKey")->preview.size() == 1 && parsed->FindSetting("toggleKey")->preview[0].path == "textures/rt/key.dds" &&
+                parsed->FindSetting("staticBool")->preview.size() == 1 && parsed->FindSetting("staticBool")->preview[0].path == "textures/rt/static_bool.dds" &&
+                parsed->FindSetting("staticEnum")->preview.size() == 1 && parsed->FindSetting("staticEnum")->preview[0].path == "textures/rt/static_enum.dds",
                 "static string previews are supported on all six setting types");
         }
 
@@ -263,6 +302,29 @@ namespace
             "preview must be");
         Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", Json::object() } }),
             "preview map must not be empty");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", Json::array() } }),
+            "preview array must not be empty");
+        {
+            Json tooMany = Json::array();
+            for (int i = 0; i < 33; ++i) tooMany.push_back("textures/rt/img_" + std::to_string(i) + ".dds");
+            Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", std::move(tooMany) } }),
+                "at most 32 images");
+        }
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true },
+            { "preview", Json::array({ Json{ { "path", "textures/rt/a.dds" }, { "extra", "bad" } } }) } }),
+            "preview entry has an unknown field");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true },
+            { "preview", Json::array({ Json{ { "label", "Missing path" } } }) } }),
+            "preview entry must include a path");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true },
+            { "preview", Json::array({ Json{ { "path", "textures/rt/a.dds" }, { "label", "Line1\nLine2" } } }) } }),
+            "preview label must be single-line UTF-8");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true },
+            { "preview", Json::array({ Json{ { "path", "textures/rt/a.dds" }, { "label", 123 } } }) } }),
+            "preview label must be a string");
+        Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true },
+            { "preview", { { "true", Json::array() } } } }),
+            "preview array must not be empty");
         Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", { { "on", "textures/rt/a.dds" } } } }),
             "bool preview keys must be");
         Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", { { "true", 123 } } } }),
@@ -288,7 +350,8 @@ namespace
         Reject(single({ { "key", "b" }, { "type", "bool" }, { "default", true }, { "preview", "textures/.dds" } }),
             "preview must be a relative .dds path");
 
-        // Stream parser must also reject duplicate keys inside preview objects.
+        // Stream parser must also reject duplicate keys inside preview objects and entry objects,
+        // while allowing multiple preview entry objects inside arrays.
         std::istringstream dupPreview(R"({
             "groups": { "General": [{
                 "key": "b", "type": "bool", "default": true,
@@ -299,6 +362,76 @@ namespace
         Check(!OSFSettings::SettingsJson::ParseSchema(dupPreview, "rtmod", error) &&
             error.find("duplicate preview key") != std::string::npos,
             "duplicate keys inside a preview object are rejected");
+
+        std::istringstream dupEntryField(R"({
+            "groups": { "General": [{
+                "key": "b", "type": "bool", "default": true,
+                "preview": { "true": [{ "path": "textures/rt/a.dds", "path": "textures/rt/b.dds" }] }
+            }] }
+        })");
+        error.clear();
+        Check(!OSFSettings::SettingsJson::ParseSchema(dupEntryField, "rtmod", error) &&
+            error.find("duplicate preview field") != std::string::npos,
+            "duplicate fields inside a preview entry object are rejected");
+
+        std::istringstream multiEntryStream(R"({
+            "groups": { "General": [{
+                "key": "b", "type": "bool", "default": true,
+                "preview": {
+                    "false": [
+                        { "path": "textures/rt/na_off.dds", "label": "New Atlantis" },
+                        { "path": "textures/rt/neon_off.dds", "label": "Neon" }
+                    ],
+                    "true": [
+                        { "path": "textures/rt/na_on.dds", "label": "New Atlantis" },
+                        { "path": "textures/rt/neon_on.dds", "label": "Neon" }
+                    ]
+                }
+            }] }
+        })");
+        error.clear();
+        const auto parsedStream = OSFSettings::SettingsJson::ParseSchema(multiEntryStream, "rtmod", error);
+        Check(parsedStream.has_value() && error.empty(),
+            "stream parser accepts repeated path/label keys across distinct preview entry objects");
+
+        std::istringstream staticArrayStream(R"({
+            "groups": { "General": [{
+                "key": "exposure", "type": "float", "default": 0.0,
+                "preview": [
+                    { "path": "textures/rt/na.dds", "label": "New Atlantis" },
+                    { "path": "textures/rt/neon.dds", "label": "Neon" }
+                ]
+            }] }
+        })");
+        error.clear();
+        const auto parsedStaticArray = OSFSettings::SettingsJson::ParseSchema(staticArrayStream, "rtmod", error);
+        Check(parsedStaticArray.has_value() && error.empty() &&
+            parsedStaticArray->FindSetting("exposure")->preview.size() == 2,
+            "stream parser accepts top-level static preview arrays with multiple labeled objects");
+
+        std::istringstream dupStaticArrayField(R"({
+            "groups": { "General": [{
+                "key": "exposure", "type": "float", "default": 0.0,
+                "preview": [
+                    { "path": "textures/rt/na.dds", "path": "textures/rt/neon.dds" }
+                ]
+            }] }
+        })");
+        error.clear();
+        Check(!OSFSettings::SettingsJson::ParseSchema(dupStaticArrayField, "rtmod", error) &&
+            error.find("duplicate preview field") != std::string::npos,
+            "duplicate fields inside a top-level static preview array object are rejected");
+
+        std::istringstream dupSingleEntryField(R"({
+            "groups": { "General": [{
+                "key": "b", "type": "bool", "default": true,
+                "preview": { "true": { "path": "textures/rt/a.dds", "path": "textures/rt/b.dds" } }
+            }] }
+        })");
+        error.clear();
+        Check(!OSFSettings::SettingsJson::ParseSchema(dupSingleEntryField, "rtmod", error) &&
+            error.find("duplicate preview field") != std::string::npos,
+            "duplicate fields inside a single preview entry object in a map are rejected");
     }
 
     void TestFloatSlider(const Json& example)

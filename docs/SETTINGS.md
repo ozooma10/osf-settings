@@ -89,9 +89,9 @@ Add `"requires": "restart"` to show a restart notice. This is only a notice: val
 
 ### Preview images
 
-Any setting can declare an optional `preview` image shown in the **Selected Setting** panel. Players can enlarge it (using the **Enlarge Preview** button or clicking the image) to inspect fine visual differences such as lighting or post-processing.
+Any setting can declare optional `preview` images shown in the **Selected Setting** panel. Players can enlarge them (using the **Enlarge Preview** button or clicking the image) to inspect fine visual differences such as lighting or post-processing. When a setting has previews for two or more choices, the enlarged view also offers a **Split View** with a draggable slider to compare two choices directly side-by-side.
 
-For `bool` and `enum` settings, `preview` can map each value to its own image so the preview updates as the player switches choices and lets them compare values side-by-side in the enlarged view before applying:
+For `bool` and `enum` settings, `preview` can map each value to a single image path or an ordered list of up to 32 images (for showing multiple locations or scenes):
 
 ```json
 {
@@ -100,8 +100,14 @@ For `bool` and `enum` settings, `preview` can map each value to its own image so
   "label": "Ray-traced reflections",
   "default": false,
   "preview": {
-    "false": "textures/mymod/rt_reflections_off.dds",
-    "true": "textures/mymod/rt_reflections_on.dds"
+    "false": [
+      { "path": "textures/mymod/na_reflections_off.dds", "label": "New Atlantis" },
+      { "path": "textures/mymod/neon_reflections_off.dds", "label": "Neon" }
+    ],
+    "true": [
+      { "path": "textures/mymod/na_reflections_on.dds", "label": "New Atlantis" },
+      { "path": "textures/mymod/neon_reflections_on.dds", "label": "Neon" }
+    ]
   }
 },
 {
@@ -122,16 +128,24 @@ For `bool` and `enum` settings, `preview` can map each value to its own image so
 }
 ```
 
-Any setting type (`bool`, `int`, `float`, `enum`, `string`, `key`) also accepts a single path string for a static preview:
+Any setting type (`bool`, `int`, `float`, `enum`, `string`, `key`) also accepts a single path string or an array of paths / `{ "path", "label" }` objects for static preview images:
 
 ```json
 "preview": "textures/mymod/exposure_guide.dds"
 ```
 
+```json
+"preview": [
+  { "path": "textures/mymod/exposure_day.dds", "label": "Daytime" },
+  "textures/mymod/exposure_night.dds"
+]
+```
+
 - **Paths & packaging**: Relative to `Data/`, starting with `textures/` or `interface/` and ending in `.dds` (case-insensitive, max 256 bytes, forward slashes or backslashes). Ship preview `.dds` files as loose files under `Data/` or inside a **General (`GNRL`)** `.ba2` archive (such as `MyMod - Main.ba2`); `DX10` texture archives (`- Textures.ba2`) are not readable by Scaleform's file loader.
-- **Per-value maps**: On `bool`, keys must be `"false"` and/or `"true"`. On `enum`, keys must match declared option values exactly (case-sensitive). Omitted values show no preview thumbnail. `type: "action"` does not support `preview`.
+- **Per-value maps & multiple scenes**: On `bool`, keys must be `"false"` and/or `"true"`. On `enum`, keys must match declared option values exactly (case-sensitive). Each value accepts a single path string, a `{ "path", "label" }` object, or a non-empty array of up to 32 strings / `{ "path", "label" }` objects. Keep the same scene order across options so switching options or using Split View compares matching places. `label` is optional single-line UTF-8 within 256 bytes. Omitted values show no preview thumbnail. `type: "action"` does not support `preview`.
+- **Comparison controls**: In the enlarged view, players can click choices (or use `Left` / `Right`), switch places with the scene bar (or `Up` / `Down`), and toggle **Split View** (`Y` / `V` or the **Split View** button) to drag the divider across two choices (or slide with `Left` / `Right` and change the left/right side with `[` / `]` or `LB` / `RB`).
 - **DDS formats**: Starfield's Scaleform image reader supports legacy DDS (`DXT1`/BC1, `DXT3`/BC2, `DXT5`/BC3, uncompressed 32-bit RGBA / 24-bit RGB) and DX10-header **BC7**. Note that Starfield's UI DDS reader treats any `DX10` FourCC header unconditionally as BC7—if you export BC1/BC3/RGBA, use the legacy DDS header, or export BC7 (`BC7_UNORM` / `BC7_UNORM_SRGB`) with a DX10 header.
-- **Sizing**: Images scale to fit cleanly with letterboxing. A 16:9 aspect ratio (for example `1280×720` or `1920×1080`) fills both the details thumbnail and the enlarged view cleanly.
+- **Sizing**: Images scale to fit cleanly with letterboxing. A 16:9 aspect ratio (for example `1280×720` or `1920×1080`) fills both the details thumbnail and the enlarged view cleanly, and matching aspect ratios align pixel-for-pixel in Split View.
 
 ## C++ integration
 

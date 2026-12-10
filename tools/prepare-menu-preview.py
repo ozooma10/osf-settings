@@ -112,12 +112,17 @@ def _render_preview_scene(variant):
     # Generate crisp 16:9 lighting-comparison mockups for Ruffle preview/verification.
     width, height = 320, 180
     presets = {
-        "rt-off":      ((14, 22, 30), (24, 34, 44), (18, 24, 32), (82, 110, 134), 0.15, (60, 88, 112)),
-        "rt-on":       ((18, 28, 38), (44, 54, 60), (34, 38, 42), (255, 226, 168), 0.92, (226, 164, 96)),
-        "gi-low":      ((12, 18, 24), (20, 28, 36), (16, 22, 28), (112, 146, 174), 0.22, (74, 108, 136)),
-        "gi-medium":   ((20, 32, 42), (42, 56, 64), (30, 40, 48), (218, 198, 152), 0.58, (176, 142, 96)),
-        "gi-maximum":  ((26, 40, 52), (68, 78, 76), (48, 52, 50), (255, 236, 186), 1.00, (242, 182, 108)),
-        "static":      ((14, 28, 36), (34, 58, 70), (22, 36, 46), (222, 157, 101), 0.65, (113, 158, 181)),
+        "rt-off":          ((14, 22, 30), (24, 34, 44), (18, 24, 32), (82, 110, 134), 0.15, (60, 88, 112)),
+        "rt-on":           ((18, 28, 38), (44, 54, 60), (34, 38, 42), (255, 226, 168), 0.92, (226, 164, 96)),
+        "rt-off-neon":     ((14, 14, 28), (22, 20, 42), (16, 16, 30), (96, 86, 150), 0.22, (74, 64, 128)),
+        "rt-on-neon":      ((18, 16, 36), (38, 24, 62), (24, 20, 44), (92, 236, 255), 0.96, (214, 88, 228)),
+        "gi-low":          ((12, 18, 24), (20, 28, 36), (16, 22, 28), (112, 146, 174), 0.22, (74, 108, 136)),
+        "gi-medium":       ((20, 32, 42), (42, 56, 64), (30, 40, 48), (218, 198, 152), 0.58, (176, 142, 96)),
+        "gi-maximum":      ((26, 40, 52), (68, 78, 76), (48, 52, 50), (255, 236, 186), 1.00, (242, 182, 108)),
+        "gi-low-neon":     ((10, 14, 24), (18, 20, 38), (14, 16, 28), (88, 112, 168), 0.20, (62, 74, 128)),
+        "gi-medium-neon":  ((16, 22, 38), (34, 30, 58), (22, 24, 44), (110, 206, 236), 0.60, (164, 92, 198)),
+        "gi-maximum-neon": ((24, 26, 48), (54, 36, 78), (34, 30, 56), (132, 248, 255), 1.00, (240, 104, 238)),
+        "static":          ((14, 28, 36), (34, 58, 70), (22, 36, 46), (222, 157, 101), 0.65, (113, 158, 181)),
     }
     if variant in presets:
         ceil_rgb, wall_rgb, floor_rgb, light_rgb, strength, bounce_rgb = presets[variant]
@@ -206,23 +211,34 @@ def _write_preview_fixtures(output, config, exported_rows):
     paths = [
         ("textures/preview/rt-off.dds", "rt-off"),
         ("textures/preview/rt-on.dds", "rt-on"),
+        ("textures/preview/rt-off-neon.dds", "rt-off-neon"),
+        ("textures/preview/rt-on-neon.dds", "rt-on-neon"),
         ("textures/preview/gi-low.dds", "gi-low"),
         ("textures/preview/gi-medium.dds", "gi-medium"),
         ("textures/preview/gi-maximum.dds", "gi-maximum"),
+        ("textures/preview/gi-low-neon.dds", "gi-low-neon"),
+        ("textures/preview/gi-medium-neon.dds", "gi-medium-neon"),
+        ("textures/preview/gi-maximum-neon.dds", "gi-maximum-neon"),
         ("interface/preview/static.dds", "static"),
     ]
     seen = {path.lower() for path, _ in paths}
+
+    def collect(raw):
+        if isinstance(raw, str) and raw:
+            if raw.lower() not in seen:
+                seen.add(raw.lower())
+                paths.append((raw, PurePosixPath(raw.replace("\\", "/")).stem.lower()))
+        elif isinstance(raw, dict):
+            collect(raw.get("path"))
+        elif isinstance(raw, list):
+            for entry in raw:
+                collect(entry)
+
     for fields in exported_rows:
         for key in ("preview", "previewFalse", "previewTrue"):
-            value = fields.get(key)
-            if value and value.lower() not in seen:
-                seen.add(value.lower())
-                paths.append((value, PurePosixPath(value.replace("\\", "/")).stem.lower()))
+            collect(fields.get(key))
         for option in fields.get("options", []):
-            value = option.get("preview")
-            if value and value.lower() not in seen:
-                seen.add(value.lower())
-                paths.append((value, PurePosixPath(value.replace("\\", "/")).stem.lower()))
+            collect(option.get("preview"))
     previews = ET.SubElement(config, "previews")
     used_files = set()
     for path, variant in paths:

@@ -147,6 +147,55 @@ class PreviewRowsTests(unittest.TestCase):
         ])
         self.assertEqual(rows[2]["preview"], "interface/rt/exposure.dds")
 
+    def test_multi_image_preview_fields_and_labels(self):
+        rows = self.rows([
+            {
+                "key": "rtPlaces", "type": "bool", "default": False,
+                "preview": {
+                    "false": [
+                        {"path": "Textures\\RT\\NA_Off.dds", "label": "New Atlantis"},
+                        "textures/rt/neon_off.dds",
+                    ],
+                    "true": [
+                        {"path": "textures/rt/na_on.dds", "label": "New Atlantis"},
+                        {"path": "textures/rt/neon_on.dds", "label": "Neon"},
+                    ],
+                },
+            },
+            {
+                "key": "giPlaces", "type": "enum", "default": "medium",
+                "options": {"less": "Less", "medium": "Medium", "maximum": "Maximum"},
+                "preview": {
+                    "less": {"path": "textures/rt/gi_low.dds", "label": "New Atlantis"},
+                    "maximum": ["textures/rt/gi_max_1.dds", {"path": "Interface\\RT\\GI_Max_2.dds", "label": "Neon"}],
+                },
+            },
+            {
+                "key": "guide", "type": "int", "default": 0, "min": -5, "max": 5,
+                "preview": [{"path": "interface/rt/day.dds", "label": "Day"}, "interface/rt/night.dds"],
+            },
+        ])
+        self.assertEqual(rows[0]["previewFalse"], [
+            {"path": "Textures/RT/NA_Off.dds", "label": "New Atlantis"},
+            {"path": "textures/rt/neon_off.dds"},
+        ])
+        self.assertEqual(rows[0]["previewTrue"], [
+            {"path": "textures/rt/na_on.dds", "label": "New Atlantis"},
+            {"path": "textures/rt/neon_on.dds", "label": "Neon"},
+        ])
+        self.assertEqual(rows[1]["options"], [
+            {"value": "less", "label": "Less", "preview": [{"path": "textures/rt/gi_low.dds", "label": "New Atlantis"}]},
+            {"value": "medium", "label": "Medium"},
+            {"value": "maximum", "label": "Maximum", "preview": [
+                {"path": "textures/rt/gi_max_1.dds"},
+                {"path": "Interface/RT/GI_Max_2.dds", "label": "Neon"},
+            ]},
+        ])
+        self.assertEqual(rows[2]["preview"], [
+            {"path": "interface/rt/day.dds", "label": "Day"},
+            {"path": "interface/rt/night.dds"},
+        ])
+
     def test_production_schema_rejections(self):
         # Keep exporter-specific key resolution and one ordinary parser failure.
         # The native schema/store suites own the general validation matrix.

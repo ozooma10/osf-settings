@@ -61,6 +61,16 @@ int wmain(int argc, wchar_t** argv)
                         row["key"] = setting->key;
                         row["title"] = setting->label;
                         row["hint"] = setting->hint;
+                        const auto encodePreview = [](std::span<const OSFSettings::PreviewImage> images) -> nlohmann::json {
+                            if (images.size() == 1 && images[0].label.empty()) return images[0].path;
+                            nlohmann::json list = nlohmann::json::array();
+                            for (const auto& image : images) {
+                                nlohmann::json item{ { "path", image.path } };
+                                if (!image.label.empty()) item["label"] = image.label;
+                                list.push_back(std::move(item));
+                            }
+                            return list;
+                        };
                         OSFSettings::VisitSettingRow(*setting, setting->DefaultValue(),
                             [&](const char* name, OSFSettings::RowValue field) {
                                 std::visit([&](const auto& value) { row[name] = value; }, field);
@@ -69,9 +79,12 @@ int wmain(int argc, wchar_t** argv)
                                 row["options"] = nlohmann::json::array();
                                 for (const auto& option : options) {
                                     nlohmann::json entry{ { "value", option.value }, { "label", option.label } };
-                                    if (!option.preview.empty()) entry["preview"] = option.preview;
+                                    if (!option.preview.empty()) entry["preview"] = encodePreview(option.preview);
                                     row["options"].push_back(std::move(entry));
                                 }
+                            },
+                            [&](const char* name, std::span<const OSFSettings::PreviewImage> images) {
+                                if (!images.empty()) row[name] = encodePreview(images);
                             });
                     } else {
                         const auto& action = std::get<OSFSettings::ActionDefinition>(control);

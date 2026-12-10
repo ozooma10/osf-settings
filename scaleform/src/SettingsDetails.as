@@ -26,6 +26,13 @@ package
         private var previewImage:SettingPreview;
         private var previewBarLabel:TextField;
         private var previewBarAction:TextField;
+        private var previewScenePrev:Sprite = new Sprite();
+        private var previewSceneNext:Sprite = new Sprite();
+        private var previewScenePrevLabel:TextField;
+        private var previewSceneNextLabel:TextField;
+        private var previewSceneHovered:Sprite;
+        private var previewImages:Array = [];
+        private var previewSceneIndex:int = 0;
         private var previewHovered:Boolean = false;
         private var previewHeight:Number = 0;
         private var enlargeCallback:Function;
@@ -36,6 +43,7 @@ package
         private var previousTop:Number = NaN;
         public var editorTop:Number;
         private static const PREVIEW_BAR_HEIGHT:Number = CONFIG::largeText ? 34 : 30;
+        private static const SCENE_ARROW_WIDTH:Number = 24;
         public function SettingsDetails(code:Object = null, onEnlarge:Function = null)
         {
             enlargeCallback = onEnlarge;
@@ -61,14 +69,32 @@ package
             previewFrame.name = "settingPreviewFrame";
             previewFrame.x = MenuStyle.DETAIL_X;
             previewFrame.buttonMode = true;
-            previewFrame.mouseChildren = false;
             previewFrame.visible = false;
             previewImage = new SettingPreview(code);
             previewImage.name = "settingSettingPreview";
             previewImage.x = 1; previewImage.y = 1;
+            previewImage.mouseEnabled = previewImage.mouseChildren = false;
             previewFrame.addChild(previewImage);
             previewBarLabel = MenuStyle.field(tr("preview.label"), 10, 0, detailWidth - 205, PREVIEW_BAR_HEIGHT, MenuStyle.SMALL_SIZE - 1, MenuPalette.active.muted, true);
             previewFrame.addChild(previewBarLabel);
+            previewScenePrev.name = "settingPreviewPrevScene";
+            previewScenePrev.buttonMode = true; previewScenePrev.mouseChildren = false; previewScenePrev.visible = false;
+            previewScenePrevLabel = MenuStyle.field("<", 0, 0, SCENE_ARROW_WIDTH, PREVIEW_BAR_HEIGHT, MenuStyle.SMALL_SIZE, MenuPalette.active.text, true);
+            MenuStyle.align(previewScenePrevLabel, "center");
+            previewScenePrev.addChild(previewScenePrevLabel);
+            previewScenePrev.addEventListener(MouseEvent.MOUSE_DOWN, prevScenePressed);
+            previewScenePrev.addEventListener(MouseEvent.ROLL_OVER, sceneArrowHover);
+            previewScenePrev.addEventListener(MouseEvent.ROLL_OUT, sceneArrowHover);
+            previewFrame.addChild(previewScenePrev);
+            previewSceneNext.name = "settingPreviewNextScene";
+            previewSceneNext.buttonMode = true; previewSceneNext.mouseChildren = false; previewSceneNext.visible = false;
+            previewSceneNextLabel = MenuStyle.field(">", 0, 0, SCENE_ARROW_WIDTH, PREVIEW_BAR_HEIGHT, MenuStyle.SMALL_SIZE, MenuPalette.active.text, true);
+            MenuStyle.align(previewSceneNextLabel, "center");
+            previewSceneNext.addChild(previewSceneNextLabel);
+            previewSceneNext.addEventListener(MouseEvent.MOUSE_DOWN, nextScenePressed);
+            previewSceneNext.addEventListener(MouseEvent.ROLL_OVER, sceneArrowHover);
+            previewSceneNext.addEventListener(MouseEvent.ROLL_OUT, sceneArrowHover);
+            previewFrame.addChild(previewSceneNext);
             previewBarAction = MenuStyle.field("", detailWidth - 190, 0, 180, PREVIEW_BAR_HEIGHT, MenuStyle.SMALL_SIZE - 1, MenuPalette.active.accent, true);
             MenuStyle.align(previewBarAction, "right");
             MenuStyle.fit(previewBarAction, tr("preview.enlarge"));
@@ -94,6 +120,7 @@ package
             previewBarAction.textColor = previewHovered ? MenuPalette.active.text : MenuPalette.active.accent;
             previewImage.applyPalette();
             paintPreviewFrame();
+            paintSceneArrows();
             detailDivider.graphics.clear();
             detailDivider.graphics.lineStyle(1, MenuPalette.active.line);
             detailDivider.graphics.moveTo(MenuStyle.DETAIL_X, 0); detailDivider.graphics.lineTo(MenuStyle.RIGHT, 0);
@@ -105,6 +132,17 @@ package
         public function get previewVisible():Boolean { return previewFrame.visible; }
         public function get previewPath():String { return previewFrame.visible ? previewImage.path : ""; }
         public function get previewState():String { return previewFrame.visible ? previewImage.state : "empty"; }
+        public function get previewScene():int { return previewSceneIndex; }
+        public function get previewSceneCount():int { return previewImages.length; }
+        public function setPreviewScene(index:int):void
+        {
+            if (!previewFrame.visible || previewImages.length <= 1) return;
+            var next:int = Math.max(0, Math.min(index, previewImages.length - 1));
+            if (next == previewSceneIndex) return;
+            previewSceneIndex = next;
+            MenuStyle.fit(previewBarLabel, previewCaption(selected));
+            previewImage.load(previewImages[previewSceneIndex].path, true);
+        }
         public function dispose():void { previewImage.dispose(); }
         CONFIG::testHarness {
             public function get hintText():String { return visible ? detailHint.text : ""; }
@@ -126,8 +164,15 @@ package
             if (selected == row && selectedValue === value && wasEditing == editing && previousTop == top) return;
             var sameSetting:Boolean = Boolean(selected && row && selected.mod == row.mod && selected.key == row.key);
             var scroll:int = sameSetting ? detailHint.scrollV : 1;
+            if (!sameSetting) previewSceneIndex = 0;
             selected = row; selectedValue = value; wasEditing = editing; previousTop = top;
-            var previewUrlPath:String = !editing ? SettingPreview.pathFor(row) : "";
+            previewImages = !editing ? SettingPreview.imagesFor(row) : [];
+            if (previewImages.length) {
+                previewSceneIndex = Math.max(0, Math.min(previewSceneIndex, previewImages.length - 1));
+            } else {
+                previewSceneIndex = 0;
+            }
+            var previewUrlPath:String = previewImages.length ? String(previewImages[previewSceneIndex].path) : "";
             var hasPreview:Boolean = Boolean(previewUrlPath);
             MenuStyle.setText(detailLabel, row && row.type == "action" ? tr("menu.selectedAction") : tr("menu.selectedSetting"));
             defaultLabel.visible = defaultValue.visible = detailDivider.visible = changedLegend.visible = true;
@@ -184,16 +229,40 @@ package
                 previewHeight = boxHeight;
                 var imageHeight:Number = Math.max(60, boxHeight - PREVIEW_BAR_HEIGHT - 2);
                 previewImage.resize(MenuStyle.DETAIL_WIDTH - 2, imageHeight);
-                var barTextY:Number = imageHeight + 1 + Math.round((PREVIEW_BAR_HEIGHT - (MenuStyle.SMALL_SIZE + 8)) / 2);
-                previewBarLabel.y = barTextY;
+                var barTop:Number = imageHeight + 1;
+                var barTextY:Number = barTop + Math.round((PREVIEW_BAR_HEIGHT - (MenuStyle.SMALL_SIZE + 8)) / 2);
+                var multiScene:Boolean = previewImages.length > 1;
+                var actionWidth:Number = multiScene ? (CONFIG::largeText ? 104 : 86) : 180;
+                previewBarAction.x = MenuStyle.DETAIL_WIDTH - actionWidth - 10;
+                previewBarAction.width = actionWidth;
                 previewBarAction.y = barTextY;
+                MenuStyle.fit(previewBarAction, tr("preview.enlarge"));
+                previewScenePrev.visible = previewSceneNext.visible = multiScene;
+                if (multiScene) {
+                    var arrowTextY:Number = Math.round((PREVIEW_BAR_HEIGHT - (MenuStyle.SMALL_SIZE + 8)) / 2) - 1;
+                    previewSceneNext.x = previewBarAction.x - SCENE_ARROW_WIDTH - 8;
+                    previewSceneNext.y = barTop + 1;
+                    previewSceneNextLabel.y = arrowTextY;
+                    previewScenePrev.x = previewSceneNext.x - SCENE_ARROW_WIDTH - 4;
+                    previewScenePrev.y = barTop + 1;
+                    previewScenePrevLabel.y = arrowTextY;
+                    previewBarLabel.width = Math.max(80, previewScenePrev.x - 16);
+                    paintSceneArrows();
+                } else {
+                    previewSceneHovered = null;
+                    previewBarLabel.width = MenuStyle.DETAIL_WIDTH - 205;
+                }
+                previewBarLabel.y = barTextY;
                 MenuStyle.fit(previewBarLabel, previewCaption(row));
                 paintPreviewFrame();
                 previewImage.load(previewUrlPath, sameSetting);
             } else {
                 previewFrame.visible = false;
+                previewScenePrev.visible = previewSceneNext.visible = false;
+                previewSceneHovered = null;
                 previewHovered = false;
                 previewHeight = 0;
+                previewImages = [];
                 previewImage.clear();
             }
             // Text editing or a preview image occupies the lower detail column.
@@ -203,16 +272,61 @@ package
         private function previewCaption(row:Object):String
         {
             if (!row) return tr("preview.label");
+            var base:String = tr("preview.label");
             if (row.type == "bool" && (row.previewTrue || row.previewFalse)) {
-                return tr("preview.label") + "  |  " + tr(row.value ? "values.on" : "values.off");
-            }
-            if (row.type == "enum" && row.options) {
+                base = tr(row.value ? "values.on" : "values.off");
+            } else if (row.type == "enum" && row.options) {
                 for each (var option:Object in row.options) {
-                    if (option.value === row.value && option.preview) return tr("preview.label") + "  |  " + EnumSetting.text(row, row.value);
+                    if (option.value === row.value && option.preview) {
+                        base = EnumSetting.text(row, row.value);
+                        break;
+                    }
                 }
             }
-            return tr("preview.label");
+            var activeImage:Object = previewImages.length ? previewImages[Math.min(previewSceneIndex, previewImages.length - 1)] : null;
+            var sceneLabel:String = activeImage && activeImage.label ? String(activeImage.label) : "";
+            if (previewImages.length > 1) {
+                var counter:String = (previewSceneIndex + 1) + "/" + previewImages.length;
+                if (sceneLabel) return base == tr("preview.label") ? sceneLabel + " (" + counter + ")" : base + "  |  " + sceneLabel + " (" + counter + ")";
+                return base + "  |  " + counter;
+            }
+            if (sceneLabel) return base + "  |  " + sceneLabel;
+            return base == tr("preview.label") ? base : tr("preview.label") + "  |  " + base;
         }
+        private function paintSceneArrows():void
+        {
+            if (!previewScenePrev.visible) return;
+            var h:Number = PREVIEW_BAR_HEIGHT - 2;
+            for each (var pair:Array in [[previewScenePrev, previewScenePrevLabel], [previewSceneNext, previewSceneNextLabel]]) {
+                var button:Sprite = pair[0] as Sprite;
+                var text:TextField = pair[1] as TextField;
+                var hovered:Boolean = previewSceneHovered == button;
+                button.graphics.clear();
+                button.graphics.beginFill(hovered ? MenuPalette.active.rowHover : MenuPalette.active.row);
+                button.graphics.lineStyle(1, hovered ? MenuPalette.active.text : MenuPalette.active.line);
+                button.graphics.drawRect(0, 0, SCENE_ARROW_WIDTH, h);
+                button.graphics.endFill();
+                text.textColor = MenuPalette.active.text;
+                MenuStyle.setText(text, text.text);
+            }
+        }
+        private function sceneArrowHover(event:MouseEvent):void
+        {
+            var next:Sprite = event.type == MouseEvent.ROLL_OVER ? event.currentTarget as Sprite :
+                (previewSceneHovered == event.currentTarget ? null : previewSceneHovered);
+            if (previewSceneHovered == next) return;
+            previewSceneHovered = next;
+            paintSceneArrows();
+        }
+        private function stepPreviewScene(delta:int):void
+        {
+            if (!previewFrame.visible || previewImages.length <= 1) return;
+            previewSceneIndex = (previewSceneIndex + delta + previewImages.length) % previewImages.length;
+            MenuStyle.fit(previewBarLabel, previewCaption(selected));
+            previewImage.load(previewImages[previewSceneIndex].path, true);
+        }
+        private function prevScenePressed(event:MouseEvent):void { event.stopPropagation(); stepPreviewScene(-1); }
+        private function nextScenePressed(event:MouseEvent):void { event.stopPropagation(); stepPreviewScene(1); }
         private function paintPreviewFrame():void
         {
             previewFrame.graphics.clear();
@@ -231,6 +345,7 @@ package
         {
             previewHovered = event.type == MouseEvent.ROLL_OVER;
             previewBarAction.textColor = previewHovered ? MenuPalette.active.text : MenuPalette.active.accent;
+            MenuStyle.setText(previewBarAction, previewBarAction.text);
             paintPreviewFrame();
         }
         private function previewPressed(event:MouseEvent):void

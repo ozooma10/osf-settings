@@ -244,6 +244,7 @@ namespace OSFSettings::SettingsJson
             std::set<std::string> menuIds;
             std::set<std::string> optionValues;
             std::set<std::string> previewKeys;
+            std::set<std::string> previewEntryKeys;
             std::set<std::string> dependencyIds;
             bool inDependencies{};
             bool sawDependencies{};
@@ -254,7 +255,16 @@ namespace OSFSettings::SettingsJson
             bool inPreview{};
             const auto document = nlohmann::ordered_json::parse(input,
                 [&](int depth, nlohmann::ordered_json::parse_event_t event, nlohmann::ordered_json& value) {
-                    if (event == nlohmann::ordered_json::parse_event_t::key) {
+                    if (event == nlohmann::ordered_json::parse_event_t::object_start && inGroups && inPreview) {
+                        if (depth == 4) {
+                            previewKeys.clear();
+                        } else if (depth >= 5) {
+                            previewEntryKeys.clear();
+                        }
+                    } else if (event == nlohmann::ordered_json::parse_event_t::object_end && depth == 3 && inGroups) {
+                        inOptions = false;
+                        inPreview = false;
+                    } else if (event == nlohmann::ordered_json::parse_event_t::key) {
                         if (depth == 1) {
                             inDependencies = value == "dependencies";
                             if (inDependencies) {
@@ -264,6 +274,8 @@ namespace OSFSettings::SettingsJson
                             inGroups = value == "groups";
                             inHotkeys = value == "hotkeys";
                             inMenus = value == "menus";
+                            inOptions = false;
+                            inPreview = false;
                         } else if (depth == 2 && inDependencies) {
                             const auto& id = value.get_ref<const std::string&>();
                             Require(dependencyIds.insert(id).second, "duplicate dependency id: ", id);
@@ -284,6 +296,7 @@ namespace OSFSettings::SettingsJson
                             inPreview = value == "preview";
                             if (inPreview) {
                                 previewKeys.clear();
+                                previewEntryKeys.clear();
                             }
                         } else if (depth == 5 && inGroups && inOptions) {
                             const auto& option = value.get_ref<const std::string&>();
@@ -291,6 +304,9 @@ namespace OSFSettings::SettingsJson
                         } else if (depth == 5 && inGroups && inPreview) {
                             const auto& key = value.get_ref<const std::string&>();
                             Require(previewKeys.insert(key).second, "duplicate preview key: ", key);
+                        } else if (depth >= 6 && inGroups && inPreview) {
+                            const auto& field = value.get_ref<const std::string&>();
+                            Require(previewEntryKeys.insert(field).second, "duplicate preview field: ", field);
                         }
                     }
                     return true;
@@ -473,30 +489,68 @@ namespace OSFSettings::SettingsJson
                             Require(normalized.has_value(), "preview must be a relative .dds path under textures/ or interface/: ", context);
                             return std::move(*normalized);
                         };
-                        if (preview->is_string()) {
-                            setting.preview = readPath(*preview, setting.key);
+                        const auto readEntry = [&](const nlohmann::ordered_json& value, std::string_view context) -> PreviewImage {
+                            if (value.is_string()) {
+                                return PreviewImage{ readPath(value, context), {} };
+                            }
+                            if (value.is_object()) {
+                                for (const auto& [field, unused] : value.items()) {
+                                    Require(field == "path" || field == "label", "preview entry has an unknown field: ", context, " / ", field);
+                                }
+                                const auto pathField = value.find("path");
+                                Require(pathField != value.end(), "preview entry must include a path: ", context);
+                                PreviewImage image{ readPath(*pathField, context), {} };
+                                if (const auto labelField = value.find("label"); labelField != value.end()) {
+                                    Require(labelField->is_string(), "preview label must be a string: ", context);
+                                    image.label = labelField->get<std::string>();
+                                    Require(IsValidString(image.label, 256), "preview label must be single-line UTF-8 within 256 bytes: ", context);
+                                }
+                                return image;
+                            }
+                            Require(false, "preview must be a relative .dds path under textures/ or interface/: ", context);
+                            return {};
+                        };
+                        const auto readList = [&](const nlohmann::ordered_json& value, std::string_view context, bool allowEntryObject) {
+                            std::vector<PreviewImage> images;
+                            if (value.is_string() || (allowEntryObject && value.is_object())) {
+                                images.push_back(readEntry(value, context));
+                            } else if (value.is_array()) {
+                                Require(!value.empty(), "preview array must not be empty: ", context);
+                                Require(value.size() <= PreviewImage::MaxImages,
+                                    "preview array must contain at most 32 images: ", context);
+                                images.reserve(value.size());
+                                for (const auto& item : value) {
+                                    images.push_back(readEntry(item, context));
+                                }
+                            } else {
+                                Require(false, "preview must be a relative .dds path under textures/ or interface/: ", context);
+                            }
+                            return images;
+                        };
+                        if (preview->is_string() || preview->is_array()) {
+                            setting.preview = readList(*preview, setting.key, false);
                         } else if (preview->is_object()) {
                             Require(!preview->empty(), "preview map must not be empty: ", setting.key);
                             if (auto* boolean = std::get_if<BoolDefinition>(&setting.definition)) {
                                 for (const auto& [entryKey, entryValue] : preview->items()) {
                                     Require(entryKey == "true" || entryKey == "false",
                                         "bool preview keys must be \"true\" or \"false\": ", setting.key, " / ", entryKey);
-                                    auto path = readPath(entryValue, setting.key + " / " + entryKey);
-                                    if (entryKey == "true") boolean->previewTrue = std::move(path);
-                                    else boolean->previewFalse = std::move(path);
+                                    auto images = readList(entryValue, setting.key + " / " + entryKey, true);
+                                    if (entryKey == "true") boolean->previewTrue = std::move(images);
+                                    else boolean->previewFalse = std::move(images);
                                 }
                             } else if (auto* enumeration = std::get_if<EnumDefinition>(&setting.definition)) {
                                 for (const auto& [entryKey, entryValue] : preview->items()) {
                                     const auto option = std::ranges::find(enumeration->options, entryKey, &EnumOption::value);
                                     Require(option != enumeration->options.end(),
                                         "preview key does not match an option: ", setting.key, " / ", entryKey);
-                                    option->preview = readPath(entryValue, setting.key + " / " + entryKey);
+                                    option->preview = readList(entryValue, setting.key + " / " + entryKey, true);
                                 }
                             } else {
                                 Require(false, "preview object is only supported for bool and enum settings: ", setting.key);
                             }
                         } else {
-                            Require(false, "preview must be a .dds path string or a value-to-path object: ", setting.key);
+                            Require(false, "preview must be a .dds path string, an array of preview images, or a value-to-preview object: ", setting.key);
                         }
                     }
                     group.controls.emplace_back(std::move(setting));

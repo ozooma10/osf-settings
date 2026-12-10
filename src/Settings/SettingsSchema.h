@@ -13,11 +13,18 @@
 
 namespace OSFSettings
 {
+    struct PreviewImage
+    {
+        static constexpr std::size_t MaxImages = 32;
+        std::string path;
+        std::string label;
+    };
+
     struct BoolDefinition
     {
         bool defaultValue{};
-        std::string previewFalse;
-        std::string previewTrue;
+        std::vector<PreviewImage> previewFalse;
+        std::vector<PreviewImage> previewTrue;
     };
 
     struct IntDefinition
@@ -39,7 +46,7 @@ namespace OSFSettings
     {
         std::string value;
         std::string label;
-        std::string preview;
+        std::vector<PreviewImage> preview;
     };
 
     struct EnumDefinition
@@ -105,7 +112,7 @@ namespace OSFSettings
         std::string hint;
         bool requiresRestart{};
         std::variant<BoolDefinition, IntDefinition, FloatDefinition, EnumDefinition, KeyDefinition, StringDefinition> definition;
-        std::string preview;
+        std::vector<PreviewImage> preview;
 
         SettingValue DefaultValue() const;
     };
