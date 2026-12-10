@@ -56,6 +56,18 @@ private function testLocalRect(clip:DisplayObject, rect:Rectangle):Object
     var last:flash.geom.Point = menuStage.globalToLocal(clip.localToGlobal(rect.bottomRight));
     return {x:first.x, y:first.y, width:last.x - first.x, height:last.y - first.y};
 }
+// Every visible named sprite under a custom panel, so real clicks can aim at its controls.
+private function testTargets(container:Sprite, found:Array = null):Array
+{
+    if (!found) found = [];
+    for (var i:int = 0; container && i < container.numChildren; ++i) {
+        var child:Sprite = container.getChildAt(i) as Sprite;
+        if (!child || !child.visible) continue;
+        if (child.name && child.name.indexOf("instance") != 0) found.push({key:child.name, rect:testRect(child.getBounds(menuStage))});
+        testTargets(child, found);
+    }
+    return found;
+}
 private function testMouseEvent(event:MouseEvent, previous:Object):Object
 {
     var target:DisplayObject = event.target as DisplayObject;
@@ -140,7 +152,7 @@ private function reportTestState():void
         navigation:{focused:nav.focused}, editingPanel:editingPanel, editingValue:editingValue(),
         inputReady:!inputCoolingDown() && activationFrame != frame,
         home:{interfacesVisible:launcher.visible, expanded:launcher.expanded, interfacesFocused:launcher.focused},
-        actionConfirmation:{active:confirmingAction()},
+        actionConfirmation:{active:confirmingAction(), targets:confirmingAction() ? testTargets(actionConfirmation) : []},
         preview:{visible:Boolean(settingsDetails && settingsDetails.previewVisible),
             path:settingsDetails ? settingsDetails.previewPath : "",
             state:settingsDetails ? settingsDetails.previewState : "empty",
@@ -156,6 +168,10 @@ private function reportTestState():void
             overlaySelected:previewOverlay ? previewOverlay.selectedIndex : -1,
             overlaySplit:Boolean(previewOverlay && previewOverlay.splitView),
             overlaySplitRatio:previewOverlay ? previewOverlay.splitRatioValue : 0.5,
+            overlaySplitSide:previewOverlay ? previewOverlay.activeSplitSide : 1,
+            overlayLeftPath:previewOverlay ? previewOverlay.leftPreviewPath : "",
+            overlayRightPath:previewOverlay ? previewOverlay.rightPreviewPath : "",
+            targets:previewOverlay && previewOverlay.visible ? testTargets(previewOverlay) : [],
             overlayScene:previewOverlay ? previewOverlay.sceneIndex : 0,
             overlayScenes:previewOverlay ? previewOverlay.sceneCount : 0},
         launch:{active:launcher.launching},
