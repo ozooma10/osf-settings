@@ -2,12 +2,44 @@
 #include "Diagnostics/DiagnosticsService.h"
 #include "Settings/SettingsService.h"
 #include "SFSE/API.h"
+#include "REX/W32/KERNEL32.h"
 
 #include <atomic>
 #include <mutex>
 
 namespace OSFSettings
 {
+    namespace
+    {
+        // Raise these minimums when a coordinated OSF release makes the older plugin obsolete.
+        struct OSFPlugin
+        {
+            const wchar_t* dll;
+            std::string_view id;
+            std::string_view title;
+            std::uint32_t nexusModId;
+            SettingsVersion minimum;
+        };
+        constexpr OSFPlugin kOSFPlugins[]{
+            { L"OSFUI.dll", "osfui", "OSF UI", 17711, { { 2, 1, 0 } } },
+            { L"OSF Animation.dll", "osf.animation.engine", "OSF Animation", 17457, { { 2, 0, 0 } } },
+        };
+
+        SettingsVersion ToSettingsVersion(const REL::Version& version)
+        {
+            return { { version[0], version[1], version[2] } };
+        }
+
+        std::optional<SettingsVersion> LoadedVersion(const wchar_t* dll)
+        {
+            const auto module = REX::W32::GetModuleHandleW(dll);
+            if (!module) return std::nullopt;
+            const auto* data = static_cast<const SFSE::PluginVersionData*>(REX::W32::GetProcAddress(module, "SFSEPlugin_Version"));
+            if (!data || data->dataVersion != SFSE::PluginVersionData::kVersion || !data->pluginVersion) return std::nullopt;
+            return ToSettingsVersion(data->GetPluginVersion());
+        }
+    }
+
     void ReportCompatibilityIssues()
     {
         // Serialize startup/localization and dispatcher reports so an older snapshot cannot win.
@@ -22,25 +54,16 @@ namespace OSFSettings
         auto& diagnostics = DiagnosticsService::Get();
         const auto snapshot = settings.Snapshot();
         std::vector<const ModSchema*> schemas;
-        schemas.reserve(snapshot->size() + 1);
+        schemas.reserve(snapshot->size() + 1 + std::size(kOSFPlugins));
         for (const auto& mod : *snapshot) schemas.push_back(mod.schema.get());
         auto extensions = ExtensionIssues(schemas);
-        // The running DLL provides OSF Settings even when its page is missing or invalid.
-        ModSchema selfSchema;
-        const auto installed = SFSE::GetPluginVersion();
-        auto self = std::ranges::find(schemas, "osfsettings", [](const ModSchema* schema) -> const std::string& { return schema->id; });
-        if (self != schemas.end()) {
-            selfSchema.id = (*self)->id;
-            selfSchema.title = (*self)->title;
-            selfSchema.nexusModId = (*self)->nexusModId;
-            selfSchema.dependencies = (*self)->dependencies;
-            *self = &selfSchema;
-        } else {
-            selfSchema.id = "osfsettings";
-            selfSchema.title = "OSF Settings";
-            schemas.push_back(&selfSchema);
+        std::vector<LoadedPlugin> plugins{ { "osfsettings", "OSF Settings", 18326, ToSettingsVersion(SFSE::GetPluginVersion()), std::nullopt } };
+        for (const auto& plugin : kOSFPlugins) {
+            if (const auto version = LoadedVersion(plugin.dll)) {
+                plugins.push_back({ plugin.id, plugin.title, plugin.nexusModId, *version, plugin.minimum });
+            }
         }
-        selfSchema.version = SettingsVersion{ { installed[0], installed[1], installed[2] } };
+        const auto stamped = StampLoadedPlugins(schemas, plugins);
 
         // Clear only resolved dependency and extension reports so unchanged ones keep their place.
         auto dependencies = DependencyIssues(schemas, settings.LoadErrors());
