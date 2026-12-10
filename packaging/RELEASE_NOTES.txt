@@ -9,19 +9,24 @@ OSF Settings 1.3.0
   allowed range are rejected with a hint; Escape cancels. Number settings
   without a range can now be edited this way too.
 - Added optional preview images for settings. Mod authors can show a picture
-  in the Selected Setting panel, either one image or a different image for each
-  choice of an on/off or list setting. Enlarge Preview (or clicking the image)
-  opens a full-size view to compare choices and apply one.
+  in the Selected Setting panel, either the same for every value or different
+  for each choice of an on/off or list setting, with several scenes or places
+  each. Enlarge Preview (or clicking the image) opens a full-size view to
+  compare choices and apply one. Split View (Y on controller, V on keyboard)
+  puts two choices side by side with a divider you can drag.
+- Fixed mouse clicks and wheel scrolling in action confirmation dialogs.
 - Fixed hook cleanup order at game exit and a race when key observers were
   removed while a key press was being delivered.
 - Added Japanese text for Profiles and preview images.
 
 For mod authors: add "preview" to any setting with a Data-relative .dds path
 under textures/ or interface/, or, on bool and enum settings, map each value to
-its own image. Loose files and BA2 archives both work. See docs/SETTINGS.md for
-supported DDS formats and sizing. Schemas without previews, C++ plugins and
-Papyrus scripts written for 1.2 remain compatible. OSF Settings 1.2 ignores
-the preview field, so a schema that uses it still loads there without images.
+its own image. Use a list of up to 32 images, with optional labels, to show
+several scenes. Loose files and General BA2 archives both work. See
+docs/SETTINGS.md for supported DDS formats and sizing. Schemas without
+previews, C++ plugins and Papyrus scripts written for 1.2 remain compatible.
+OSF Settings 1.2 ignores the preview field, so a schema that uses it still
+loads there without images.
 
 Upgrade by replacing the previous OSF Settings installation. Keep existing
 settings and Starfield Controls files. Restart Starfield after updating.

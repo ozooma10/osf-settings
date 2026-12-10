@@ -37,8 +37,9 @@ cancelled. A setting marked as requiring a restart takes effect when its owning
 mod applies it after restarting Starfield.
 To type an exact number, select a slider and press the Enter Value button
 (R on keyboard) or click its value. Enter saves; Escape cancels.
-Some settings show a preview image; press the Enlarge Preview button or click
-the image to compare choices full size.
+Some settings show preview images; press the Enlarge Preview button or click
+the image to compare choices full size. Split View (Y on controller, V on
+keyboard) shows two choices side by side; drag the divider or use Left/Right.
 
 PROFILES saves the current mod settings and base-game Gameplay Options under a
 name. Loading a profile applies its saved values; values it does not contain stay
