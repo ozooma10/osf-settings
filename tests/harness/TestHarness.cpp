@@ -69,7 +69,7 @@ namespace OSFSettings::TestHarness
                     "bindings", "count", "required", "requiredActions", "selectedKey", "query", "searching", "searchRect", "sourceRect", "clearRect", "primaryRect", "alternateRect",
                     "largeText", "stringEditor", "text", "valid", "feedback", "focused", "maxLength", "issueId", "severity", "impact", "nextSteps", "issueDetails", "extent", "position", "emptyText", "detailHint",
                     "home", "interfacesVisible", "expanded", "interfacesFocused", "actionConfirmation", "actionState", "available", "launch", "message", "navigation", "editingPanel", "editingValue", "inputReady",
-                    "preview", "visible", "path", "frameRect", "overlayVisible", "overlayPath", "overlayState", "overlayWidth", "overlayHeight", "overlayChoices", "overlaySelected"}) {
+                    "preview", "visible", "path", "frameRect", "overlayVisible", "overlayPath", "overlayState", "overlayWidth", "overlayHeight", "overlayChoices", "overlaySelected", "overlaySplit", "overlaySplitRatio", "overlayScene", "overlayScenes"}) {
                     Value member;
                     if (value.GetMember(field, &member) && !member.IsUndefined()) result[field] = CopyValue(member, depth + 1);
                 }

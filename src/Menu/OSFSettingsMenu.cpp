@@ -826,6 +826,23 @@ namespace OSFSettings
                         if (value == values.end()) continue;
                         auto row = modRow(schema, group, heading, setting.key, setting.label);
                         Text(row, "hint", setting.hint);
+                        const auto setPreview = [root](RE::Scaleform::GFx::Value& target, const char* name, std::span<const PreviewImage> images) {
+                            if (images.empty()) return;
+                            if (images.size() == 1 && images[0].label.empty()) {
+                                Text(target, name, images[0].path);
+                                return;
+                            }
+                            RE::Scaleform::GFx::Value list;
+                            root->CreateArray(&list);
+                            for (const auto& image : images) {
+                                RE::Scaleform::GFx::Value item;
+                                root->CreateObject(&item);
+                                Text(item, "path", image.path);
+                                if (!image.label.empty()) Text(item, "label", image.label);
+                                list.PushBack(item);
+                            }
+                            target.SetMember(name, list);
+                        };
                         VisitSettingRow(setting, value->second,
                             [&](const char* name, RowValue field) {
                                 std::visit([&](const auto& content) {
@@ -840,10 +857,13 @@ namespace OSFSettings
                                     root->CreateObject(&choice);
                                     Text(choice, "value", option.value);
                                     Text(choice, "label", option.label);
-                                    if (!option.preview.empty()) Text(choice, "preview", option.preview);
+                                    setPreview(choice, "preview", option.preview);
                                     options.PushBack(choice);
                                 }
                                 row.SetMember("options", options);
+                            },
+                            [&](const char* name, std::span<const PreviewImage> images) {
+                                setPreview(row, name, images);
                             });
                         if (const auto* binding = std::get_if<KeyDefinition>(&setting.definition)) {
                             if (!binding->contextualAction.empty()) {

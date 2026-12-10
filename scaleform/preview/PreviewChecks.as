@@ -62,6 +62,9 @@ package
         private var previewBridge:Object;
         private var previewFixtureRows:Array;
         private var previewFixtureRev:int = 0;
+        private var splitHoldStartedAt:int = 0;
+        private var splitRatioAfterTap:Number = 0;
+        private var splitRatioAfterRelease:Number = 0;
 
         public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean, screen:String)
         {
@@ -927,6 +930,9 @@ package
                     list.selectedIndex = indexOf("resetIndex"); userEvent("Accept"); break;
                 case 74:
                     require(list.disableInput, "inline confirmation blocks the underlying list");
+                    require(!Object(menu).ProcessUserEvent("", true) && !Object(menu).ProcessUserEvent("", false) &&
+                        !Object(menu).ProcessUserEvent("RightAttack", true),
+                        "inline confirmation declines unrecognized user events so mouse clicks reach Scaleform");
                     capture("action-confirmation");
                     userEvent("Accept"); break;
                 case 75:
@@ -1361,31 +1367,44 @@ package
                 case 370:
                     var previewDetails:Object = findNamed(menu, "settingsDetails");
                     require(previewDetails.previewVisible && previewDetails.previewPath == "textures/preview/rt-off.dds" &&
-                        previewDetails.previewState == "loaded",
-                        "bool setting with per-value previews loads its initial preview image");
-                    userEvent("Right"); break;
+                        previewDetails.previewState == "loaded" && previewDetails.previewSceneCount == 2 && previewDetails.previewScene == 0,
+                        "bool setting with multi-scene previews loads its initial preview image");
+                    findNamed(menu, "settingPreviewNextScene").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    step = 386; break;
+                case 386:
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(previewDetails.previewScene == 1 && previewDetails.previewPath == "textures/preview/rt-off-neon.dds",
+                        "clicking the details scene arrow switches the thumbnail to the next place");
+                    userEvent("Right");
+                    step = 371; break;
                 case 371:
                     require(footerShows("ENLARGE PREVIEW"), "XButton exposes Enlarge Preview on bool settings with previews");
                     userEvent("Accept"); break;
                 case 372:
                     userEvent("Accept"); break;
                 case 373:
-                    require(list.selectedEntry.row.value === true &&
-                        Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/rt-on.dds",
-                        "toggling a bool setting swaps its preview image");
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(list.selectedEntry.row.value === true && previewDetails.previewScene == 1 &&
+                        previewDetails.previewPath == "textures/preview/rt-on-neon.dds",
+                        "toggling a bool setting swaps its preview image while keeping the active place");
                     list.selectedIndex = indexOf("rtQuality"); break;
                 case 374:
                     previewDetails = findNamed(menu, "settingsDetails");
                     require(previewDetails.previewVisible && previewDetails.previewPath == "textures/preview/gi-medium.dds" &&
+                        previewDetails.previewScene == 0 && previewDetails.previewSceneCount == 2 &&
                         footerShows("ENLARGE PREVIEW"),
-                        "enum setting loads its active choice preview and exposes Enlarge Preview");
+                        "enum setting loads its active choice preview and resets to the first place");
                     capture("setting-preview");
                     userEvent("XButton"); break;
                 case 375:
                     var overlay:Object = findNamed(menu, "previewOverlay");
                     require(overlay.visible && overlay.choiceCount == 3 && overlay.selectedIndex == 1 &&
-                        overlay.previewPath == "textures/preview/gi-medium.dds" && list.disableInput,
+                        overlay.sceneCount == 2 && overlay.sceneIndex == 0 && overlay.sceneLabel == "New Atlantis" &&
+                        !overlay.splitView && overlay.previewPath == "textures/preview/gi-medium.dds" && list.disableInput,
                         "XButton opens the enlarged preview overlay at the active choice and blocks background input");
+                    require(!Object(menu).ProcessUserEvent("", true) && !Object(menu).ProcessUserEvent("", false) &&
+                        !Object(menu).ProcessUserEvent("RightAttack", true),
+                        "enlarged preview declines unrecognized user events so mouse clicks reach Scaleform");
                     userEvent("Right"); break;
                 case 376:
                     overlay = findNamed(menu, "previewOverlay");
@@ -1401,23 +1420,148 @@ package
                     userEvent("XButton");
                     require(overlay.visible && overlay.selectedIndex == 2 && list.selectedEntry.row.value == "maximum",
                         "XButton in enlarged preview neither closes it nor changes the setting");
-                    userEvent("Cancel"); break;
-                case 378:
+                    var firstChoice:DisplayObject = findNamed(menu, "previewChoice_0");
+                    require(firstChoice != null, "enlarged preview exposes clickable choice pills");
+                    firstChoice.dispatchEvent(new MouseEvent(MouseEvent.ROLL_OVER));
+                    require(findNamed(menu, "previewChoice_0") == firstChoice,
+                        "hovering a preview choice repaints it in place without replacing its sprite");
+                    firstChoice.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    step = 383; break;
+                case 383:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.selectedIndex == 0 && overlay.previewPath == "textures/preview/gi-low.dds" &&
+                        list.selectedEntry.row.value == "maximum",
+                        "clicking a choice pill switches the preview image without saving immediately");
+                    findNamed(menu, "previewOverlayApply").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(list.selectedEntry.row.value == "less" && overlay.visible,
+                        "clicking Apply Choice saves the previewed option and keeps the overlay open");
+                    findNamed(menu, "previewOverlayClose").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    step = 384; break;
+                case 384:
                     overlay = findNamed(menu, "previewOverlay");
                     require(!overlay.visible && !list.disableInput && menu.stage.focus == list &&
-                        Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-maximum.dds",
-                        "Cancel closes the preview overlay, restores focus, and keeps the details preview synced");
+                        Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-low.dds",
+                        "clicking Close dismisses the enlarged preview and restores menu focus");
+                    userEvent("XButton");
+                    step = 385; break;
+                case 385:
+                    overlay = findNamed(menu, "previewOverlay");
+                    var secondScene:DisplayObject = findNamed(menu, "previewScene_1");
+                    require(secondScene != null, "multi-scene preview exposes clickable scene pills");
+                    secondScene.dispatchEvent(new MouseEvent(MouseEvent.ROLL_OVER));
+                    require(findNamed(menu, "previewScene_1") == secondScene,
+                        "hovering a scene pill repaints it in place without replacing its sprite");
+                    secondScene.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    step = 387; break;
+                case 387:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.sceneIndex == 1 && overlay.sceneLabel == "Neon" &&
+                        overlay.previewPath == "textures/preview/gi-low-neon.dds",
+                        "clicking a scene pill switches to that place");
+                    findNamed(menu, "previewOverlaySplit").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    step = 388; break;
+                case 388:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.splitView && overlay.leftChoiceIndex == 0 && overlay.rightChoiceIndex == 1 &&
+                        overlay.activeSplitSide == 1 && Math.abs(overlay.splitRatioValue - 0.5) < 0.001 &&
+                        overlay.leftPreviewPath == "textures/preview/gi-low-neon.dds" &&
+                        overlay.rightPreviewPath == "textures/preview/gi-medium-neon.dds",
+                        "clicking Split View compares two choices side-by-side at the active place");
+                    capture("setting-preview-split");
+                    var splitArea:DisplayObject = findNamed(menu, "previewOverlaySplitArea");
+                    splitArea.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true, false, 900, 200));
+                    require(overlay.splitRatioValue > 0.6 && overlay.splitRatioValue < 0.72,
+                        "pressing the split viewport jumps the comparison divider to the cursor");
+                    menu.stage.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_MOVE, true, false, 500, 200));
+                    var ratioAfterDrag:Number = overlay.splitRatioValue;
+                    require(ratioAfterDrag > 0.1 && ratioAfterDrag < 0.25,
+                        "dragging the mouse across the split viewport slides the divider continuously");
+                    menu.stage.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_UP, true));
+                    menu.stage.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_MOVE, true, false, 1200, 200));
+                    require(Math.abs(overlay.splitRatioValue - ratioAfterDrag) < 0.001,
+                        "releasing the mouse button stops split-slider dragging");
+                    var ratioBeforeHold:Number = overlay.splitRatioValue;
+                    Object(menu).ProcessUserEvent("Right", true);
+                    splitRatioAfterTap = overlay.splitRatioValue;
+                    require(splitRatioAfterTap > ratioBeforeHold + 0.02,
+                        "Right in split view nudges the comparison slider right");
+                    Object(menu).ProcessUserEvent("Right", true);
+                    require(Math.abs(overlay.splitRatioValue - splitRatioAfterTap) < 0.001,
+                        "repeated Right press while held does not double-step the split slider");
+                    splitHoldStartedAt = getTimer();
+                    step = 391; break;
+                case 391:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.splitRatioValue > splitRatioAfterTap + 0.02,
+                        "holding Right in split view slides the comparison divider continuously");
+                    Object(menu).ProcessUserEvent("Right", false);
+                    splitRatioAfterRelease = overlay.splitRatioValue;
+                    step = 392; break;
+                case 392:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(Math.abs(overlay.splitRatioValue - splitRatioAfterRelease) < 0.001,
+                        "releasing Right stops continuous split-slider motion");
+                    userEvent("RShoulder");
+                    step = 389; break;
+                case 389:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.splitView && overlay.leftChoiceIndex == 0 && overlay.rightChoiceIndex == 2 &&
+                        overlay.rightPreviewPath == "textures/preview/gi-maximum-neon.dds",
+                        "RShoulder in split view cycles the right comparison choice");
+                    userEvent("Up");
+                    step = 390; break;
+                case 390:
+                    overlay = findNamed(menu, "previewOverlay");
+                    require(overlay.splitView && overlay.sceneIndex == 0 && overlay.sceneLabel == "New Atlantis" &&
+                        overlay.leftPreviewPath == "textures/preview/gi-low.dds" &&
+                        overlay.rightPreviewPath == "textures/preview/gi-maximum.dds",
+                        "Up in split view switches both sides to the same place");
+                    findNamed(menu, "previewOverlaySplitLeft").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(overlay.activeSplitSide == 0 && overlay.selectedIndex == 0,
+                        "clicking the left corner tag focuses the left choice");
+                    findNamed(menu, "previewOverlaySplitRight").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(overlay.activeSplitSide == 1 && overlay.selectedIndex == 2,
+                        "clicking the right corner tag focuses the right choice");
+                    findNamed(menu, "previewOverlayApply").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true));
+                    require(list.selectedEntry.row.value == "maximum" && overlay.splitView,
+                        "Apply Choice in split view saves the focused side and stays in split view");
+                    userEvent("YButton");
+                    require(!overlay.splitView && overlay.selectedIndex == 2,
+                        "YButton exits split view back to single view on the focused choice");
+                    list.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.V));
+                    list.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.V));
+                    require(overlay.splitView,
+                        "holding V enters split view once without repeat-toggling");
+                    list.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.V));
+                    list.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, true, true, 0, Keyboard.V));
+                    list.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_UP, true, true, 0, Keyboard.V));
+                    require(!overlay.splitView && overlay.selectedIndex == 0,
+                        "pressing V again exits split view onto the focused side");
+                    userEvent("Down");
+                    require(overlay.sceneIndex == 1 && overlay.sceneLabel == "Neon",
+                        "Down in single view switches to the next place before closing");
+                    userEvent("Cancel");
+                    step = 378; break;
+                case 378:
+                    overlay = findNamed(menu, "previewOverlay");
+                    previewDetails = findNamed(menu, "settingsDetails");
+                    require(!overlay.visible && !list.disableInput && menu.stage.focus == list &&
+                        previewDetails.previewScene == 1 &&
+                        previewDetails.previewPath == "textures/preview/gi-maximum-neon.dds",
+                        "Cancel closes the preview overlay, restores focus, and syncs the active place to SettingsDetails");
                     list.selectedIndex = indexOf("rtExposure"); break;
                 case 379:
                     previewDetails = findNamed(menu, "settingsDetails");
                     require(previewDetails.previewVisible && previewDetails.previewPath == "interface/preview/static.dds" &&
-                        footerShows("ENTER VALUE"),
+                        previewDetails.previewSceneCount == 1 && footerShows("ENTER VALUE"),
                         "slider settings keep XButton for Enter Value while displaying a static preview");
                     findNamed(menu, "settingPreviewFrame").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true)); break;
                 case 380:
                     overlay = findNamed(menu, "previewOverlay");
-                    require(overlay.visible && overlay.choiceCount == 1 && overlay.previewPath == "interface/preview/static.dds",
-                        "clicking the details preview enlarges a slider static preview");
+                    require(overlay.visible && overlay.choiceCount == 1 && overlay.sceneCount == 1 &&
+                        !findNamed(menu, "previewOverlaySplit").visible && !findNamed(menu, "previewOverlayScenes").visible &&
+                        overlay.previewPath == "interface/preview/static.dds",
+                        "clicking the details preview enlarges a slider static preview without split or scene controls");
                     findNamed(menu, "previewOverlayBackdrop").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true)); break;
                 case 381:
                     require(!Object(findNamed(menu, "previewOverlay")).visible,
@@ -1571,9 +1715,11 @@ package
             if (step == 212) return list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
                 list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
             if (step == 370) return indexOf("rtReflections") >= 0 && Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 386) return Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/rt-off-neon.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
             if (step == 371) return !navFocused() && !list.disableInput;
             if (step == 373) return list.selectedEntry && list.selectedEntry.row.value === true &&
-                Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/rt-on.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/rt-on-neon.dds" &&
                 Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
             if (step == 374) return list.selectedEntry && list.selectedEntry.row.key == "rtQuality" &&
                 Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-medium.dds" &&
@@ -1582,6 +1728,29 @@ package
                 Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
             if (step == 376) return Object(findNamed(menu, "previewOverlay")).previewPath == "textures/preview/gi-maximum.dds" &&
                 Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 383) return Object(findNamed(menu, "previewOverlay")).previewPath == "textures/preview/gi-low.dds" &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 384) return !Object(findNamed(menu, "previewOverlay")).visible &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-low.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
+            if (step == 385) return Object(findNamed(menu, "previewOverlay")).visible &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 387) return Object(findNamed(menu, "previewOverlay")).previewPath == "textures/preview/gi-low-neon.dds" &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 388) return Object(findNamed(menu, "previewOverlay")).splitView &&
+                Object(findNamed(menu, "previewOverlay")).leftPreviewPath == "textures/preview/gi-low-neon.dds" &&
+                Object(findNamed(menu, "previewOverlay")).rightPreviewPath == "textures/preview/gi-medium-neon.dds" &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 391) return getTimer() - splitHoldStartedAt >= 260 &&
+                Object(findNamed(menu, "previewOverlay")).splitRatioValue > splitRatioAfterTap + 0.02;
+            if (step == 389) return Object(findNamed(menu, "previewOverlay")).rightPreviewPath == "textures/preview/gi-maximum-neon.dds" &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 390) return Object(findNamed(menu, "previewOverlay")).leftPreviewPath == "textures/preview/gi-low.dds" &&
+                Object(findNamed(menu, "previewOverlay")).rightPreviewPath == "textures/preview/gi-maximum.dds" &&
+                Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
+            if (step == 378) return !Object(findNamed(menu, "previewOverlay")).visible &&
+                Object(findNamed(menu, "settingsDetails")).previewPath == "textures/preview/gi-maximum-neon.dds" &&
+                Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
             if (step == 379) return list.selectedEntry && list.selectedEntry.row.key == "rtExposure" &&
                 Object(findNamed(menu, "settingsDetails")).previewPath == "interface/preview/static.dds" &&
                 Object(findNamed(menu, "settingsDetails")).previewState == "loaded";
@@ -1724,16 +1893,32 @@ package
                     key:"rtReflections", type:"bool", title:"Ray-traced reflections",
                     hint:"Render real-time ray-traced reflections on metallic and glass surfaces.",
                     value:false, defaultValue:false, editable:true, defaultKnown:true,
-                    previewFalse:"textures/preview/rt-off.dds", previewTrue:"textures/preview/rt-on.dds"},
+                    previewFalse:[
+                        {path:"textures/preview/rt-off.dds", label:"New Atlantis"},
+                        {path:"textures/preview/rt-off-neon.dds", label:"Neon"}
+                    ],
+                    previewTrue:[
+                        {path:"textures/preview/rt-on.dds", label:"New Atlantis"},
+                        {path:"textures/preview/rt-on-neon.dds", label:"Neon"}
+                    ]},
                 {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
                     groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",
                     key:"rtQuality", type:"enum", title:"Global illumination quality",
                     hint:"Choose how many indirect light bounces are computed each frame.",
                     value:"medium", defaultValue:"medium", editable:true, defaultKnown:true,
                     options:[
-                        {value:"less", label:"Less", preview:"textures/preview/gi-low.dds"},
-                        {value:"medium", label:"Medium", preview:"textures/preview/gi-medium.dds"},
-                        {value:"maximum", label:"Maximum", preview:"textures/preview/gi-maximum.dds"}
+                        {value:"less", label:"Less", preview:[
+                            {path:"textures/preview/gi-low.dds", label:"New Atlantis"},
+                            {path:"textures/preview/gi-low-neon.dds", label:"Neon"}
+                        ]},
+                        {value:"medium", label:"Medium", preview:[
+                            {path:"textures/preview/gi-medium.dds", label:"New Atlantis"},
+                            {path:"textures/preview/gi-medium-neon.dds", label:"Neon"}
+                        ]},
+                        {value:"maximum", label:"Maximum", preview:[
+                            {path:"textures/preview/gi-maximum.dds", label:"New Atlantis"},
+                            {path:"textures/preview/gi-maximum-neon.dds", label:"Neon"}
+                        ]}
                     ]},
                 {mod:"design-preview", modTitle:"OSF Animation", page:"design-preview", pageTitle:"OSF Animation",
                     groupSource:"", modDescription:"Preview image fixture", group:"Ray Tracing", groupTitle:"Ray Tracing",

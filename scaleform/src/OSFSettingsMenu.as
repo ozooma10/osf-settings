@@ -1302,7 +1302,8 @@ package
             if (!row || !SettingPreview.hasPreview(row)) return;
             commitSlider();
             menuStage.focus = null;
-            previewOverlay.open(row, actionAcceptHeld);
+            var initialScene:int = settingsDetails.activeRow == row ? settingsDetails.previewScene : 0;
+            previewOverlay.open(row, actionAcceptHeld, initialScene);
             syncInput();
         }
         private function finishPreviewOverlay():void
@@ -1310,6 +1311,9 @@ package
             deferInput(); activationFrame = frame;
             syncInput();
             updateSelection();
+            if (settingsDetails.visible && previewOverlay.matchesClosedRow(settingsDetails.activeRow)) {
+                settingsDetails.setPreviewScene(previewOverlay.lastSceneIndex);
+            }
             if (!modalBusy() && !searching()) menuStage.focus = focusTarget();
         }
         private function applyPreviewChoice(row:Object, value:*):void
@@ -1665,7 +1669,10 @@ package
         private function modalInput(name:String, pressed:Boolean, event:KeyboardEvent = null):Boolean
         {
             if (previewing()) {
-                if (event) { event.stopImmediatePropagation(); event.preventDefault(); }
+                if (event) {
+                    event.stopImmediatePropagation(); event.preventDefault();
+                    if (!name && (event.keyCode == Keyboard.V || event.keyCode == Keyboard.B)) name = "YButton";
+                }
                 return previewOverlay.userEvent(name, pressed);
             }
             if (confirmingAction()) {
@@ -1817,6 +1824,7 @@ package
                 if (sliderRow && sliderControl && !sliderControl.dragging && !sliderHeld) commitSlider();
                 launcher.advance();
                 nativeHotkeys.advance();
+                previewOverlay.advance();
                 issueDetails.updateInteraction(issuesPage() && !nav.focused && !modalBusy(), actionAcceptHeld);
                 keybindings.advance(bindingBusy() || Boolean(captureRow));
                 syncInput();

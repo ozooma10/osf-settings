@@ -41,55 +41,110 @@ package
             addChild(message);
         }
 
-        public static function pathFor(row:Object):String
+        public static function imagesFrom(raw:*):Array
         {
-            if (!row) return "";
+            var result:Array = [];
+            if (!raw) return result;
+            if (raw is String) {
+                var singlePath:String = String(raw);
+                if (singlePath) result.push({path:singlePath, label:""});
+                return result;
+            }
+            if (raw is Array) {
+                for each (var item:* in raw) {
+                    if (item is String) {
+                        var itemPath:String = String(item);
+                        if (itemPath) result.push({path:itemPath, label:""});
+                    } else if (item && item.path) {
+                        var objPath:String = String(item.path);
+                        if (objPath) result.push({path:objPath, label:item.label ? String(item.label) : ""});
+                    }
+                }
+                return result;
+            }
+            if (raw.path) {
+                var directPath:String = String(raw.path);
+                if (directPath) result.push({path:directPath, label:raw.label ? String(raw.label) : ""});
+            }
+            return result;
+        }
+
+        public static function imagesFor(row:Object):Array
+        {
+            if (!row) return [];
             if (row.type == "bool") {
-                var boolPath:String = row.value ? String(row.previewTrue || "") : String(row.previewFalse || "");
-                if (boolPath) return boolPath;
+                var boolImages:Array = imagesFrom(row.value ? row.previewTrue : row.previewFalse);
+                if (boolImages.length) return boolImages;
             } else if (row.type == "enum" && row.options) {
                 for each (var option:Object in row.options) {
-                    if (option.value === row.value && option.preview) return String(option.preview);
+                    if (option.value === row.value && option.preview) {
+                        var optionImages:Array = imagesFrom(option.preview);
+                        if (optionImages.length) return optionImages;
+                    }
                 }
             }
-            return row.preview ? String(row.preview) : "";
+            return imagesFrom(row.preview);
+        }
+
+        public static function pathFor(row:Object, sceneIndex:int = 0):String
+        {
+            var images:Array = imagesFor(row);
+            if (!images.length) return "";
+            var clamped:int = Math.max(0, Math.min(sceneIndex, images.length - 1));
+            return String(images[clamped].path);
         }
 
         public static function hasPreview(row:Object):Boolean
         {
-            return pathFor(row).length > 0;
+            return imagesFor(row).length > 0;
+        }
+
+        public static function imageAt(choice:Object, sceneIndex:int):Object
+        {
+            if (!choice) return null;
+            var images:Array = choice.images as Array;
+            if (images && images.length) {
+                var clamped:int = Math.max(0, Math.min(sceneIndex, images.length - 1));
+                return images[clamped];
+            }
+            return choice.path ? {path:String(choice.path), label:""} : null;
         }
 
         public static function choicesFor(row:Object):Array
         {
             var result:Array = [];
             if (!row) return result;
-            var fallback:String = row.preview ? String(row.preview) : "";
+            var fallback:Array = imagesFrom(row.preview);
             if (row.type == "bool") {
-                var offPath:String = String(row.previewFalse || fallback);
-                var onPath:String = String(row.previewTrue || fallback);
+                var offImages:Array = imagesFrom(row.previewFalse);
+                if (!offImages.length) offImages = fallback;
+                var onImages:Array = imagesFrom(row.previewTrue);
+                if (!onImages.length) onImages = fallback;
                 if (row.previewFalse || row.previewTrue) {
-                    if (offPath) result.push({value:false, label:tr("values.off"), path:offPath, isDefault:row.defaultValue === false});
-                    if (onPath) result.push({value:true, label:tr("values.on"), path:onPath, isDefault:row.defaultValue === true});
+                    if (offImages.length) result.push({value:false, label:tr("values.off"), images:offImages, path:offImages[0].path, isDefault:row.defaultValue === false});
+                    if (onImages.length) result.push({value:true, label:tr("values.on"), images:onImages, path:onImages[0].path, isDefault:row.defaultValue === true});
                     return result;
                 }
             } else if (row.type == "enum" && row.options) {
                 var labels:Array = EnumSetting.labels(row);
                 var hasAnyOptionPreview:Boolean = false;
-                for each (var check:Object in row.options) if (check.preview) { hasAnyOptionPreview = true; break; }
+                for each (var check:Object in row.options) if (imagesFrom(check.preview).length) { hasAnyOptionPreview = true; break; }
                 if (hasAnyOptionPreview) {
                     for (var i:int = 0; i < row.options.length; ++i) {
                         var option:Object = row.options[i];
-                        var optionPath:String = String(option.preview || fallback);
-                        if (optionPath) result.push({value:option.value, label:String(labels[i]), path:optionPath, isDefault:option.value === row.defaultValue});
+                        var optionImages:Array = imagesFrom(option.preview);
+                        if (!optionImages.length) optionImages = fallback;
+                        if (optionImages.length) {
+                            result.push({value:option.value, label:String(labels[i]), images:optionImages, path:optionImages[0].path, isDefault:option.value === row.defaultValue});
+                        }
                     }
                     return result;
                 }
             }
-            if (fallback) {
+            if (fallback.length) {
                 var label:String = row.type == "bool" ? tr(row.value ? "values.on" : "values.off") :
                     row.type == "enum" ? EnumSetting.text(row, row.value) : NumericSetting.text(row, row.value);
-                result.push({value:row.value, label:label, path:fallback, isDefault:false});
+                result.push({value:row.value, label:label, images:fallback, path:fallback[0].path, isDefault:false});
             }
             return result;
         }
@@ -127,6 +182,7 @@ package
         public function applyPalette():void
         {
             message.textColor = MenuPalette.active.muted;
+            MenuStyle.setText(message, message.text);
             paintBackdrop();
         }
 
@@ -270,7 +326,8 @@ package
         {
             graphics.clear();
             if (boxWidth <= 0 || boxHeight <= 0) return;
-            graphics.beginFill(MenuPalette.active.ink, 0.92);
+            // Opaque backing prevents split-view layers from bleeding through letterbox bars.
+            graphics.beginFill(MenuPalette.active.ink, 1.0);
             graphics.drawRect(0, 0, boxWidth, boxHeight);
             graphics.endFill();
         }

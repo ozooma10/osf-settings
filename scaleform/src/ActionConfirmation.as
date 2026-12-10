@@ -80,14 +80,23 @@ package
                     acceptBlocked = acceptDown = false;
                     if (choose) finish(selected == 1);
                 }
-            } else if (name == "Cancel") {
-                if (!pressed) finish(false);
-            } else if (pressed && (name == "Left" || name == "Right")) {
-                selected = name == "Left" ? 0 : 1; draw();
-            } else if (pressed && (name == "Up" || name == "Down")) {
-                message.scrollV += name == "Up" ? -1 : 1;
+                return true;
             }
-            return true;
+            if (name == "Cancel") {
+                if (!pressed) finish(false);
+                return true;
+            }
+            if (name == "Left" || name == "Right") {
+                if (pressed) { selected = name == "Left" ? 0 : 1; draw(); }
+                return true;
+            }
+            if (name == "Up" || name == "Down") {
+                if (pressed) message.scrollV += name == "Up" ? -1 : 1;
+                return true;
+            }
+            // Anything else stays unhandled: a mouse button arrives as a disabled named event, and
+            // only when the movie declines it does the engine forward the real Scaleform click.
+            return false;
         }
         private function mousePress(event:MouseEvent):void { mouseDownChoice = event.currentTarget; event.stopPropagation(); }
         private function mouseClick(event:MouseEvent):void

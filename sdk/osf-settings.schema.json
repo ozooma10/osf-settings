@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/ozooma10/osf-settings/dev/sdk/osf-settings.schema.json",
+  "$id": "https://raw.githubusercontent.com/ozooma10/osf-settings/refs/heads/main/sdk/osf-settings.schema.json",
   "title": "OSF Settings mod definition schema",
   "description": "Settings, action buttons, hotkeys, launchers, and dependency versions. Save as Data/SFSE/Plugins/OSF/Settings/schemas/<modId>.json.",
   "$comment": "Unknown properties are allowed, as in the runtime parser. Runtime validation additionally checks filenames, case-insensitive uniqueness, cross-field relationships, UTF-8 byte lengths, native key names, and integer JSON syntax. See docs/SETTINGS.md.",
@@ -64,7 +64,7 @@
       }
     },
     "expectedSettingsVersion": {
-      "$ref": "#/definitions/version",
+      "allOf": [{ "$ref": "#/definitions/version" }],
       "description": "Deprecated: read as dependencies.osfsettings when that entry is absent. Use dependencies instead."
     },
     "extends": {
@@ -186,9 +186,61 @@
     "previewPath": {
       "allOf": [
         { "$ref": "#/definitions/text256" },
-        { "pattern": "^([Tt][Ee][Xx][Tt][Uu][Rr][Ee][Ss]|[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee])[/\\\\].+\\.[Dd][Dd][Ss]$" }
+        { "pattern": "^([Tt][Ee][Xx][Tt][Uu][Rr][Ee][Ss]|[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee])[/\\\\](.*[/\\\\])?[^/\\\\]+\\.[Dd][Dd][Ss]$" },
+        {
+          "$comment": "Characters Windows forbids in filenames; empty segments; segments ending in a dot or space (including . and ..); device names.",
+          "not": {
+            "anyOf": [
+              { "pattern": "[:<>\"|?*]" },
+              { "pattern": "[/\\\\]{2}" },
+              { "pattern": "[ .][/\\\\]" },
+              { "pattern": "[/\\\\]([Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][0-9]|[Ll][Pp][Tt][0-9])[./\\\\]" }
+            ]
+          }
+        }
       ],
-      "description": "Relative .dds texture path under Data/Textures or Data/Interface (loose or packed in a BA2). Forward slashes recommended. Supports legacy DXT1/DXT3/DXT5, uncompressed 24/32-bit RGB/RGBA, or DX10 BC7."
+      "description": "Path relative to Data, starting with textures/ or interface/ and ending in .dds, at most 256 bytes. Ship the file loose or in a General (GNRL) BA2; DX10 texture BA2s are not readable here. Forward slashes recommended. Supports legacy DXT1/DXT3/DXT5, uncompressed 24/32-bit RGB/RGBA, or DX10-header BC7.",
+      "examples": ["textures/mymod/reflections_on.dds"]
+    },
+    "previewObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/definitions/previewPath" },
+        "label": {
+          "allOf": [{ "$ref": "#/definitions/text256" }],
+          "description": "Optional place or scene label displayed in the preview viewer (for example \"New Atlantis\")."
+        }
+      },
+      "description": "Preview image entry with an optional place or scene label."
+    },
+    "previewArray": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "oneOf": [
+          { "$ref": "#/definitions/previewPath" },
+          { "$ref": "#/definitions/previewObject" }
+        ]
+      },
+      "description": "Ordered list of preview images (up to 32) to show multiple places or scenes."
+    },
+    "previewStatic": {
+      "oneOf": [
+        { "$ref": "#/definitions/previewPath" },
+        { "$ref": "#/definitions/previewArray" }
+      ],
+      "description": "Image(s) shown whatever the current value is. To label a single image, wrap it in an array: [{ \"path\": ..., \"label\": ... }]."
+    },
+    "previewOptionValue": {
+      "oneOf": [
+        { "$ref": "#/definitions/previewPath" },
+        { "$ref": "#/definitions/previewObject" },
+        { "$ref": "#/definitions/previewArray" }
+      ],
+      "description": "Image(s) for this value. Keep the same scene order in every value so comparisons line up."
     },
     "integer": {
       "type": "integer",
@@ -217,7 +269,7 @@
           "description": "Show a restart notice. Values still save immediately."
         },
         "preview": {
-          "description": "Optional .dds preview image shown in the Selected Setting panel. Use a single path string for any setting, or a value-to-path object on bool (\"true\"/\"false\") and enum (option values) settings."
+          "description": "Optional .dds preview image(s) shown in the Selected Setting panel and enlarged comparison overlay. Use a path string or array of paths/{path, label} objects for any setting, or a value-to-preview object on bool (\"true\"/\"false\") and enum (option values) settings."
         }
       },
       "oneOf": [
@@ -229,13 +281,14 @@
             "preview": {
               "oneOf": [
                 { "$ref": "#/definitions/previewPath" },
+                { "$ref": "#/definitions/previewArray" },
                 {
                   "type": "object",
                   "minProperties": 1,
                   "additionalProperties": false,
                   "properties": {
-                    "false": { "$ref": "#/definitions/previewPath" },
-                    "true": { "$ref": "#/definitions/previewPath" }
+                    "false": { "$ref": "#/definitions/previewOptionValue" },
+                    "true": { "$ref": "#/definitions/previewOptionValue" }
                   }
                 }
               ]
@@ -249,7 +302,7 @@
             "default": { "$ref": "#/definitions/integer" },
             "min": { "$ref": "#/definitions/integer" },
             "max": { "$ref": "#/definitions/integer" },
-            "preview": { "$ref": "#/definitions/previewPath" }
+            "preview": { "$ref": "#/definitions/previewStatic" }
           }
         },
         {
@@ -265,7 +318,7 @@
               "default": 0.1,
               "description": "Editor increment. Stored values need not be multiples of this step."
             },
-            "preview": { "$ref": "#/definitions/previewPath" }
+            "preview": { "$ref": "#/definitions/previewStatic" }
           }
         },
         {
@@ -301,11 +354,12 @@
             "preview": {
               "oneOf": [
                 { "$ref": "#/definitions/previewPath" },
+                { "$ref": "#/definitions/previewArray" },
                 {
                   "type": "object",
                   "minProperties": 1,
                   "propertyNames": { "$ref": "#/definitions/text" },
-                  "additionalProperties": { "$ref": "#/definitions/previewPath" }
+                  "additionalProperties": { "$ref": "#/definitions/previewOptionValue" }
                 }
               ]
             }
@@ -323,7 +377,7 @@
               "default": 256,
               "description": "Maximum UTF-8 bytes, not characters. The default must fit this limit."
             },
-            "preview": { "$ref": "#/definitions/previewPath" }
+            "preview": { "$ref": "#/definitions/previewStatic" }
           }
         },
         {
@@ -353,7 +407,7 @@
               "default": false,
               "description": "Allow MOUSE1-MOUSE5 (VK 1, 2, 4, 5, 6)."
             },
-            "preview": { "$ref": "#/definitions/previewPath" }
+            "preview": { "$ref": "#/definitions/previewStatic" }
           },
           "allOf": [
             {
@@ -457,12 +511,16 @@
           "description": "Must match an existing group name. Omit to use the first group, or General when groups is empty."
         },
         "context": {
-          "allOf": [{ "$ref": "#/definitions/nonEmptyText" }, { "maxLength": 256 }],
+          "allOf": [{ "$ref": "#/definitions/text256" }, { "minLength": 1 }],
           "description": "Makes this a contextual hotkey: its keys keep their gameplay use until the owner enables the action. Player-facing name of when it applies, e.g. Scene playback.",
           "examples": ["Scene playback"]
         },
         "gamepadDefault": {
-          "enum": ["A", "B", "X", "Y", "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "DPad_Up", "DPad_Down", "DPad_Left", "DPad_Right"],
+          "type": "string",
+          "anyOf": [
+            { "enum": ["A", "B", "X", "Y", "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "DPad_Up", "DPad_Down", "DPad_Left", "DPad_Right"] },
+            { "pattern": "^([ABXYabxy]|[LRlr][1-3]|[Ss][Tt][Aa][Rr][Tt]|[Ss][Ee][Ll][Ee][Cc][Tt]|[Dd][Pp][Aa][Dd]_([Uu][Pp]|[Dd][Oo][Ww][Nn]|[Ll][Ee][Ff][Tt]|[Rr][Ii][Gg][Hh][Tt]))$" }
+          ],
           "description": "Controller button for a contextual hotkey, matched without case sensitivity. Omit to start unbound."
         },
         "allowMouse": {

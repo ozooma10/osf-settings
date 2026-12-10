@@ -8,6 +8,11 @@ namespace OSFSettings
     void VisitSettingRow(const SettingDefinition& setting, const SettingValue& value, SettingRowSink sink)
     {
         const auto emit = [&](const char* name, RowValue field) { sink.field(sink.context, name, field); };
+        const auto emitPreviews = [&](const char* name, std::span<const PreviewImage> images) {
+            if (images.empty()) return;
+            if (sink.previews) sink.previews(sink.context, name, images);
+            else emit(name, images.front().path.c_str());
+        };
         const auto emitInt = [&](const char* name, std::int64_t number) {
             char buffer[32];
             const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer) - 1, number);
@@ -15,14 +20,14 @@ namespace OSFSettings
             emit(name, static_cast<const char*>(buffer));
         };
         emit("requiresRestart", setting.requiresRestart);
-        if (!setting.preview.empty()) emit("preview", setting.preview.c_str());
+        emitPreviews("preview", setting.preview);
         if (const auto* boolean = std::get_if<BoolDefinition>(&setting.definition)) {
             emit("type", "bool");
             emit("value", std::get<bool>(value));
             emit("defaultValue", boolean->defaultValue);
             emit("editable", true);
-            if (!boolean->previewFalse.empty()) emit("previewFalse", boolean->previewFalse.c_str());
-            if (!boolean->previewTrue.empty()) emit("previewTrue", boolean->previewTrue.c_str());
+            emitPreviews("previewFalse", boolean->previewFalse);
+            emitPreviews("previewTrue", boolean->previewTrue);
         } else if (const auto* integer = std::get_if<IntDefinition>(&setting.definition)) {
             emit("type", "int");
             emitInt("value", std::get<std::int64_t>(value));
