@@ -59,9 +59,10 @@ mod hotkeys, with primary/alternate slots.
 It cannot discover every mod's privately implemented hotkeys. MOD ISSUES shows
 settings files that failed to load, declared missing/outdated dependencies,
 and reports supplied by supporting mods. Dependency details show the required
-version and can open a Nexus page when the provider supplies its ID. These
-checks rely on participating mods' metadata; an empty page is not a health
-check of every installed mod. Physical controller
+version and can open a Nexus page when the provider supplies its ID. Loaded OSF UI
+and OSF Animation releases are checked directly; other checks rely on
+participating mods' metadata. An empty page is not a health check of every
+installed mod. Physical controller
 operation remains unverified, and text entry requires a keyboard.
 Recovery after a save fails partway through loading has not been verified.
 

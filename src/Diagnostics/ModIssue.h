@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Settings/SettingsVersion.h"
+
 #include <span>
 #include <cstdint>
 #include <string>
@@ -44,6 +46,19 @@ namespace OSFSettings
 
     // OSF owns these reports so a mod's own ClearMod cannot hide a broken schema.
     std::vector<ModIssue> SchemaLoadIssues(std::span<const SettingsLoadError> errors);
+    // A plugin whose running DLL reports its release. That release wins over the manifest, which may be missing,
+    // broken or, in releases older than OSF Settings 1.2, unversioned.
+    struct LoadedPlugin
+    {
+        std::string_view id;
+        std::string_view title; // Used when no manifest supplies one.
+        std::uint32_t nexusModId{};
+        SettingsVersion version;
+        std::optional<SettingsVersion> minimum; // Oldest release OSF Settings accepts without a warning.
+    };
+    // Stamps each plugin's release onto its entry in schemas, adding entries for plugins without a manifest. Minimums become
+    // optional dependencies of the first plugin. schemas points into the returned storage.
+    [[nodiscard]] std::vector<ModSchema> StampLoadedPlugins(std::vector<const ModSchema*>& schemas, std::span<const LoadedPlugin> plugins);
     // One warning per declared dependency whose manifest is missing or older than a consumer asks for.
     std::vector<ModIssue> DependencyIssues(std::span<const ModSchema* const> schemas, std::span<const SettingsLoadError> errors);
     std::vector<ModIssue> DependencyIssues(std::span<const ModSettings> settings, std::span<const SettingsLoadError> errors = {});

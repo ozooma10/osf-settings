@@ -76,6 +76,32 @@ namespace OSFSettings
         return issues;
     }
 
+    std::vector<ModSchema> StampLoadedPlugins(std::vector<const ModSchema*>& schemas, std::span<const LoadedPlugin> plugins)
+    {
+        std::vector<ModSchema> stamped;
+        stamped.reserve(plugins.size()); // Keeps the addresses stored in schemas valid.
+        for (const auto& plugin : plugins) {
+            auto& schema = stamped.emplace_back();
+            schema.id = plugin.id;
+            const auto manifest = std::ranges::find(schemas, plugin.id, [](const ModSchema* item) -> std::string_view { return item->id; });
+            if (manifest != schemas.end()) {
+                schema.title = (*manifest)->title;
+                schema.nexusModId = (*manifest)->nexusModId;
+                schema.dependencies = (*manifest)->dependencies;
+                *manifest = &schema;
+            } else {
+                schema.title = plugin.title;
+                schemas.push_back(&schema);
+            }
+            if (!schema.nexusModId) schema.nexusModId = plugin.nexusModId;
+            schema.version = plugin.version;
+            if (plugin.minimum) {
+                stamped.front().dependencies.try_emplace(schema.id, DependencyRequirement{ plugin.minimum, true, plugin.nexusModId });
+            }
+        }
+        return stamped;
+    }
+
     std::vector<ModIssue> DependencyIssues(std::span<const ModSchema* const> schemas, std::span<const SettingsLoadError> errors)
     {
         struct Consumer
