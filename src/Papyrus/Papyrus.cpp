@@ -208,8 +208,18 @@ namespace OSFSettings::Papyrus
             return IssueAccess().ClearModIssues(mod.c_str());
         }
 
+        void ResetSession()
+        {
+            ContextHotkeys::Get().ResetWorld();
+            Listeners().Clear();
+            ActionHandlers().ClearSession();
+            Listeners().Resume();
+        }
+
         void Bind(VM& vm)
         {
+            // Clear stale Papyrus registrations on VM reconstruction (Unity/NG+ bypasses LoadGame/MainMenu).
+            ResetSession();
             vm.BindNativeMethod(Script, "GetVersion", &GetVersion, false, false);
             vm.BindNativeMethod(Script, "IsReady", &IsReady, false, false);
             vm.BindNativeMethod(Script, "GetBool", &GetBool, false, false);
@@ -242,7 +252,9 @@ namespace OSFSettings::Papyrus
         void BindEverythingToScript(VM** vm)
         {
             (*BindHookSlot())(vm);
-            Bind(**vm);
+            if (vm && *vm) {
+                Bind(**vm);
+            }
         }
 
         void Dispatch(const Receiver& receiver, Subscriptions::Kind kind, const std::string& mod, const std::string& key)
@@ -258,19 +270,13 @@ namespace OSFSettings::Papyrus
         public:
             RE::BSEventNotifyControl ProcessEvent(const RE::TESLoadGameEvent&, RE::BSTEventSource<RE::TESLoadGameEvent>*) override
             {
-                ContextHotkeys::Get().ResetWorld();
-                Listeners().Clear();
-                ActionHandlers().ClearSession();
-                Listeners().Resume();
+                ResetSession();
                 return RE::BSEventNotifyControl::kContinue;
             }
             RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent& event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
             {
                 if (event.opening && event.menuName == "MainMenu") {
-                    ContextHotkeys::Get().ResetWorld();
-                    Listeners().Clear();
-                    ActionHandlers().ClearSession();
-                    Listeners().Resume();
+                    ResetSession();
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
