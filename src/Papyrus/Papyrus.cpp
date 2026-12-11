@@ -4,6 +4,7 @@
 #include "Values.h"
 #include "Actions.h"
 #include "Issues.h"
+#include <atomic>
 #include <charconv>
 #include "RE/B/BSScriptUtil.h"
 #include "RE/E/Events.h"
@@ -254,15 +255,21 @@ namespace OSFSettings::Papyrus
 
         void BindEverythingToScript(VM** vm)
         {
-            // Clear stale Papyrus registrations on VM reconstruction (Unity/NG+ bypasses LoadGame/MainMenu).
-            ClearSession();
+            static std::atomic_bool boundOnce{ false };
+            const bool rebuilt = boundOnce.exchange(true, std::memory_order_acq_rel);
+            if (rebuilt) {
+                // Clear stale Papyrus registrations on VM reconstruction (Unity/NG+ bypasses LoadGame/MainMenu).
+                ClearSession();
+            }
             (*BindHookSlot())(vm);
             if (vm && *vm) {
                 Bind(**vm);
             } else {
                 REX::ERROR("Papyrus: GameVM bind invoked with null VM pointer");
             }
-            Listeners().Resume();
+            if (rebuilt) {
+                Listeners().Resume();
+            }
         }
 
         void Dispatch(const Receiver& receiver, Subscriptions::Kind kind, const std::string& mod, const std::string& key)
