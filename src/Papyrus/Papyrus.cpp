@@ -208,18 +208,21 @@ namespace OSFSettings::Papyrus
             return IssueAccess().ClearModIssues(mod.c_str());
         }
 
-        void ResetSession()
+        void ClearSession()
         {
             ContextHotkeys::Get().ResetWorld();
             Listeners().Clear();
             ActionHandlers().ClearSession();
+        }
+
+        void ResetSession()
+        {
+            ClearSession();
             Listeners().Resume();
         }
 
         void Bind(VM& vm)
         {
-            // Clear stale Papyrus registrations on VM reconstruction (Unity/NG+ bypasses LoadGame/MainMenu).
-            ResetSession();
             vm.BindNativeMethod(Script, "GetVersion", &GetVersion, false, false);
             vm.BindNativeMethod(Script, "IsReady", &IsReady, false, false);
             vm.BindNativeMethod(Script, "GetBool", &GetBool, false, false);
@@ -251,10 +254,15 @@ namespace OSFSettings::Papyrus
 
         void BindEverythingToScript(VM** vm)
         {
+            // Clear stale Papyrus registrations on VM reconstruction (Unity/NG+ bypasses LoadGame/MainMenu).
+            ClearSession();
             (*BindHookSlot())(vm);
             if (vm && *vm) {
                 Bind(**vm);
+            } else {
+                REX::ERROR("Papyrus: GameVM bind invoked with null VM pointer");
             }
+            Listeners().Resume();
         }
 
         void Dispatch(const Receiver& receiver, Subscriptions::Kind kind, const std::string& mod, const std::string& key)
