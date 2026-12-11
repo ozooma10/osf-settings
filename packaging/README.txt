@@ -1,4 +1,4 @@
-OSF Settings 1.3.0 - Native MCM and Keybindings
+OSF Settings 1.3.1 - Native MCM and Keybindings
 
 Requirements: Starfield 1.16.244.0 (Steam), matching SFSE, and Address Library
 for SFSE Plugins with the 1.16.244.0 database (v21). OSF UI and WebView2 are

@@ -59,12 +59,9 @@ namespace OSFSettings::HotkeyInput
 
     bool InstallContextTranslation()
     {
-        // On 1.16.244, the dispatcher calls ControlMap after linking the event and before publishing the queue.
+        // The dispatcher calls ControlMap after linking the event and before publishing the queue.
         constexpr REL::ID append{124084};
-        constexpr REL::ID resolve{124140};
         constexpr std::ptrdiff_t offset = 0xA0;
-        const auto site = append.address() + offset;
-        if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8 || REL::ASM::CALL5::TARGET(site) != resolve.address()) return false;
 
         auto& hook = TranslatorHookSlot();
 #ifdef OSFSETTINGS_TEST_HARNESS
