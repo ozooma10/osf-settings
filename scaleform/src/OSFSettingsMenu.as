@@ -31,6 +31,7 @@ package
         private var starting:Boolean = false;
         private var closing:Boolean = false;
         private var refreshing:Boolean = false;
+        private var decorating:Boolean = false;
         private var requestedRefresh:Boolean = false;
         private var frame:int = 0;
         private var activationFrame:int = -1;
@@ -259,12 +260,12 @@ package
             startupPhase = "build Home launchers";
             // Hovering the shelf moves focus between it and the list, but never out of the sidebar.
             launcher = new LauncherPage(BGSCodeObj,
-                function():void { if (!refreshing && !nav.focused) focusLauncher(true); }, accept,
+                function():void { if (!refreshing && !nav.focused && !modalBusy() && !closing && !launcher.launching) focusLauncher(true); }, accept,
                 function():void { populate(true); focusLauncher(true); }, setStatus, lockForClose);
             launcher.visible = false; addChild(launcher);
             startupPhase = "build string editor";
             stringEditor = new StringSetting(BGSCodeObj, stringFinished); addChild(stringEditor);
-            options.addEventListener("SettingsControlListEnty_ActiveBindingChanged", selectionChanged);
+            options.addEventListener("SettingsControlListEnty_ActiveBindingChanged", activeBindingChanged);
             var popup:MovieClip = nativeHotkeys.popup as MovieClip;
             addChild(popup);
             var bounds:Rectangle = popup.getBounds(popup);
@@ -393,7 +394,7 @@ package
         {
             if (value) clearValueEditing();
             launcher.focused = value;
-            if (value) nav.focused = false;
+            if (value) { nav.focused = false; navAcceptHeld = false; }
             launcher.releaseAccept();
             syncInput();
             menuStage.focus = value ? launcher : options as MovieClip;
@@ -991,6 +992,7 @@ package
             options.disableInput = disabled || searching();
             options.disableSelection = disabled;
             MovieClip(options).mouseEnabled = MovieClip(options).mouseChildren = !modal;
+            if (launcher) launcher.mouseEnabled = launcher.mouseChildren = launcher.visible && !closing && !launcher.launching && !modal && !bindingBusy();
             nav.mouseChildren = !editingString() && !confirmingAction() && !previewing();
             MovieClip(bar).visible = !confirmingAction() && !previewing();
             footerBacking.visible = MovieClip(bar).visible && !bindingBusy();
@@ -1140,6 +1142,13 @@ package
             // focusLauncher decorates and updates the selection itself.
             if (!nav.focused && shelfPage() && !expandedLauncher()) focusLauncher(false);
             else { decorate(); updateSelection(); }
+        }
+        // Native hotkey cells dispatch this on rollover, rollout and slot navigation.
+        // Never steal focus from the sidebar or launcher shelf when a list row rolls out.
+        private function activeBindingChanged(event:Event):void
+        {
+            if (refreshing || decorating) return;
+            decorate(); updateSelection();
         }
         private function focusSound(event:Event):void { global.PlayMenuSound("UIMenuGeneralFocus"); }
         private function itemPressed(event:Event):void { accept(); }
@@ -1640,6 +1649,7 @@ package
                 mouseSelectOnly = Boolean(item && !inlinePress && (nav.focused || options.selectedIndex != Object(entry).itemIndex));
                 // Pressing anywhere on the page moves focus there; the footer buttons act on either.
                 if (nav.contains(target)) { focusNav(true); return; }
+                if (shelfPage() && launcher.contains(target)) { focusLauncher(true); return; }
                 if (nav.focused && !MovieClip(bar).contains(target)) focusNav(false);
                 // GFx can focus the input before this bubbling mouse-down arrives.
                 // Entering the page must not replace that focus with the results list.
@@ -1956,7 +1966,13 @@ package
         }
         private function decorate(frameOnly:Boolean = false):void
         {
-            settingsList.render(nativeHotkeys, rowHeight(), Boolean(modID), bindingsPage(), !launcherPage() && !nav.focused, hoverIndex, editingIndex, frameOnly);
+            if (decorating) return;
+            decorating = true;
+            try {
+                settingsList.render(nativeHotkeys, rowHeight(), Boolean(modID), bindingsPage(), !launcherPage() && !nav.focused, hoverIndex, editingIndex, frameOnly);
+            } finally {
+                decorating = false;
+            }
         }
         private function resizeBackground(event:Event = null):void
         {
