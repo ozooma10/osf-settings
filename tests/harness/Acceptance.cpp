@@ -147,8 +147,6 @@ namespace OSFSettings::TestHarness
                 Require(enable(fixture, "secondary", args.at("secondary").get<bool>()));
                 openOnContextPress.store(args.at("openMenu").get<bool>());
                 simulateRightStick.store(gamepad && args.value("simulateRightStick", false));
-            } else if (operation == "playerPreview") {
-                QueuePreviewStep(args);
             } else if (operation == "performanceMenu") {
                 auto* queue = RE::UIMessageQueue::GetSingleton();
                 if (!queue) throw std::runtime_error("menu-queue-unavailable");

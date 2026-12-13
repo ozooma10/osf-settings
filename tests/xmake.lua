@@ -118,7 +118,7 @@ test_target("osfsettings-menu-abi-tests", "menu", true)
     add_forceincludes("SFSE/SFSE.h")
     add_files("menu_factory_abi_tests.cpp",
         "../src/Menu/OSFSettingsMenu.cpp", "../src/Menu/SettingRow.cpp", "../src/Menu/ModPage.cpp",
-        "../src/Menu/GameplayOptionCommit.cpp", "../src/Menu/Clipboard.cpp", "../src/Menu/PlayerPreview.cpp",
+        "../src/Menu/GameplayOptionCommit.cpp", "../src/Menu/Clipboard.cpp",
         "../src/Input/NativeBindingEditor.cpp", "../src/Input/BindingSnapshot.cpp",
         "../src/Input/NativeHotkeys.cpp", "../src/Input/HotkeyBindingMigration.cpp",
         "../src/Core/Runtime.cpp", "../src/Core/Localization.cpp", "../src/Utils/Paths.cpp")

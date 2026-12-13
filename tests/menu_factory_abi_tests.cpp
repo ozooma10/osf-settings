@@ -4,7 +4,6 @@
 // immediately releasing the temporary Ptr<IMenu>.
 #include "SFSE/Impl/PCH.h"
 #include "Menu/OSFSettingsMenu.h"
-#include "RE/B/BSInputEventUser.h"
 #include "RE/S/ScaleformMemoryHeap.h"
 #include "RE/U/UI.h"
 
@@ -206,88 +205,6 @@ int main()
 
     try {
         ResetMenuMap();
-
-        using OSFSettings::PlayerPreview;
-        using namespace OSFSettings::Preview;
-        using OSFSettings::OSFSettings_RegisterPlayerPreview;
-        const auto frame = +[](void*, const Input*, View*, Panel*) noexcept { return true; };
-        const char* keys[] = { "first", "second" };
-        const Provider panel{ frame, 5, "Adjust", "Preview" };
-        PlayerPreview::EnableForRuntime(REL::Version(1, 16, 242, 0));
-        check(!OSFSettings_RegisterPlayerPreview("mod", keys, 2, &panel), "unsupported runtime rejected");
-        PlayerPreview::EnableForRuntime(REL::Version(1, 16, 244, 0));
-        check(!OSFSettings_RegisterPlayerPreview("mod", keys, 2, nullptr), "null provider rejected");
-        check(OSFSettings_RegisterPlayerPreview("mod", keys, 2, &panel), "editor registers");
-        check(!OSFSettings_RegisterPlayerPreview("mod", keys, 2, &panel), "duplicate registration rejected");
-        const auto* editor = PlayerPreview::Find("mod", "first");
-        check(editor && editor == PlayerPreview::Find("mod", "second") && editor->keys.front() == "first",
-            "related settings share one preview under the first key");
-        const char* repeated[]{ "third", "third" };
-        check(!OSFSettings_RegisterPlayerPreview("mod", repeated, 2, &panel) && !PlayerPreview::Find("mod", "third"),
-            "duplicate keys leave no partial registration");
-        check(!PlayerPreview::Find("other", "first"), "other mod isolated");
-        const Provider maintenance{ frame, 5 };
-        check(!OSFSettings_RegisterPlayerPreview("catalog", keys, 2, &maintenance), "standalone action needs one key");
-        check(OSFSettings_RegisterPlayerPreview("catalog", keys, 1, &maintenance), "standalone action registers");
-        unsigned frames{};
-        for (unsigned i = 0; i < 11; ++i) check(!SkeletonReady(2, true, frames), "wait for a stable skeleton");
-        check(SkeletonReady(2, true, frames), "reopened preview accepts a loaded skeleton in state two");
-        check(!SkeletonReady(2, false, frames) && frames == 0, "missing hips resets readiness");
-        OSFSettings::Preview::MenuApparel apparel{};
-        check(!apparel.Request(5), "new menu actor waits for native outfit visibility");
-        check(apparel.visible == 0 && apparel.requested == 0x05, "request suit and pack without faking visibility");
-        apparel.visible = apparel.requested;
-        check(apparel.Request(5), "ready after native outfit update");
-        apparel.visible = apparel.requested = 0x07;
-        check(!apparel.Request(5) && apparel.requested == 0x05, "keep the worn helmet off the preview head");
-
-        using namespace std::chrono_literals;
-        using Device = RE::InputEvent::DeviceType;
-        using Type = RE::InputEvent::EventType;
-        PanelInput controls;
-        const PanelInput::Clock::time_point start{};
-        Input drag{ .expanded = true };
-        controls.Move(drag, false, start);
-        RE::ThumbstickEvent stick{};
-        stick.deviceType = Device::kGamepad;
-        stick.eventType = Type::kThumbstick;
-        stick.idCode = 0x0C;
-        stick.x = 0.1F;
-        check(controls.Observe(stick, true, start) && !controls.Gamepad(), "stick drift does not switch hints");
-        stick.x = 0.6F;
-        stick.y = -0.8F;
-        stick.idCode = 0x0B;
-        check(!controls.Observe(stick, true, start) && controls.Gamepad(), "left stick remains available for navigation");
-        controls.Move(drag, true, start + 10ms);
-        check(!drag.dx && !drag.dy, "left stick never drags the ring");
-        stick.idCode = 0x0C;
-        check(controls.Observe(stick, true, start + 10ms), "right stick belongs to the exposed marker");
-        controls.Move(drag, true, start + 40ms);
-        check(std::abs(drag.dx - 0.006F) < 0.00001F && std::abs(drag.dy + 0.008F) < 0.00001F,
-            "diagonal stick motion produces a time-scaled drag in viewport units");
-        drag.dx = drag.dy = 0;
-        controls.Move(drag, true, start + 200ms);
-        check(!drag.dx && !drag.dy, "a stale stick sample cannot keep moving the marker");
-        check(!controls.Observe(stick, false, start + 200ms), "picker and inline views do not capture the stick");
-        controls.Move(drag, true, start + 220ms);
-        check(!drag.dx && !drag.dy, "leaving the picker cannot replay stick movement");
-        RE::MouseMoveEvent mouse{};
-        mouse.eventType = Type::kMouseMove;
-        mouse.deviceType = Device::kMouse;
-        controls.Observe(mouse, true, start);
-        check(controls.Gamepad(), "stationary mouse does not switch hints");
-        mouse.deltaX = 1;
-        controls.Observe(mouse, true, start);
-        check(!controls.Gamepad(), "moving the mouse restores mouse hints");
-        RE::ButtonEvent button{};
-        button.deviceType = Device::kGamepad;
-        button.eventType = Type::kButton;
-        button.value = 1.F;
-        controls.Observe(button, true, start);
-        check(controls.Gamepad(), "controller button chooses controller hints");
-        button.deviceType = Device::kKeyboard;
-        controls.Observe(button, true, start);
-        check(!controls.Gamepad(), "keyboard button restores keyboard and mouse hints");
 
         // 1. OSFSettingsMenu::Register() calls 5-arg UI::RegisterMenu and registers OSFSettingsMenu::Create.
         check(OSFSettings::OSFSettingsMenu::Register(), "OSFSettingsMenu::Register() succeeds");

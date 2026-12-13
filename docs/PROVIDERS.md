@@ -1,18 +1,5 @@
 # Runtime settings providers
 
-## Experimental player preview
-
-On Steam 1.16.244, register with `OSFSettings_RegisterPlayerPreview` at PostLoad. Keep settings usable if registration fails.
-
-- **Expandable** - Set `title` to group settings into one row with an inline preview and a full panel.
-- **Panel only** - Register an action ID without confirmation to open the panel on activation.
-
-Your provider saves edits. Discard unsaved changes when the panel closes and detach models when `root` is null.
-
-See [OSFSettings_PlayerPreview.h](../sdk/OSFSettings_PlayerPreview.h) for camera, controls and thumbnail pickers.
-
-## Settings and hotkeys
-
 Include [OSFSettings_Providers.h](../sdk/OSFSettings_Providers.h) and initialize an `OSFSettings::API::Providers::Client` (providers ABI 1.0) at SFSE `kPostLoad` or later. This optional service registers runtime definitions with caller-owned persistence while keeping editing, validation, notifications, and typed reads in OSF Settings.
 
 `Register(mod, schemaJson, valuesJson, save, context, &registration)` accepts the normal schema and a flat initial value object. Missing values use defaults. Key setting values are VK integers. Only value settings belong in a provider; use the existing APIs for actions, launchers, and ControlMap hotkeys.

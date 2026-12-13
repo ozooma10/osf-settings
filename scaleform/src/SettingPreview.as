@@ -15,7 +15,6 @@ package
     public final class SettingPreview extends Sprite
     {
         private var bridge:Object;
-        private var thumbnail:Boolean;
         private var boxWidth:Number = 0;
         private var boxHeight:Number = 0;
         private var currentPath:String = "";
@@ -28,10 +27,9 @@ package
         private var message:TextField;
         private var stateChanged:Function;
 
-        public function SettingPreview(code:Object = null, onStateChanged:Function = null, isThumbnail:Boolean = false)
+        public function SettingPreview(code:Object = null, onStateChanged:Function = null)
         {
             bridge = code;
-            thumbnail = isThumbnail;
             stateChanged = onStateChanged;
             mouseChildren = false;
             viewport.mouseEnabled = viewport.mouseChildren = false;
@@ -320,7 +318,6 @@ package
             } else {
                 message.visible = false;
             }
-            if (thumbnail) message.visible = false;
             layoutMessage();
             if (stateChanged != null) stateChanged(next);
         }
@@ -328,7 +325,7 @@ package
         private function paintBackdrop():void
         {
             graphics.clear();
-            if (thumbnail || boxWidth <= 0 || boxHeight <= 0) return;
+            if (boxWidth <= 0 || boxHeight <= 0) return;
             // Opaque backing prevents split-view layers from bleeding through letterbox bars.
             graphics.beginFill(MenuPalette.active.ink, 1.0);
             graphics.drawRect(0, 0, boxWidth, boxHeight);

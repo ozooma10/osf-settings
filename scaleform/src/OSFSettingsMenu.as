@@ -77,14 +77,6 @@ package
         private var background:MovieClip;
         private var appearance:Object;
         private var paletteBackground:Sprite = new Sprite();
-        private var playerWindow:Sprite = new Sprite();
-        private var playerHint:TextField;
-        private var playerPanel:PlayerViewPanel;
-        private var hiddenForPanel:Array = [];
-        private var playerRequested:Boolean;
-        private var orbit:Number = 0;
-        private var zoom:Number = 1;
-        private var dragStart:Number = NaN;
         private var chrome:Sprite = new Sprite();
         private var footerBacking:Sprite = new Sprite();
         private var statusError:Boolean;
@@ -219,24 +211,6 @@ package
             options.addEventListener(MouseEvent.MOUSE_WHEEL, wheelList);
             options.addEventListener(MouseEvent.CLICK, clickSetting, true);
             settingsDetails = new SettingsDetails(BGSCodeObj, enlargePreview); addChild(settingsDetails);
-            playerWindow.visible = false;
-            playerWindow.buttonMode = true;
-            playerWindow.mouseChildren = false;
-            playerWindow.x = MenuStyle.DETAIL_X;
-            playerWindow.y = 354;
-            playerWindow.graphics.beginFill(0, 0);
-            playerWindow.graphics.drawRect(0, 0, MenuStyle.DETAIL_WIDTH, 578);
-            playerWindow.graphics.endFill();
-            playerWindow.graphics.beginFill(0x08151C, 0.88);
-            playerWindow.graphics.drawRect(0, 536, MenuStyle.DETAIL_WIDTH, 42);
-            playerWindow.graphics.endFill();
-            playerHint = MenuStyle.field(tr("preview.playerControls"), 8, 543,
-                MenuStyle.DETAIL_WIDTH - 16, 34, MenuStyle.SMALL_SIZE, 0xFFFFFF);
-            MenuStyle.align(playerHint, "center");
-            playerWindow.addChild(playerHint);
-            playerWindow.addEventListener(MouseEvent.MOUSE_DOWN, beginOrbit);
-            playerWindow.addEventListener(MouseEvent.MOUSE_WHEEL, zoomPlayer);
-            addChild(playerWindow);
             issueDetails = new IssueDetails(function():void { if (!closing && issuesPage()) openIssueModPage(current()); }, issueConfirmHint,
                 function():void { footerDirty = true; }, function():void { if (!closing && issuesPage()) copyIssue(current()); });
             issueDetails.visible = false; addChild(issueDetails);
@@ -301,7 +275,6 @@ package
             actionConfirmation = new ActionConfirmation(finishActionConfirmation); addChild(actionConfirmation);
             startupPhase = "build preview overlay";
             previewOverlay = new PreviewOverlay(BGSCodeObj, finishPreviewOverlay, applyPreviewChoice); addChild(previewOverlay);
-            playerPanel = new PlayerViewPanel(BGSCodeObj, finishPlayerPanel); addChild(playerPanel);
             menuStage.stageFocusRect = false;
             menuStage.addEventListener(Event.RESIZE, resizeBackground); resizeBackground();
             menuStage.addEventListener(Event.DEACTIVATE, focusLost);
@@ -439,8 +412,7 @@ package
         private function confirmingAction():Boolean { return actionConfirmation && actionConfirmation.visible; }
         private function previewing():Boolean { return previewOverlay && previewOverlay.visible; }
         // A key capture, native rebind, text editor, confirmation or enlarged preview owns input until it finishes.
-        private function inPlayerPanel():Boolean { return playerPanel && playerPanel.visible; }
-        private function modalBusy():Boolean { return Boolean(captureRow) || bindingBusy() || editingString() || confirmingAction() || previewing() || inPlayerPanel(); }
+        private function modalBusy():Boolean { return Boolean(captureRow) || bindingBusy() || editingString() || confirmingAction() || previewing(); }
         // Changing page also waits for search, a pending refresh and any drag.
         private function pageLocked():Boolean { return modalBusy() || searching() || requestedRefresh || settingsList.dragging; }
         private function inputCoolingDown():Boolean { return frame <= inputBlockedThroughFrame; }
@@ -709,7 +681,7 @@ package
                 }
                 if (previous[2] != next[2]) for each (var action:Object in (BGSCodeObj.getActionStates ? BGSCodeObj.getActionStates() : BGSCodeObj.getRows("actions"))) {
                     item = actionRows[action.mod] && actionRows[action.mod][action.key];
-                    if (!item || item.playerView) continue;
+                    if (!item) continue;
                     for (var field:String in action) item[field] = action[field];
                     if (modID) settingsList.updateEntry(item);
                 }
@@ -1015,26 +987,24 @@ package
         }
         private function syncInput():void
         {
-            var modal:Boolean = Boolean(captureRow) || editingString() || confirmingAction() || previewing() || inPlayerPanel();
+            var modal:Boolean = Boolean(captureRow) || editingString() || confirmingAction() || previewing();
             var disabled:Boolean = closing || modal || bindingBusy() || nav.focused || launcherPage();
             options.disableInput = disabled || searching();
             options.disableSelection = disabled;
             MovieClip(options).mouseEnabled = MovieClip(options).mouseChildren = !modal;
             if (launcher) launcher.mouseEnabled = launcher.mouseChildren = launcher.visible && !closing && !launcher.launching && !modal && !bindingBusy();
-            nav.mouseChildren = !editingString() && !confirmingAction() && !previewing() && !inPlayerPanel();
-            MovieClip(bar).visible = !confirmingAction() && !previewing() && !inPlayerPanel();
+            nav.mouseChildren = !editingString() && !confirmingAction() && !previewing();
+            MovieClip(bar).visible = !confirmingAction() && !previewing();
             footerBacking.visible = MovieClip(bar).visible && !bindingBusy();
         }
         private function updateSelection():void
         {
-            // Late list rollouts must not restore the detail pane behind the transparent viewport.
-            if (inPlayerPanel()) return;
             syncInput();
             var row:Object = current();
             settingsDetails.visible = Boolean(modID);
             if (settingsDetails.visible) {
                 var hovered:Object = hoverIndex >= 0 ? options.GetDataForEntry(hoverIndex) : null;
-                var detailRow:Object = !(row && row.playerView) && !modalBusy() && !editingValue() && hovered && hovered.row.type != "section" ? hovered.row : row;
+                var detailRow:Object = !modalBusy() && !editingValue() && hovered && hovered.row.type != "section" ? hovered.row : row;
                 settingsDetails.show(detailRow, launcher.visible ? launcher.y : options.y, editingString());
                 stringEditor.y = settingsDetails.editorTop;
             }
@@ -1163,7 +1133,7 @@ package
         }
         private function selectionChanged(event:Event):void
         {
-            if (refreshing || inPlayerPanel() || skipSection()) return;
+            if (refreshing || skipSection()) return;
             if (sliderRow && sliderRow != current()) commitSlider();
             launcher.releaseAccept();
             syncValueEditing();
@@ -1177,7 +1147,7 @@ package
         // Never steal focus from the sidebar or launcher shelf when a list row rolls out.
         private function activeBindingChanged(event:Event):void
         {
-            if (refreshing || decorating || inPlayerPanel()) return;
+            if (refreshing || decorating) return;
             decorate(); updateSelection();
         }
         private function focusSound(event:Event):void { global.PlayMenuSound("UIMenuGeneralFocus"); }
@@ -1194,7 +1164,7 @@ package
         }
         private function accept():void
         {
-            if (inPlayerPanel() || confirmingAction() || previewing() || launcherPage() && launcher.acceptHeld) return;
+            if (confirmingAction() || previewing() || launcherPage() && launcher.acceptHeld) return;
             if (editingString()) { stringEditor.save(frame); return; }
             if (bindingBusy() || searching() || inputCoolingDown()) return;
             if (captureRow) { confirmBinding(); return; }
@@ -1324,40 +1294,7 @@ package
             if (control) sliderControl = control;
             if (directional) sliderHeld = true;
         }
-        private function sliderReleased(event:MouseEvent):void {
-            dragStart = NaN;
-            if (inPlayerPanel()) playerPanel.release();
-            if (sliderControl) commitSlider();
-        }
-        private function beginOrbit(event:MouseEvent):void { dragStart = mouseX; }
-        private function zoomPlayer(event:MouseEvent):void {
-            zoom = Math.max(0.5, Math.min(2, zoom * Math.pow(1.08, event.delta)));
-            event.stopPropagation();
-        }
-        private function advancePlayerView():void {
-            var row:Object = modID && !modalBusy() ? current() : null;
-            var ready:Boolean = false;
-            if (row && row.playerView && !row.panelOnly) {
-                playerRequested = true;
-                if (!isNaN(dragStart)) {
-                    orbit += (mouseX - dragStart) * 0.01;
-                    dragStart = mouseX;
-                }
-                var viewState:int = int(BGSCodeObj.playerView(row.mod, row.key, orbit, zoom));
-                ready = viewState != 0;
-                var hint:String = tr(viewState == 2 ? "preview.openGamepad" : "preview.playerControls");
-                if (playerHint.text != hint) MenuStyle.fit(playerHint,hint);
-            } else if (playerRequested) {
-                BGSCodeObj.playerView();
-                playerRequested = false;
-                dragStart = NaN;
-                orbit = 0; zoom = 1;
-            }
-            if (ready == playerWindow.visible) return;
-            playerWindow.visible = ready;
-            settingsDetails.scrollRect = ready ? new Rectangle(0, 0, 1920, 348) : null;
-            resizeBackground();
-        }
+        private function sliderReleased(event:MouseEvent):void { if (sliderControl) commitSlider(); }
         private function commitSlider():void
         {
             if (!sliderRow) return;
@@ -1402,28 +1339,8 @@ package
             saveSetting(row, value);
             previewOverlay.syncRow(row);
         }
-        private function finishPlayerPanel(yaw:Number, magnification:Number):void
-        {
-            orbit = yaw; zoom = magnification;
-            for each (var child:DisplayObject in hiddenForPanel) child.visible = true;
-            hiddenForPanel = [];
-            deferInput(); activationFrame = frame;
-            updateSelection(); advancePlayerView(); resizeBackground();
-            menuStage.focus = focusTarget();
-        }
         private function beginAction(row:Object):void
         {
-            if (row.playerView) {
-                playerRequested = true;
-                menuStage.focus = null; dragStart = NaN; hoverIndex = -1;
-                playerPanel.open(row,orbit,zoom,actionAcceptHeld);
-                setChildIndex(playerPanel,numChildren-1);
-                for (var i:int = 0; i < numChildren-1; ++i) {
-                    var child:DisplayObject = getChildAt(i);
-                    if (child.visible) { hiddenForPanel.push(child); child.visible = false; }
-                }
-                syncInput(); playerPanel.advance(); return;
-            }
             if (!row.confirmation) { invokeAction(row); return; }
             menuStage.focus = null;
             actionConfirmation.open(row, actionAcceptHeld); syncInput();
@@ -1608,7 +1525,6 @@ package
         }
         private function back():void
         {
-            if (inPlayerPanel()) { playerPanel.close(); return; }
             if (previewing()) { previewOverlay.close(); return; }
             if (confirmingAction()) { actionConfirmation.cancel(); return; }
             if (editingString()) { stringEditor.cancel(); return; }
@@ -1660,7 +1576,6 @@ package
         }
         private function hoverEntry(event:MouseEvent):void
         {
-            if (inPlayerPanel()) return;
             var hovered:DisplayObject = event.type == MouseEvent.MOUSE_OVER ? event.target as DisplayObject : event.relatedObject;
             var entry:DisplayObject = hovered && MovieClip(options).contains(hovered) ? entryOf(hovered) : null;
             var index:int = entry ? Object(entry).itemIndex : -1;
@@ -1763,13 +1678,6 @@ package
         // A text owner may decline a named event so native forwards its characters.
         private function modalInput(name:String, pressed:Boolean, event:KeyboardEvent = null):Boolean
         {
-            if (inPlayerPanel()) {
-                if (event) {
-                    event.stopImmediatePropagation(); event.preventDefault();
-                    if (event.keyCode == Keyboard.TAB) name = "Cancel";
-                }
-                return playerPanel.userEvent(name,pressed);
-            }
             if (previewing()) {
                 if (event) {
                     event.stopImmediatePropagation(); event.preventDefault();
@@ -1921,11 +1829,6 @@ package
         private function advance(event:Event):void
         {
             ++frame;
-            if (inPlayerPanel() && !closing) {
-                playerPanel.advance();
-                CONFIG::testHarness { advanceTestObservations(); }
-                return;
-            }
             if (initialized && !closing) {
                 // The native slider can release outside the movie's mouse-up path.
                 if (sliderRow && sliderControl && !sliderControl.dragging && !sliderHeld) commitSlider();
@@ -1950,7 +1853,6 @@ package
                 // Captures and editors can change status without refreshing the list;
                 // native button widths can also settle after RefreshButtons returns.
                 layoutFooter();
-                advancePlayerView();
             }
             CONFIG::testHarness { advanceTestObservations(); }
         }
@@ -2034,7 +1936,6 @@ package
         }
         private function focusLost(event:Event):void
         {
-            if (inPlayerPanel()) { playerPanel.release(); actionAcceptHeld = false; return; }
             readoutPressRow = null;
             commitSlider();
             issueDetails.cancelInteraction();
@@ -2075,21 +1976,14 @@ package
         }
         private function resizeBackground(event:Event = null):void
         {
-            if (inPlayerPanel()) return;
             var extensions:Class = definition("scaleform.gfx.Extensions"); Object(extensions).enabled = true;
             var visible:Rectangle = Object(extensions).visibleRect as Rectangle;
             if (!visible || visible.width <= 0 || visible.height <= 0) visible = new Rectangle(0, 0, 1920, 1080);
             paletteBackground.graphics.clear();
-            background.visible = MenuPalette.active.background < 0 && !playerWindow.visible;
+            background.visible = MenuPalette.active.background < 0;
             if (!background.visible) {
-                paletteBackground.graphics.beginFill(MenuPalette.active.background < 0 ? 0x08151C : MenuPalette.active.background);
-                if (playerWindow.visible) {
-                    // Composite the native menu scene behind a transparent hole.
-                    paletteBackground.graphics.drawRect(visible.x, visible.y, visible.width, playerWindow.y - visible.y);
-                    paletteBackground.graphics.drawRect(visible.x, playerWindow.y, playerWindow.x - visible.x, 578);
-                    paletteBackground.graphics.drawRect(MenuStyle.RIGHT, playerWindow.y, visible.right - MenuStyle.RIGHT, 578);
-                    paletteBackground.graphics.drawRect(visible.x, 932, visible.width, visible.bottom - 932);
-                } else paletteBackground.graphics.drawRect(visible.x, visible.y, visible.width, visible.height);
+                paletteBackground.graphics.beginFill(MenuPalette.active.background);
+                paletteBackground.graphics.drawRect(visible.x, visible.y, visible.width, visible.height);
                 paletteBackground.graphics.endFill();
             }
             background.x = visible.x; background.y = visible.y; background.width = visible.width; background.height = visible.height;
@@ -2101,7 +1995,6 @@ package
             if (stringEditor) stringEditor.close();
             if (settingsDetails) settingsDetails.dispose();
             if (previewOverlay) previewOverlay.dispose();
-            if (playerPanel) playerPanel.release();
             if (nativeHotkeys) nativeHotkeys.dispose();
             if (gameplayOptions) gameplayOptions.dispose();
             if (captureRow) BGSCodeObj.cancelKeyCapture();

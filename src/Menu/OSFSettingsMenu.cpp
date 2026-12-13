@@ -13,7 +13,6 @@
 #include "Diagnostics/DiagnosticsService.h"
 #include "Actions/ActionService.h"
 #include "Settings/Localization.h"
-#include "Settings/SettingsSchema.h"
 #include "Settings/ProfileStore.h"
 #include "Utils/Paths.h"
 #include <algorithm>
@@ -51,10 +50,9 @@ namespace OSFSettings
             SetKey, BeginKeyCapture, PollKeyCapture, CommitKeyCapture, CancelKeyCapture, BeginNativeBinding, EndNativeBinding, GetIssues,
             RequestBindings, PollBindings, TextInput, SetString, InvokeAction, Revision, Launch, GetLocalization, PollLaunch, OpenIssueModPage, Reset, GetGameplaySources,
             CommitGameplayChange, CommitGameplayBatch, GetProfiles, SaveProfile, UpdateProfile, LoadProfile, DeleteProfile,
-            CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage, GetValueUpdates, GetActionStates, PlayerView };
+            CopyIssue, GetAppearance, SelectTheme, GetLastPage, SetCurrentPage, GetValueUpdates, GetActionStates };
         // Movie-callable names and the dispatch id each one carries into Call.
         constexpr std::pair<const char*, Function> kMovieFunctions[]{
-            { "playerView", Function::PlayerView },
             { "getLocalization", Function::GetLocalization }, { "getRows", Function::GetRows },
             { "getValueUpdates", Function::GetValueUpdates }, { "getActionStates", Function::GetActionStates },
             { "getAppearance", Function::GetAppearance }, { "selectTheme", Function::SelectTheme },
@@ -189,7 +187,7 @@ namespace OSFSettings
 
         using Context = RE::ControlMap::InputContextID;
         // Text editing temporarily replaces these contexts.
-        constexpr Context kNavigationContexts[]{ Context::kBasicMenuNav, Context::kLeftThumbstick, Context::kRightThumbstick, Context::kVirtualController };
+        constexpr Context kNavigationContexts[]{ Context::kBasicMenuNav, Context::kLeftThumbstick, Context::kVirtualController };
 
         // Callback destinations open in place; native destinations need their menu registered.
         bool MenuRegistered(const LaunchDestination& destination)
@@ -218,7 +216,6 @@ namespace OSFSettings
 
     OSFSettingsMenu::~OSFSettingsMenu()
     {
-        m_preview.Close(*this);
         ++*m_textRequests;
     }
 
@@ -271,102 +268,6 @@ namespace OSFSettings
         auto* root = params.movie->asMovieRoot.get();
         const auto function = static_cast<Function>(reinterpret_cast<std::uintptr_t>(params.userData));
         switch (function) {
-        case Function::PlayerView: {
-            using Value = RE::Scaleform::GFx::Value;
-            const bool expanded = params.argCount == 8;
-            if (!expanded && params.argCount != 4) {
-                m_preview.Select({}, {}, {});
-                *params.ret = Value(false);
-                break;
-            }
-            const auto number = [&](unsigned slot, double limit) {
-                const auto v = ArgNumber(params.args[slot]).value_or(0.);
-                return static_cast<float>(std::isfinite(v) ? std::clamp(v, -limit, limit) : 0.);
-            };
-            Preview::Input input{ number(2, 1.e6), number(3, 2.), expanded };
-            if (expanded) {
-                input.command = static_cast<int>(number(4, 65535.));
-                input.dx = number(5, 1.);
-                input.dy = number(6, 1.);
-                input.failedImage = static_cast<int>(number(7, 65535.));
-            }
-            const auto result = m_preview.Select(ArgString(params, 0), ArgString(params, 1), input);
-            if (!expanded) {
-                // The inline view needs only visibility and the active input device.
-                *params.ret = Value(result.ready ? (result.gamepad ? 2. : 1.) : 0.);
-                break;
-            }
-            root->CreateObject(params.ret);
-            auto& out = *params.ret;
-            out.SetMember("ready", Value(result.ready));
-            out.SetMember("failed", Value(result.failed));
-            out.SetMember("busy", Value(result.busy));
-            out.SetMember("gamepad", Value(result.gamepad));
-            out.SetMember("marker", Value(result.marker));
-            if (!result.ready) break;
-            out.SetMember("mx", Value(double(result.markerX)));
-            out.SetMember("my", Value(double(result.markerY)));
-            if (!result.changed) break;
-            const auto& panel = result.panel;
-            Text(out, "subject", panel.subject);
-            Text(out, "detail", panel.detail);
-            Text(out, "status", panel.status);
-            Text(out, "help", panel.help);
-            Value list;
-            root->CreateArray(&list);
-            for (const auto& control : panel.controls) {
-                if (!*control.label) break;
-                Value item;
-                root->CreateObject(&item);
-                Text(item, "label", control.label);
-                Text(item, "value", control.value);
-                item.SetMember("primary", Value(double(control.primary)));
-                item.SetMember("secondary", Value(double(control.secondary)));
-                item.SetMember("enabled", Value(control.enabled));
-                list.PushBack(item);
-            }
-            out.SetMember("controls", list);
-            const auto& picker = panel.picker;
-            if (picker.Visible()) {
-                Value data, choices;
-                root->CreateObject(&data);
-                data.SetMember("open", Value(picker.open));
-                data.SetMember("page", Value(double(picker.page)));
-                data.SetMember("pages", Value(double(picker.pages)));
-                data.SetMember("previous", Value(double(picker.previous)));
-                data.SetMember("next", Value(double(picker.next)));
-                data.SetMember("close", Value(double(picker.close)));
-                data.SetMember("busy", Value(picker.busy));
-                if (picker.open) {
-                    const auto layout = Preview::Layout(panel);
-                    data.SetMember("columns", Value(double(layout.columns)));
-                    data.SetMember("rows", Value(double(layout.rows)));
-                    data.SetMember("left", Value(double(layout.left)));
-                    data.SetMember("top", Value(double(layout.top)));
-                    data.SetMember("scale", Value(double(layout.scale)));
-                }
-                root->CreateArray(&choices);
-                for (const auto& choice : picker.choices) {
-                    if (!*choice.label) break;
-                    Value item;
-                    root->CreateObject(&item);
-                    Text(item, "label", choice.label);
-                    item.SetMember("command", Value(double(choice.command)));
-                    item.SetMember("selected", Value(choice.selected));
-                    item.SetMember("ready", Value(choice.ready));
-                    item.SetMember("failed", Value(choice.failed));
-                    const auto& path = choice.image;
-                    if (*path) {
-                        if (const auto image = NormalizePreviewPath(std::string_view(path, strnlen(path, sizeof(path)))))
-                            Text(item, "image", *image);
-                    }
-                    choices.PushBack(item);
-                }
-                data.SetMember("choices", choices);
-                out.SetMember("picker", data);
-            }
-            break;
-        }
         case Function::Launch: {
             // 0 = rejected, 1 = closing (handoff queued), 2 = loading (pollLaunch reports the outcome).
             double result = 0;
@@ -910,23 +811,13 @@ namespace OSFSettings
                     const auto& group = *contribution.group;
                     for (const auto& control : group.controls) {
                         if (const auto* action = std::get_if<ActionDefinition>(&control)) {
+                            const auto state = ActionService::Get().Status(schema.id, action->id);
                             auto row = modRow(schema, group, heading, action->id, action->label);
                             Text(row, "type", "action");
                             Text(row, "hint", action->hint);
                             Text(row, "confirmation", action->confirmation);
-                            const auto button = action->button.empty() ? tr("actions.stateRun") : action->button;
-                            // A preview registered against an action opens only on activation.
-                            // Focusing a maintenance action must never start its work.
-                            if (action->confirmation.empty() && PlayerPreview::Find(schema.id, action->id)) {
-                                row.SetMember("playerView", RE::Scaleform::GFx::Value(true));
-                                row.SetMember("panelOnly", RE::Scaleform::GFx::Value(true));
-                                row.SetMember("editable", RE::Scaleform::GFx::Value(true));
-                                Text(row, "actionStatus", "ready");
-                                Text(row, "actionState", button);
-                            } else {
-                                FillActionState(row, ActionService::Get().Status(schema.id, action->id));
-                            }
-                            Text(row, "button", button);
+                            FillActionState(row, state);
+                            Text(row, "button", action->button.empty() ? tr("actions.stateRun") : action->button);
                             params.ret->PushBack(row);
                             continue;
                         }
@@ -934,19 +825,6 @@ namespace OSFSettings
                         const auto value = values.find(setting.key);
                         if (value == values.end()) continue;
                         auto row = modRow(schema, group, heading, setting.key, setting.label);
-                        if (const auto* preview = PlayerPreview::Find(schema.id, setting.key); preview && !preview->title.empty()) {
-                            if (setting.key != preview->keys.front()) continue;
-                            row.SetMember("playerView", RE::Scaleform::GFx::Value(true));
-                            Text(row, "title", preview->title);
-                            Text(row, "type", "action");
-                            Text(row, "hint", preview->hint);
-                            Text(row, "button", tr("preview.openPanel"));
-                            Text(row, "actionState", tr("preview.openPanel"));
-                            Text(row, "actionStatus", "ready");
-                            row.SetMember("editable", RE::Scaleform::GFx::Value(true));
-                            params.ret->PushBack(row);
-                            continue;
-                        }
                         Text(row, "hint", setting.hint);
                         const auto setPreview = [root](RE::Scaleform::GFx::Value& target, const char* name, std::span<const PreviewImage> images) {
                             if (images.empty()) return;
@@ -1095,7 +973,6 @@ namespace OSFSettings
 
     bool OSFSettingsMenu::ShouldHandleEvent(const RE::InputEvent* event)
     {
-        if (event && m_preview.ObserveInput(*event)) return false;
         const auto bindingInput = m_bindingEditor.ProcessInput(event);
         if (bindingInput == NativeBindingEditor::InputResult::Cancelled) menuObj.Invoke("onNativeBindingCancelled");
         if (bindingInput != NativeBindingEditor::InputResult::Unhandled) return false;
@@ -1113,7 +990,6 @@ namespace OSFSettings
 
     void OSFSettingsMenu::OnRemovedFromMenuStack()
     {
-        m_preview.Close(*this);
         if (m_currentPage) LauncherService::Get().RecordPage(RememberLastPage() ? *m_currentPage : MenuPage{});
         REX::INFO("LaunchTrace: Settings removed from menu stack (request={}, handoff={})", m_launch ? m_launch->requestId : 0, m_launch && m_launch->closing);
         ++*m_textRequests;
