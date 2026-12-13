@@ -352,8 +352,8 @@ package
                     valueText:controls.length ? controls[0].value : "", expanded:Boolean(grid),
                     inputReady:!waiting && !commands.length && !closeRequested};
                 if (testPicker) {
-                    if (grid && testPicker.actionStatus) info.status = testPicker.actionStatus;
-                    info.index = testPicker.activeTab; info.position = testPicker.page;
+                    if (grid && testPicker.status) info.status = testPicker.status;
+                    info.position = testPicker.page;
                     info.count = testPicker.choices.length; info.available = 0;
                     for (var i:int = 0; i < info.count; ++i) {
                         var item:Object = testPicker.choices[i];
@@ -375,8 +375,6 @@ package
                     if (action == "zoom") { adjustZoom(1); return; }
                 } else {
                     var command:int = 0;
-                    if (action == "gridaction") command = testPicker.actionCommand;
-                    if (action == "tab" && testPicker.tabs[index]) command = testPicker.tabs[index].command;
                     if (action == "choice" && testPicker.choices[index]) command = testPicker.choices[index].command;
                     if (action == "next" || action == "previous") command = testPicker[action];
                     if (command > 0) { requestChoice(command); return; }
@@ -390,8 +388,7 @@ package
             if (held && getTimer() >= repeatAt) { step(); repeatAt = getTimer()+75; }
             var command:int = commands.length ? int(commands.shift()) : 0;
             var failed:int = grid ? grid.failedImage : card.failed;
-            var result:Object = failed ? code.playerView(row.mod,row.key,0,yaw,magnification,command,deltaX,deltaY,failed)
-                                       : code.playerView(row.mod,row.key,0,yaw,magnification,command,deltaX,deltaY);
+            var result:Object = code.playerView(row.mod,row.key,yaw,magnification,command,deltaX,deltaY,failed);
             deltaX = deltaY = 0;
             waiting = result && result.busy;
             if (closeRequested && !waiting && !commands.length) { close(); return; }
@@ -417,7 +414,7 @@ package
             if (result.picker && result.picker.open) {
                 if (row.panelOnly) {
                     result.picker.standalone = true;
-                    result.picker.actionStatus = result.status;
+                    result.picker.status = result.status;
                 }
                 showPicker(result.picker,row.panelOnly ? row.title : result.controls[0].label);
                 return;

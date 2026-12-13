@@ -1335,19 +1335,17 @@ package
             event.stopPropagation();
         }
         private function advancePlayerView():void {
-            // Keep the same camera as the selection moves between related sliders.
-            // Read the transient value while dragging, before commitSlider saves it.
-            var row:Object = modID && !modalBusy() ? (sliderRow || current()) : null;
+            var row:Object = modID && !modalBusy() ? current() : null;
             var ready:Boolean = false;
-            if (row && row.playerView && !row.panelOnly && (row.type == "float" || row.type == "action")) {
+            if (row && row.playerView && !row.panelOnly) {
                 playerRequested = true;
                 if (!isNaN(dragStart)) {
                     orbit += (mouseX - dragStart) * 0.01;
                     dragStart = mouseX;
                 }
-                var viewState:int = int(BGSCodeObj.playerView(row.mod, row.key, row.type == "float" ? Number(row.value) : 0, orbit, zoom));
+                var viewState:int = int(BGSCodeObj.playerView(row.mod, row.key, orbit, zoom));
                 ready = viewState != 0;
-                var hint:String = viewState == 2 ? (row.type == "action" ? tr("preview.openGamepad") : "") : tr("preview.playerControls");
+                var hint:String = tr(viewState == 2 ? "preview.openGamepad" : "preview.playerControls");
                 if (playerHint.text != hint) MenuStyle.fit(playerHint,hint);
             } else if (playerRequested) {
                 BGSCodeObj.playerView();

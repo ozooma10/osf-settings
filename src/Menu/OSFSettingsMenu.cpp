@@ -273,8 +273,8 @@ namespace OSFSettings
         switch (function) {
         case Function::PlayerView: {
             using Value = RE::Scaleform::GFx::Value;
-            const bool expanded = params.argCount == 8 || params.argCount == 9;
-            if (!expanded && params.argCount != 5) {
+            const bool expanded = params.argCount == 8;
+            if (!expanded && params.argCount != 4) {
                 m_preview.Select({}, {}, {});
                 *params.ret = Value(false);
                 break;
@@ -283,12 +283,12 @@ namespace OSFSettings
                 const auto v = ArgNumber(params.args[slot]).value_or(0.);
                 return static_cast<float>(std::isfinite(v) ? std::clamp(v, -limit, limit) : 0.);
             };
-            Preview::Input input{ number(2, 1.e30), number(3, 1.e6), number(4, 2.), expanded };
+            Preview::Input input{ number(2, 1.e6), number(3, 2.), expanded };
             if (expanded) {
-                input.command = static_cast<int>(number(5, 65535.));
-                input.dx = number(6, 1.);
-                input.dy = number(7, 1.);
-                if (params.argCount == 9) input.failedImage = static_cast<int>(number(8, 65535.));
+                input.command = static_cast<int>(number(4, 65535.));
+                input.dx = number(5, 1.);
+                input.dy = number(6, 1.);
+                input.failedImage = static_cast<int>(number(7, 65535.));
             }
             const auto result = m_preview.Select(ArgString(params, 0), ArgString(params, 1), input);
             if (!expanded) {
@@ -328,32 +328,15 @@ namespace OSFSettings
             out.SetMember("controls", list);
             const auto& picker = panel.picker;
             if (picker.present) {
-                Value data, tabs, choices;
+                Value data, choices;
                 root->CreateObject(&data);
                 data.SetMember("open", Value(picker.open));
-                data.SetMember("activeTab", Value(double(picker.activeTab)));
                 data.SetMember("page", Value(double(picker.page)));
                 data.SetMember("pages", Value(double(picker.pages)));
                 data.SetMember("previous", Value(double(picker.previous)));
                 data.SetMember("next", Value(double(picker.next)));
                 data.SetMember("close", Value(double(picker.close)));
-                data.SetMember("actionBusy", Value(panel.pickerBusy));
-                const auto& action = panel.pickerAction;
-                if (*action.label && action.primary > 0) {
-                    Text(data, "actionLabel", action.label);
-                    Text(data, "actionStatus", action.value);
-                    data.SetMember("actionCommand", Value(double(action.enabled ? action.primary : 0)));
-                }
-                root->CreateArray(&tabs);
-                for (const auto& tab : picker.tabs) {
-                    if (!*tab.label) break;
-                    Value item;
-                    root->CreateObject(&item);
-                    Text(item, "label", tab.label);
-                    item.SetMember("command", Value(double(tab.primary)));
-                    tabs.PushBack(item);
-                }
-                data.SetMember("tabs", tabs);
+                data.SetMember("busy", Value(panel.pickerBusy));
                 if (picker.open) {
                     const auto layout = Preview::Layout(panel);
                     data.SetMember("columns", Value(double(layout.columns)));
@@ -951,20 +934,18 @@ namespace OSFSettings
                         const auto value = values.find(setting.key);
                         if (value == values.end()) continue;
                         auto row = modRow(schema, group, heading, setting.key, setting.label);
-                        if (const auto* preview = PlayerPreview::Find(schema.id, setting.key)) {
+                        if (const auto* preview = PlayerPreview::Find(schema.id, setting.key); preview && !preview->title.empty()) {
                             if (preview->folded) continue;
                             row.SetMember("playerView", RE::Scaleform::GFx::Value(true));
-                            if (!preview->title.empty()) {
-                                Text(row, "title", preview->title);
-                                Text(row, "type", "action");
-                                Text(row, "hint", preview->hint);
-                                Text(row, "button", tr("preview.openPanel"));
-                                Text(row, "actionState", tr("preview.openPanel"));
-                                Text(row, "actionStatus", "ready");
-                                row.SetMember("editable", RE::Scaleform::GFx::Value(true));
-                                params.ret->PushBack(row);
-                                continue;
-                            }
+                            Text(row, "title", preview->title);
+                            Text(row, "type", "action");
+                            Text(row, "hint", preview->hint);
+                            Text(row, "button", tr("preview.openPanel"));
+                            Text(row, "actionState", tr("preview.openPanel"));
+                            Text(row, "actionStatus", "ready");
+                            row.SetMember("editable", RE::Scaleform::GFx::Value(true));
+                            params.ret->PushBack(row);
+                            continue;
                         }
                         Text(row, "hint", setting.hint);
                         const auto setPreview = [root](RE::Scaleform::GFx::Value& target, const char* name, std::span<const PreviewImage> images) {

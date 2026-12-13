@@ -156,8 +156,6 @@
     "preview.panelUnavailable": "Can't preview this equipment.",
     "preview.pageControls": "Scroll to turn pages    •    Click to preview",
     "preview.padPages": "X/Y to turn pages    •    A to preview",
-    "preview.pickerControls": "Click a tab to switch    •    Scroll to turn pages    •    Click to preview",
-    "preview.padPicker": "LB/RB to switch tabs    •    X/Y to turn pages    •    A to preview",
     "preview.noThumbnail": "No preview",
     "preview.unavailable": "Preview unavailable",
     "preview.current": "CURRENT",

@@ -156,10 +156,11 @@ namespace OSFSettings
         supported = version == SFSE::RUNTIME_SF_1_16_244;
     }
 
-    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview2(
+    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview(
         const char* mod, const char* const* keys, std::uint32_t count, const Preview::Provider* provider) noexcept
     {
         if (!supported || !mod || !*mod || !keys || !count || count > 32 || !provider ||
+            (count > 1 && (!provider->title || !*provider->title)) ||
             !provider->frame || provider->apparelMask > 31) return false;
         try {
             decltype(rows) additions;
@@ -167,7 +168,7 @@ namespace OSFSettings
                 if (!keys[i] || !*keys[i] || PlayerPreview::Find(mod, keys[i])) return false;
                 Preview::Row row{ provider->frame, provider->apparelMask, provider->title ? provider->title : "",
                     provider->hint ? provider->hint : "" };
-                row.folded = i && !row.title.empty();
+                row.folded = i != 0;
                 if (!additions.emplace(std::make_pair(mod, keys[i]), std::move(row)).second) return false;
             }
             rows.merge(additions);
@@ -175,26 +176,6 @@ namespace OSFSettings
         } catch (...) {
             return false;
         }
-    }
-
-    // v3 appends fields to the host-owned View and Panel. The v2 registration
-    // stays valid for providers that only write the original prefix.
-    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview3(
-        const char* mod, const char* const* keys, std::uint32_t count, const Preview::Provider* provider) noexcept
-    {
-        return OSFSettings_RegisterPlayerPreview2(mod, keys, count, provider);
-    }
-
-    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview4(
-        const char* mod, const char* const* keys, std::uint32_t count, const Preview::Provider* provider) noexcept
-    {
-        return OSFSettings_RegisterPlayerPreview2(mod, keys, count, provider);
-    }
-
-    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview5(
-        const char* mod, const char* const* keys, std::uint32_t count, const Preview::Provider* provider) noexcept
-    {
-        return OSFSettings_RegisterPlayerPreview2(mod, keys, count, provider);
     }
 
     const Preview::Row* PlayerPreview::Find(const std::string& mod, const std::string& key)
@@ -292,7 +273,7 @@ namespace OSFSettings
 
     void PlayerPreview::Release(RE::IMenu& menu)
     {
-        if (m_active) m_active(nullptr, nullptr, nullptr, nullptr, nullptr);
+        if (m_active) m_active(nullptr, nullptr, nullptr, nullptr);
         if (m_attached) {
             static REL::Relocation<void (*)(std::uintptr_t)> clear{ REL::ID(91357) };
             clear(Scenes(menu));
@@ -425,7 +406,7 @@ namespace OSFSettings
             }
             m_controls.Move(selection.input, m_result.marker, Preview::PanelInput::Clock::now());
         }
-        if (!m_active(root.get(), selection.key.c_str(), &selection.input, &view, &result.panel))
+        if (!m_active(root.get(), &selection.input, &view, &result.panel))
             return Fail(menu, "provider unavailable");
         if (!m_attached) {
             static REL::Relocation<void (*)(std::uintptr_t, Scene**)> push{ REL::ID(44195) };

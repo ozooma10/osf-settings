@@ -24,7 +24,7 @@ namespace OSFSettings::Preview
 
     struct Input
     {
-        float value{}, orbit{}, zoom{ 1.F };
+        float orbit{}, zoom{ 1.F };
         bool expanded{};
         int command{};   // provider-defined button ID, 0 for no button
         float dx{}, dy{}; // marker drag in viewport widths, +right and +up
@@ -49,8 +49,7 @@ namespace OSFSettings::Preview
     {
         // The first control becomes a thumbnail selector when present.
         bool present{}, open{};
-        int activeTab{}, page{}, pages{}, previous{}, next{}, close{};
-        Control tabs[2]{};
+        int page{}, pages{}, previous{}, next{}, close{};
         Choice choices[12]{};
     };
 
@@ -61,9 +60,7 @@ namespace OSFSettings::Preview
         Picker picker{};
         // Optional Data-relative DDS paths, indexed like picker.choices.
         char images[12][257]{};
-        // Optional action above the grid. Its value is a short status line.
-        // While busy only the action and Back remain available.
-        Control pickerAction{};
+        // Show Cancel while the standalone grid is working, then Done.
         bool pickerBusy{};
     };
 
@@ -82,7 +79,7 @@ namespace OSFSettings::Preview
     inline GridLayout Layout(const Panel& panel)
     {
         const auto& picker = panel.picker;
-        if (!picker.open || picker.pages != 1 || *picker.tabs[0].label || *panel.pickerAction.label) return {};
+        if (!picker.open || picker.pages != 1) return {};
         unsigned count = 0;
         for (const auto& item : picker.choices) if (*item.label) ++count;
         if (!count || count > 9) return {};
@@ -95,17 +92,16 @@ namespace OSFSettings::Preview
 
     // Runs on menu ticks. Only attach owned objects to the private actor root.
     // A null root ends the session before the actor is released.
-    using Frame = bool (*)(void* root, const char* key, const Input* input, View* view, Panel* panel) noexcept;
+    using Frame = bool (*)(void* root, const Input* input, View* view, Panel* panel) noexcept;
 
     struct Provider
     {
         Frame frame{};
         std::uint32_t apparelMask{};
-        // Null title leaves the existing float inline. Otherwise display a
-        // single expandable action in place of the listed setting rows.
+        // A title groups settings into one expandable row. Omit it for a standalone action.
         const char* title{};
         const char* hint{};
     };
     using Register = bool (*)(const char* mod, const char* const* keys, std::uint32_t count, const Provider* provider) noexcept;
-    inline constexpr char Export[] = "OSFSettings_RegisterPlayerPreview5";
+    inline constexpr char Export[] = "OSFSettings_RegisterPlayerPreview";
 }

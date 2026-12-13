@@ -156,8 +156,6 @@
     "preview.panelUnavailable": "この装備はプレビューできません。",
     "preview.pageControls": "スクロールでページ切替    •    クリックでプレビュー",
     "preview.padPages": "X/Y でページ切替    •    A でプレビュー",
-    "preview.pickerControls": "クリックでタブ切替    •    スクロールでページ切替    •    クリックでプレビュー",
-    "preview.padPicker": "LB/RB でタブ切替    •    X/Y でページ切替    •    A でプレビュー",
     "preview.noThumbnail": "プレビューなし",
     "preview.unavailable": "プレビューを表示できません",
     "preview.current": "現在の値",

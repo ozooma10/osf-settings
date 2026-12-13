@@ -66,16 +66,7 @@ namespace OSFSettings
         }
     }
 
-    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview2(
-        const char* mod, const char* const* keys, std::uint32_t count, const Preview::Provider* provider) noexcept;
-
-    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview3(
-        const char* mod, const char* const* keys, std::uint32_t count, const Preview::Provider* provider) noexcept;
-
-    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview4(
-        const char* mod, const char* const* keys, std::uint32_t count, const Preview::Provider* provider) noexcept;
-
-    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview5(
+    extern "C" __declspec(dllexport) bool OSFSettings_RegisterPlayerPreview(
         const char* mod, const char* const* keys, std::uint32_t count, const Preview::Provider* provider) noexcept;
 
     class PlayerPreview

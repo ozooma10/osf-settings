@@ -209,23 +209,22 @@ int main()
 
         using OSFSettings::PlayerPreview;
         using namespace OSFSettings::Preview;
-        using OSFSettings::OSFSettings_RegisterPlayerPreview2;
-        const auto frame = +[](void*, const char*, const Input*, View*, Panel*) noexcept { return true; };
+        using OSFSettings::OSFSettings_RegisterPlayerPreview;
+        const auto frame = +[](void*, const Input*, View*, Panel*) noexcept { return true; };
         const char* keys[] = { "first", "second" };
         const Provider panel{ frame, 5, "Adjust", "Preview" };
         PlayerPreview::EnableForRuntime(REL::Version(1, 16, 242, 0));
-        check(!OSFSettings_RegisterPlayerPreview2("mod", keys, 2, &panel), "unsupported runtime rejected");
+        check(!OSFSettings_RegisterPlayerPreview("mod", keys, 2, &panel), "unsupported runtime rejected");
         PlayerPreview::EnableForRuntime(REL::Version(1, 16, 244, 0));
-        check(!OSFSettings_RegisterPlayerPreview2("mod", keys, 2, nullptr), "null provider rejected");
-        check(OSFSettings_RegisterPlayerPreview2("mod", keys, 2, &panel), "v2 preview still registers");
-        check(OSFSettings::OSFSettings_RegisterPlayerPreview3("catalog", keys, 2, &panel), "v3 picker registers");
-        check(!OSFSettings_RegisterPlayerPreview2("mod", keys, 2, &panel), "duplicate registration rejected");
+        check(!OSFSettings_RegisterPlayerPreview("mod", keys, 2, nullptr), "null provider rejected");
+        check(OSFSettings_RegisterPlayerPreview("mod", keys, 2, &panel), "editor registers");
+        check(!OSFSettings_RegisterPlayerPreview("mod", keys, 2, &panel), "duplicate registration rejected");
         check(PlayerPreview::Find("mod", "first") && !PlayerPreview::Find("mod", "first")->folded &&
             PlayerPreview::Find("mod", "second")->folded, "expanded preview combines related keys");
         check(!PlayerPreview::Find("other", "first"), "other mod isolated");
-        const Provider inlineView{ frame, 7 };
-        check(OSFSettings_RegisterPlayerPreview2("inline", keys, 2, &inlineView) &&
-            !PlayerPreview::Find("inline", "second")->folded, "inline rows stay independent");
+        const Provider maintenance{ frame, 5 };
+        check(!OSFSettings_RegisterPlayerPreview("catalog", keys, 2, &maintenance), "standalone action needs one key");
+        check(OSFSettings_RegisterPlayerPreview("catalog", keys, 1, &maintenance), "standalone action registers");
         unsigned frames{};
         for (unsigned i = 0; i < 11; ++i) check(!SkeletonReady(2, true, frames), "wait for a stable skeleton");
         check(SkeletonReady(2, true, frames), "reopened preview accepts a loaded skeleton in state two");

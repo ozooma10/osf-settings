@@ -11,10 +11,8 @@ package
         private var send:Function;
         private var page:Object;
         private var focus:int = 0, columns:int = 4;
-        private var tabs:Array = [], tiles:Array = [];
-        private var prev:Sprite, next:Sprite, action:Sprite;
-        private var actionLabel:TextField, actionStatus:TextField;
-        private var actionFocus:Boolean;
+        private var tiles:Array = [];
+        private var prev:Sprite, next:Sprite;
         private var counter:TextField, nameLine:TextField, title:TextField;
         private var backLabel:TextField, hint:TextField;
 
@@ -22,19 +20,11 @@ package
         {
             send = onCommand;
             name = "playerViewPicker";
-            title = label(this,"",124,28,860,MenuStyle.TITLE_SIZE,palette.text);
-            for (var i:int = 0; i < 2; ++i) {
-                var tab:Sprite = button("tab"+i,124+i*312,88,302,60);
-                tabs.push({clip:tab, text:label(tab,"",5,12,292,MenuStyle.BODY_SIZE,palette.text,true)});
-            }
-            action = button("gridAction",758,88,478,60);
-            actionLabel = label(action,"",12,12,454,MenuStyle.BODY_SIZE,palette.text,true);
-            actionStatus = label(this,"",758,33,1038,MenuStyle.BODY_SIZE,palette.muted);
-            action.addEventListener(MouseEvent.ROLL_OVER, hover);
+            title = label(this,"",124,84,1280,MenuStyle.TITLE_SIZE,palette.text);
             prev = button("prev",1462,88,72,60,"<");
             counter = label(this,"",1534,100,190,MenuStyle.BODY_SIZE,palette.text,true);
             next = button("next",1724,88,72,60,">");
-            for (i = 0; i < 12; ++i) {
+            for (var i:int = 0; i < 12; ++i) {
                 var tile:Sprite = button("choice"+i,0,0,409,240);
                 tile.addEventListener(MouseEvent.ROLL_OVER, hover);
                 tiles.push({clip:tile, image:new PlayerViewImage(tile,114.5,4,180), label:label(tile,"",9,195,391,MenuStyle.BODY_SIZE,palette.text,true),
@@ -100,26 +90,18 @@ package
         public function updateHint(gamepad:Boolean):void
         {
             var text:String = "";
-            if (!page.standalone) {
-                if (page.tabs.length) text = tr(gamepad ? "preview.padPicker" : "preview.pickerControls");
-                else if (page.pages > 1) text = tr(gamepad ? "preview.padPages" : "preview.pageControls");
-            }
+            if (!page.standalone && page.pages > 1) text = tr(gamepad ? "preview.padPages" : "preview.pageControls");
             MenuStyle.fit(hint,text);
             nameLine.y = hint.text.length ? 964 : 985;
         }
         public function update(data:Object, heading:String, gamepad:Boolean):void
         {
-            var changed:Boolean = !page || (!page.actionBusy && !data.actionBusy &&
-                (page.page != data.page || page.activeTab != data.activeTab));
-            if (changed || !data.actionCommand || (page && page.actionBusy && !data.actionBusy)) actionFocus = false;
+            var changed:Boolean = !page || page.page != data.page;
             if (!page || page.columns != data.columns || page.rows != data.rows || page.scale != data.scale)
                 layoutGrid(data);
             page = data;
-            var simple:Boolean = !page.tabs.length && !page.actionLabel;
-            title.y = simple ? 84 : 28;
-            title.width = simple ? 1280 : 860;
             MenuStyle.fit(title,heading);
-            MenuStyle.fit(backLabel,tr(page.standalone ? (page.actionBusy ? "buttons.cancel" : "buttons.done") : "buttons.back"));
+            MenuStyle.fit(backLabel,tr(page.standalone ? (page.busy ? "buttons.cancel" : "buttons.done") : "buttons.back"));
             MenuStyle.centerLabel(backLabel,56);
             prev.visible = next.visible = counter.visible = !page.standalone && page.pages > 1;
             updateHint(gamepad);
@@ -128,24 +110,9 @@ package
                 for (var i:int = 0; i < page.choices.length; ++i)
                     if (page.choices[i].selected) focus = i;
             }
-            for (i = 0; i < tabs.length; ++i) {
-                var tab:Object = tabs[i];
-                tab.clip.visible = i < page.tabs.length;
-                if (!tab.clip.visible) continue;
-                tab.clip.mouseEnabled = !page.actionBusy;
-                tab.clip.alpha = page.actionBusy ? 0.55 : 1;
-                tab.clip.graphics.clear();
-                fill(tab.clip,0,0,302,60,i == page.activeTab ? palette.selectionFill : palette.row);
-                tab.text.textColor = i == page.activeTab ? palette.selectionText : palette.text;
-                MenuStyle.fit(tab.text,page.tabs[i].label);
-            }
             MenuStyle.setText(counter,(int(page.page)+1)+" / "+page.pages);
-            prev.mouseEnabled = !page.actionBusy && Boolean(page.previous);
-            next.mouseEnabled = !page.actionBusy && Boolean(page.next);
-            action.visible = Boolean(page.actionLabel);
-            action.mouseEnabled = Boolean(page.actionCommand);
-            action.alpha = action.mouseEnabled ? 1 : 0.55;
-            MenuStyle.fit(actionStatus,page.standalone ? "" : page.actionStatus || "");
+            prev.mouseEnabled = Boolean(page.previous);
+            next.mouseEnabled = Boolean(page.next);
             prev.alpha = prev.mouseEnabled ? 1 : 0.4; next.alpha = next.mouseEnabled ? 1 : 0.4;
             for (i = 0; i < tiles.length; ++i) tiles[i].image.show(page.choices[i]);
             paint();
@@ -165,25 +132,18 @@ package
         }
         private function paint():void
         {
-            if (action.visible) {
-                action.graphics.clear();
-                var highlight:Boolean = actionFocus || page.actionBusy;
-                fill(action,0,0,478,60,highlight ? palette.selectionFill : palette.row);
-                actionLabel.textColor = highlight ? palette.selectionText : palette.text;
-                MenuStyle.fit(actionLabel,page.actionLabel);
-            }
             for (var i:int = 0; i < tiles.length; ++i) {
                 var tile:Object = tiles[i], b:Sprite = tile.clip;
                 b.graphics.clear();
                 var item:Object = page.choices[i];
                 tile.label.visible = Boolean(item);
                 tile.state.visible = Boolean(item && !item.ready);
-                b.mouseEnabled = Boolean(item) && !page.actionBusy && !page.standalone;
+                b.mouseEnabled = Boolean(item) && !page.standalone;
                 if (!item) {
                     fill(b,0,0,409,240,palette.background < 0 ? palette.ink : palette.background);
                     continue;
                 }
-                var active:Boolean = i == focus && !actionFocus && !page.actionBusy && !page.standalone;
+                var active:Boolean = i == focus && !page.standalone;
                 var edge:uint = active ? palette.selectionFill : item.selected && !page.standalone ? palette.accent : palette.line;
                 fill(b,0,0,409,188,palette.panel,item.ready ? 0.01 : 1);
                 fill(b,0,188,409,52,active ? palette.selectionFill : palette.row);
@@ -194,33 +154,26 @@ package
                 MenuStyle.fit(tile.label,item.label);
                 if (!item.ready) MenuStyle.fit(tile.state,item.failed ? tr("preview.noThumbnail") : tr("preview.loading"));
             }
-            MenuStyle.fit(nameLine,page.standalone ? page.actionStatus : actionFocus || page.actionBusy ? page.actionLabel : page.choices[focus] ? page.choices[focus].label : "");
+            MenuStyle.fit(nameLine,page.standalone ? page.status : page.choices[focus] ? page.choices[focus].label : "");
         }
         private function hover(e:MouseEvent):void
         {
-            if (page.actionBusy) return;
-            actionFocus = e.currentTarget == action;
-            if (!actionFocus) focus = int(e.currentTarget.name.substr(6));
+            if (page.standalone) return;
+            focus = int(e.currentTarget.name.substr(6));
             paint();
         }
         private function wheel(e:MouseEvent):void
         {
-            if (!page.standalone && !page.actionBusy && e.delta) send(e.delta > 0 ? page.previous : page.next);
+            if (!page.standalone && e.delta) send(e.delta > 0 ? page.previous : page.next);
             e.stopPropagation();
         }
         private function clickButton(e:MouseEvent):void
         {
             var id:String = e.currentTarget.name;
             if (id == "back") back();
-            else if (id == "gridAction") send(page.actionCommand);
-            else if (page.actionBusy) return;
+            else if (page.standalone) return;
             else if (id == "prev" || id == "next") send(id == "prev" ? page.previous : page.next);
-            else if (id.indexOf("tab") == 0) tabAt(int(id.substr(3)));
             else choose(int(id.substr(6)));
-        }
-        private function tabAt(i:int):void
-        {
-            if (i != page.activeTab && page.tabs[i]) send(page.tabs[i].command);
         }
         private function choose(i:int):void
         {
@@ -231,21 +184,13 @@ package
         public function press(key:String):void
         {
             if (page.standalone) {
-                if (key == "Accept" && !page.actionBusy) back();
+                if (key == "Accept" && !page.busy) back();
                 return;
             }
-            if (key == "Accept" && (actionFocus || page.actionBusy)) send(page.actionCommand);
-            else if (page.actionBusy) return;
-            else if (key == "Accept") choose(focus);
-            else if (key == "LShoulder" || key == "RShoulder") tabAt(key == "LShoulder" ? 0 : 1);
+            if (key == "Accept") choose(focus);
             else if (key == "PageUp" || key == "XButton") send(page.previous);
             else if (key == "PageDown" || key == "YButton") send(page.next);
-            else {
-                if (actionFocus || (key == "Up" && focus < columns && page.actionCommand)) {
-                    actionFocus = key == "Up";
-                    paint();
-                    return;
-                }
+            else if (key == "Left" || key == "Right" || key == "Up" || key == "Down") {
                 var delta:int = key == "Up" ? -columns : key == "Down" ? columns : key == "Left" ? -1 : 1;
                 focus = Math.max(0,Math.min(page.choices.length-1,focus+delta));
                 paint();

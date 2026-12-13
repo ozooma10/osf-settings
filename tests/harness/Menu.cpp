@@ -65,8 +65,8 @@ namespace OSFSettings::TestHarness
         PreviewStep step{ args.at("action").get<std::string>(), args.value("mod", ""), args.value("key", ""),
             args.at("token").get<std::string>(), args.value("index", 0), args.at("deadline").get<std::int64_t>() };
         const auto& action = step.action;
-        if (action != "togglebool" && action != "editor" && action != "picker" && action != "tab" && action != "previous" &&
-            action != "next" && action != "gridaction" && action != "choice" && action != "back" && action != "rotate" && action != "zoom")
+        if (action != "togglebool" && action != "editor" && action != "picker" && action != "previous" &&
+            action != "next" && action != "choice" && action != "back" && action != "rotate" && action != "zoom")
             throw std::runtime_error("unknown-player-preview-step");
         if (step.token.empty() || step.token.size() > 64 || step.index < 0 || step.index >= 12 ||
             ((action == "editor" || action == "togglebool") && (step.mod.empty() || step.key.empty()))) throw std::runtime_error("invalid-preview-step");

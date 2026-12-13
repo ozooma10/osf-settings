@@ -2,9 +2,8 @@
 
 ## Experimental player preview
 
-On Steam 1.16.244, register with `OSFSettings_RegisterPlayerPreview5` at PostLoad. Keep settings usable if registration fails.
+On Steam 1.16.244, register with `OSFSettings_RegisterPlayerPreview` at PostLoad. Keep settings usable if registration fails.
 
-- **Inline** - Leave `title` null to preview a float as the slider moves.
 - **Expandable** - Set `title` to group settings into one row with an inline preview and a full panel.
 - **Panel only** - Register an action ID without confirmation to open the panel on activation.
 

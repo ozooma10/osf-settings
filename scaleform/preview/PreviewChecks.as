@@ -73,8 +73,8 @@ package
         private var viewGamepad:Boolean, viewUnchanged:Boolean;
 
         private var simpleGrid:Boolean = true;
-        private var pickerOpen:Boolean, pickerWorking:Boolean;
-        private var pickerTab:int, pickerPage:int, pickerChoice:int;
+        private var pickerOpen:Boolean;
+        private var pickerPage:int, pickerChoice:int;
         private var samples:Array = ["Zealot Assault Helmet","Explorer Space Helmet","Navigator Space Helmet",
             "Bounty Hunter Space Helmet","Mercenary Space Helmet","Deep Mining Space Helmet",
             "UC Vanguard Space Helmet","Tracker's Alliance Space Helmet","Mark I Space Helmet","Mantis Space Helmet",
@@ -84,22 +84,15 @@ package
         {
             if (cmd == 20) pickerOpen = true;
             else if (cmd == 21) pickerOpen = false;
-            else if (cmd == 22 || cmd == 23) { pickerTab = cmd-22; pickerPage = 0; }
             else if (cmd == 24 || cmd == 25) pickerPage = cmd-24;
-            else if (cmd == 26 || cmd == 27) pickerWorking = cmd == 26;
             else if (cmd >= 100) { pickerChoice = cmd-100; pickerOpen = false; }
             var choices:Array = [];
-            var end:int = pickerTab ? samples.length : 12;
-            for (var i:int = pickerPage*12; i < Math.min(end,pickerPage*12+12); ++i)
+            for (var i:int = pickerPage*12; i < Math.min(samples.length,pickerPage*12+12); ++i)
                 choices.push({label:samples[i],command:100+i,selected:i == pickerChoice,ready:true});
-            if (simpleGrid) return {open:pickerOpen,activeTab:0,page:0,pages:1,previous:0,next:0,close:21,
-                choices:choices.slice(0,2),tabs:[],columns:2,rows:1,left:296,top:361,scale:1.6};
-            return {open:pickerOpen,activeTab:pickerTab,page:pickerPage,pages:pickerTab+1,previous:pickerPage ? 24 : 0,
-                next:pickerTab && !pickerPage ? 25 : 0,close:21,choices:choices,
-                actionLabel:pickerWorking ? "Cancel rebuild" : "Rebuild thumbnail cache",
-                actionCommand:pickerWorking ? 27 : 26,actionBusy:pickerWorking,
-                actionStatus:pickerWorking ? "Rebuilding thumbnails   12 / 89" : "",
-                tabs:[{label:"Inventory   12",command:22},{label:"All   14",command:23}]};
+            if (simpleGrid) return {open:pickerOpen,page:0,pages:1,previous:0,next:0,close:21,
+                choices:choices.slice(0,2),columns:2,rows:1,left:296,top:361,scale:1.6};
+            return {open:pickerOpen,page:pickerPage,pages:2,previous:pickerPage ? 24 : 0,
+                next:pickerPage ? 0 : 25,close:21,choices:choices,columns:4,rows:3,left:124,top:184,scale:1};
         }
 
         public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean, screen:String)
@@ -982,11 +975,11 @@ package
                     if (requestedScreen == "player-preview" || requestedScreen == "player-picker" || requestedScreen == "player-gamepad") {
                         Object(menu).BGSCodeObj.playerView = function(...args):* {
                             viewExpanded = args.length == 8;
-                            if (!viewExpanded) return args.length == 5 ? (viewGamepad ? 2 : 1) : 0;
-                            if (args[5]) viewCommand = args[5];
-                            viewYaw = args[3]; viewZoom = args[4]; viewDX += args[6]; viewDY += args[7];
+                            if (!viewExpanded) return args.length == 4 ? (viewGamepad ? 2 : 1) : 0;
+                            if (args[4]) viewCommand = args[4];
+                            viewYaw = args[2]; viewZoom = args[3]; viewDX += args[5]; viewDY += args[6];
                             if (viewUnchanged) return {ready:true, mx:1336, my:347, gamepad:viewGamepad, marker:!pickerOpen};
-                            var choices:Object = pickerMock(args[5]);
+                            var choices:Object = pickerMock(args[4]);
                             return {ready:true, mx:1336, my:347, gamepad:viewGamepad, marker:!pickerOpen,
                                 subject:"Booker's Spacesuit", detail:"Preview only",picker:choices,
                                 status:"Your suit default", help:"Drag the ring to move the clip.",
@@ -1092,14 +1085,23 @@ package
                     require(pickerOpen && findNamed(menu,"playerViewPicker") && !findNamed(menu,"playerViewViewport").visible,
                         "clicking the thumbnail opens Inventory without the editor underneath");
                     checkBackLabel(findNamed(menu,"playerViewPicker") as DisplayObjectContainer);
-                    require(!findNamed(menu,"tab0").visible && !findNamed(menu,"gridAction").visible &&
-                        !findNamed(menu,"next").visible && !findNamed(menu,"prev").visible &&
+                    require(!findNamed(menu,"next").visible && !findNamed(menu,"prev").visible &&
                         findNamed(menu,"choice0").scaleX > 1 && !findNamed(menu,"choice2").visible,
                         "short inventory has two large tiles without tabs, extra actions or paging");
                     if (requestedScreen == "player-picker") { capture("player-picker"); break; }
+                    var rebuildGrid:Object = findNamed(menu,"playerViewPicker");
+                    var rebuild:Object = pickerMock(0);
+                    rebuild.standalone = rebuild.busy = true;
+                    rebuild.status = "Rebuilding thumbnails";
+                    rebuildGrid.update(rebuild,"Rebuild",false);
+                    require(findText(menu,"CANCEL") && findText(menu,rebuild.status) && !Object(findNamed(menu,"choice0")).mouseEnabled,
+                        "rebuild shows progress and disables helmet selection");
+                    rebuild.busy = false;
+                    rebuildGrid.update(rebuild,"Rebuild",false);
+                    require(findText(menu,"DONE") && !Object(findNamed(menu,"choice0")).mouseEnabled,
+                        "completed rebuild stays read-only");
                     simpleGrid = false; step = 624; break;
                 case 624:
-                    require(findText(menu,"Rebuild thumbnail cache") != null,"providers can still supply an optional grid action");
                     require(findText(menu,"Click to preview",true) != null, "picker shows mouse hints");
                     viewGamepad = viewUnchanged = true;
                     step = 625; break;
@@ -1107,21 +1109,9 @@ package
                     require(findText(menu,"A to preview",true) && !findText(menu,"Click to preview",true),
                         "picker updates controller hints without a page change");
                     viewUnchanged = false;
-                    userEvent("Up"); userEvent("Accept"); step = 621; break;
-                case 621:
-                    require(pickerWorking && findText(menu,"Cancel rebuild") && !Object(findNamed(menu,"choice0")).mouseEnabled,
-                        "controller activates the grid action and locks selection");
-                    userEvent("RShoulder"); userEvent("YButton"); break;
-                case 622:
-                    require(!pickerTab && !pickerPage,"paging is disabled while the grid is busy");
-                    findNamed(menu,"gridAction").dispatchEvent(new MouseEvent(MouseEvent.CLICK,true)); break;
-                case 623:
-                    require(!pickerWorking && Object(findNamed(menu,"choice0")).mouseEnabled,
-                        "cancelling from the button restores grid navigation");
-                    step = 611;
-                    findNamed(menu,"tab1").dispatchEvent(new MouseEvent(MouseEvent.CLICK,true)); break;
+                    step = 611; break;
                 case 611:
-                    require(pickerTab == 1 && pickerPage == 0, "All tab opens at the first page");
+                    require(pickerPage == 0, "inventory starts on the first page");
                     findNamed(menu,"choice3").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_WHEEL,true,false,40,40,null,false,false,false,false,-1));
                     break;
                 case 612:
@@ -1133,15 +1123,14 @@ package
                     userEvent("Accept"); break;
                 case 614:
                     require(pickerOpen, "controller opens selector");
-                    userEvent("LShoulder"); break;
+                    userEvent("XButton"); break;
                 case 615:
-                    require(pickerTab == 0, "left shoulder switches to Inventory");
                     userEvent("Down"); userEvent("Right"); userEvent("Accept"); break;
                 case 616:
                     require(!pickerOpen && pickerChoice == 5, "D-pad selects a helmet in the second row");
                     userEvent("Accept"); break;
                 case 617:
-                    userEvent("RShoulder"); break;
+                    require(pickerPage == 0, "controller reopens the selected page"); break;
                 case 618:
                     userEvent("YButton"); break;
                 case 619:
