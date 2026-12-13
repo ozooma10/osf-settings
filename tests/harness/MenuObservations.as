@@ -37,10 +37,55 @@ private function testTranslationState():Object
     return testTranslations;
 }
 
+private var previewToken:String = "";
+private var previewError:String = "";
+private function testPreviewStep(step:Object):void
+{
+    previewToken = step.token;
+    previewError = "";
+    try {
+        if (inPlayerPanel()) {
+            playerPanel.testStep(step.action,step.index);
+            return;
+        }
+        if (step.action == "togglebool") {
+            var field:Object = valueRows[step.mod] && valueRows[step.mod][step.key];
+            if (modalBusy() || !field || field.type != "bool" || !field.editable) throw new Error("preview-toggle-unavailable");
+            openEntry({kind:"mod",id:step.mod});
+            focusNav(false);
+            saveSetting(field,!field.value);
+            return;
+        }
+        if (step.action != "editor" || modalBusy() || !actionRows[step.mod] || !actionRows[step.mod][step.key] ||
+            !actionRows[step.mod][step.key].playerView) throw new Error("preview-row-unavailable");
+        openEntry({kind:"mod",id:step.mod});
+        focusNav(false);
+        for (var i:int = 0; i < options.entryCount; ++i) {
+            var row:Object = options.GetDataForEntry(i).row;
+            if (row.playerView && row.key == step.key && row.type == "action") {
+                options.selectedIndex = i;
+                updateSelection();
+                beginAction(row);
+                return;
+            }
+        }
+        throw new Error("preview-action-unavailable");
+    } catch (error:Error) { previewError = error.toString(); }
+}
+
 private function advanceTestObservations():void
 {
     // Observations must never prevent the normal movie from advancing.
-    try { reportTestState(); }
+    try {
+        if (initialized && bridgeReady && !closing && !refreshing && "testPlayerPreview" in BGSCodeObj) {
+            var step:Object = BGSCodeObj.testPlayerPreview();
+            if (step) testPreviewStep(step);
+        }
+        if (inPlayerPanel()) {
+            BGSCodeObj.testSnapshot(frame,{initialized:true,mod:modID,previewToken:previewToken,
+                previewError:previewError,playerView:playerPanel.testState()});
+        } else reportTestState();
+    }
     catch (error:Error) {
         try { BGSCodeObj.testSnapshot(frame, {initialized:initialized, diagnosticError:error.toString()}); }
         catch (ignored:Error) {}
@@ -141,7 +186,7 @@ private function reportTestState():void
     for each (var bindingRow:Object in keybindings.rows) if (bindingRow.binding && bindingRow.binding.bRequired && bindingRow.editable)
         requiredActions.push({action:bindingRow.action,title:bindingRow.title});
     var visible:Rectangle = Object(extensions).visibleRect as Rectangle;
-    BGSCodeObj.testSnapshot(frame, {initialized:initialized, closing:closing,
+    BGSCodeObj.testSnapshot(frame, {initialized:initialized, closing:closing, previewToken:previewToken, previewError:previewError,
         menuHeading:heading ? heading.text : "", sectionHeading:section ? section.text : "", countText:"",
         largeText:CONFIG::largeText, emptyText:empty ? empty.text : "", detailHint:settingsDetails ? settingsDetails.hintText : "",
         stringEditor:stringEditor.testState(), issueDetails:issueDetails.testState(),

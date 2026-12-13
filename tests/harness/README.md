@@ -16,6 +16,15 @@ The movie includes its observation fragment only with `CONFIG::testHarness` enab
 Production files retain small calls at the existing observation points; the headers in
 `src/Harness/` make those calls no-ops in normal builds. Keep test logic in this folder.
 
+## Player preview
+
+The `settings-test` operation `playerPreview` accepts one named step for an open Settings menu.
+Send a unique `token`, a UTC millisecond `deadline` up to ten seconds ahead and an `action`.
+Use `togglebool` with `mod` and `key` to toggle an editable test value outside the panel. Use `editor` with `mod` and `key` to open a registered preview, then `picker`, `tab` or `choice` with a zero-based `index`,
+`next`, `previous`, `gridaction`, `rotate`, `zoom` or `back`. Wait for `ui.previewToken`, check
+`ui.previewError` and observe `ui.playerView` on a later frame before capturing.
+Only the test movie executes these operations. Closing the menu clears pending work.
+
 ## Contextual hotkeys in game
 
 With the local harness prepared, pass an installed `--test_harness=y` Settings build to
