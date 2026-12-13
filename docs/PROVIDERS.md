@@ -2,13 +2,15 @@
 
 ## Experimental player preview
 
-The Steam 1.16.244 build exposes `OSFSettings_RegisterPlayerPreview5` via [PlayerPreviewAPI.h](../src/Menu/PlayerPreviewAPI.h). Resolve it at PostLoad and keep the ordinary schema usable if registration fails. An inline provider receives the current float draft. A provider with a title combines the supplied keys into one action with an inline preview and an expanded panel.
+On Steam 1.16.244, register with `OSFSettings_RegisterPlayerPreview5` at PostLoad. Keep settings usable if registration fails.
 
-The menu hosts a private player model, camera and optional draggable marker. Return the camera focus and width in metres. Supply up to eight controls with positive command IDs. An action uses the primary ID, a stepper uses both. Drag deltas are fractions of the preview width. The provider owns edits, persistence and any attached models. Drop drafts when leaving the expanded view and detach models on the final null-root call. The callback runs on the menu tick.
+- **Inline** - Leave `title` null to preview a float as the slider moves.
+- **Expandable** - Set `title` to group settings into one row with an inline preview and a full panel.
+- **Panel only** - Register an action ID without confirmation to open the panel on activation.
 
-Registering a preview against a schema action ID with no confirmation opens the panel only when the action is activated. A grid opened directly by an action displays `panel.status` in the footer, with Cancel during `pickerBusy` and Done when complete. Closing the panel ends the preview.
+Your provider saves edits. Discard unsaved changes when the panel closes and detach models when `root` is null.
 
-To add a thumbnail picker, set `panel.picker.present` and make the first control an action with the current choice in its value. Return that choice in slot zero, or up to twelve choices and zero to two tabs while open. Leave tabs empty for a single list. Keep command IDs stable across pages. Attach only visible models and position them in `view.placeThumbnail` using the supplied world centre, diameter and camera right vector. For a cached thumbnail set `panel.images[slot]` to a Data-relative DDS path and mark the choice ready. If loading fails, `input.failedImage` identifies the choice by command ID so its provider can fall back to a model. Set `panel.pickerAction` to offer an optional action above the grid. Its value shows progress. Set `panel.pickerBusy` during longer tasks to restrict input to that action and Back. The v2 through v4 exports remain available.
+See [PlayerPreviewAPI.h](../src/Menu/PlayerPreviewAPI.h) for camera, controls and thumbnail pickers.
 
 ## Settings and hotkeys
 
