@@ -78,6 +78,7 @@ package
         private var appearance:Object;
         private var paletteBackground:Sprite = new Sprite();
         private var playerWindow:Sprite = new Sprite();
+        private var playerHint:TextField;
         private var playerPanel:PlayerViewPanel;
         private var hiddenForPanel:Array = [];
         private var playerRequested:Boolean;
@@ -229,10 +230,10 @@ package
             playerWindow.graphics.beginFill(0x08151C, 0.88);
             playerWindow.graphics.drawRect(0, 536, MenuStyle.DETAIL_WIDTH, 42);
             playerWindow.graphics.endFill();
-            var controls:TextField = MenuStyle.field(tr("preview.playerControls"), 8, 543,
+            playerHint = MenuStyle.field(tr("preview.playerControls"), 8, 543,
                 MenuStyle.DETAIL_WIDTH - 16, 34, MenuStyle.SMALL_SIZE, 0xFFFFFF);
-            MenuStyle.align(controls, "center");
-            playerWindow.addChild(controls);
+            MenuStyle.align(playerHint, "center");
+            playerWindow.addChild(playerHint);
             playerWindow.addEventListener(MouseEvent.MOUSE_DOWN, beginOrbit);
             playerWindow.addEventListener(MouseEvent.MOUSE_WHEEL, zoomPlayer);
             addChild(playerWindow);
@@ -1344,7 +1345,10 @@ package
                     orbit += (mouseX - dragStart) * 0.01;
                     dragStart = mouseX;
                 }
-                ready = BGSCodeObj.playerView(row.mod, row.key, row.type == "float" ? Number(row.value) : 0, orbit, zoom);
+                var viewState:int = int(BGSCodeObj.playerView(row.mod, row.key, row.type == "float" ? Number(row.value) : 0, orbit, zoom));
+                ready = viewState != 0;
+                var hint:String = viewState == 2 ? (row.type == "action" ? tr("preview.openGamepad") : "") : tr("preview.playerControls");
+                if (playerHint.text != hint) MenuStyle.fit(playerHint,hint);
             } else if (playerRequested) {
                 BGSCodeObj.playerView();
                 playerRequested = false;

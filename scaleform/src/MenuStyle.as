@@ -84,6 +84,11 @@ package
             var format:TextFormat = field.defaultTextFormat; format.align = alignment;
             field.defaultTextFormat = format; field.setTextFormat(format);
         }
+        public static function centerLabel(field:TextField, height:Number):void
+        {
+            // The text starts two pixels inside a Scaleform text field.
+            field.y = Math.round((height - field.textHeight) / 2) - 2;
+        }
         private static function fits(field:TextField, maxHeight:Number):Boolean
         {
             return maxHeight ? field.textHeight <= maxHeight : field.textWidth <= field.width - 6;

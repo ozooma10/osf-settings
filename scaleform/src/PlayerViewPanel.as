@@ -21,7 +21,9 @@ package
         private var row:Object;
         private var palette:MenuPalette;
         private var subject:TextField, detail:TextField, status:TextField, help:TextField;
-        private var rowGuide:Sprite;
+        private var legend:TextField;
+        private var gamepad:Boolean;
+        private var providerHelp:String;
         private var viewport:Sprite = new Sprite();
         private var marker:Sprite = new Sprite();
         private var entries:Array = [];
@@ -70,6 +72,7 @@ package
         {
             palette = MenuPalette.active;
             row = source; selected = 0; acceptBlocked = heldAccept;
+            gamepad = false; providerHelp = "";
             yaw = orbit; magnification = zoom;
             waiting = closeRequested = false; deltaX = deltaY = 0; held = ""; controls = []; commands = [];
             if (grid) grid.dispose();
@@ -107,14 +110,7 @@ package
             detail = field(this,"",876,54,920,MenuStyle.BODY_SIZE,palette.muted);
             status = field(this,"",124,VIEW_TOP,704,MenuStyle.BODY_SIZE,palette.accent);
             help = field(this,"",876,972,920,MenuStyle.BODY_SIZE,palette.text,true);
-            var legend:TextField = field(this,"",876,1016,920,MenuStyle.SMALL_SIZE,palette.muted,true);
-            setLabel(legend,tr("preview.panelControls"));
-
-            rowGuide = new Sprite();
-            rowGuide.visible = false;
-            addChild(rowGuide);
-            setLabel(field(rowGuide,"",350,972,478,MenuStyle.BODY_SIZE,palette.text),tr("preview.rowInput"));
-            setLabel(field(rowGuide,"",350,1016,478,MenuStyle.SMALL_SIZE,palette.muted),tr("preview.rowControls"));
+            legend = field(this,"",876,1016,920,MenuStyle.SMALL_SIZE,palette.muted,true);
 
             var textTop:int = (ROW_HEIGHT - MenuStyle.BODY_SIZE - 8) / 2;
             for (var i:int = 0; i < 8; ++i) {
@@ -137,7 +133,7 @@ package
             backButton = new Sprite();
             backButton.x = 124; backButton.y = 976; backButton.mouseChildren = false; backButton.buttonMode = true;
             box(backButton,0,0,195,56,palette.row);
-            field(backButton,tr("buttons.back"),0,10,195,MenuStyle.BODY_SIZE,palette.text,true);
+            MenuStyle.centerLabel(field(backButton,tr("buttons.back"),0,0,195,MenuStyle.BODY_SIZE,palette.text,true),56);
             backButton.addEventListener(MouseEvent.CLICK, backClick);
             addChild(backButton);
             viewport = new Sprite(); viewport.name = "playerViewViewport"; viewport.x = 876; viewport.y = VIEW_TOP;
@@ -287,7 +283,6 @@ package
                     top += (selector && i == 0 ? 124 : ROW_HEIGHT) + ROW_GAP;
                 }
             }
-            rowGuide.visible = split > (selector ? 1 : 0);
         }
 
         private function paint():void
@@ -346,7 +341,7 @@ package
                 grid = new PlayerViewPicker(requestChoice);
                 addChild(grid);
             }
-            grid.update(data,heading);
+            grid.update(data,heading,gamepad);
         }
 
         CONFIG::testHarness {
@@ -400,6 +395,14 @@ package
             deltaX = deltaY = 0;
             waiting = result && result.busy;
             if (closeRequested && !waiting && !commands.length) { close(); return; }
+            // Device changes can arrive without any new provider labels or values.
+            if (result && (result.controls || gamepad != Boolean(result.gamepad))) {
+                gamepad = Boolean(result.gamepad);
+                if (result.controls) providerHelp = result.help;
+                setLabel(help,gamepad && result.marker ? tr("preview.stickMove") : providerHelp);
+                setLabel(legend,tr(gamepad ? "preview.padCamera" : "preview.playerControls"));
+                if (grid && !result.controls) grid.updateHint(gamepad);
+            }
             if (!result || !result.ready) {
                 if (result && result.failed) setLabel(status,tr("preview.panelUnavailable"));
                 return;
@@ -435,7 +438,7 @@ package
                 restore = true;
             }
             setLabel(subject,result.subject); setLabel(detail,result.detail);
-            setLabel(status,result.status); setLabel(help,result.help);
+            setLabel(status,result.status);
             var next:Array = result.controls;
             layoutControls(next);
             var changed:Boolean = restore || next.length != controls.length;

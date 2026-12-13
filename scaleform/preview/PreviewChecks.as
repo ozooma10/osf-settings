@@ -70,6 +70,7 @@ package
         private var viewExpanded:Boolean;
         private var viewYaw:Number, viewZoom:Number, startYaw:Number, startZoom:Number;
         private var viewDX:Number = 0, viewDY:Number = 0;
+        private var viewGamepad:Boolean, viewUnchanged:Boolean;
 
         private var simpleGrid:Boolean = true;
         private var pickerOpen:Boolean, pickerWorking:Boolean;
@@ -130,7 +131,7 @@ package
             if (screen.indexOf("setting-preview") == 0) return 370;
             if (screen.indexOf("home") == 0) return 54;
             if (screen == "action-confirmation" || screen == "mixed-controls") return 71;
-            if (screen == "player-preview" || screen == "player-picker") return 71;
+            if (screen == "player-preview" || screen == "player-picker" || screen == "player-gamepad") return 71;
             if (screen == "native-controls" || screen == "numeric-input") return 200;
             if (screen == "mod-page-interfaces") return 222;
             if (screen.indexOf("key-") == 0) return 10;
@@ -978,17 +979,20 @@ package
                     userEvent("Right"); userEvent("Accept"); break;
                 case 77:
                     require(!list.disableInput && list.selectedEntry.row.key == "resetIndex" && list.selectedEntry.row.actionState == "Completed", "confirmed inline action completes");
-                    if (requestedScreen == "player-preview" || requestedScreen == "player-picker") {
+                    if (requestedScreen == "player-preview" || requestedScreen == "player-picker" || requestedScreen == "player-gamepad") {
                         Object(menu).BGSCodeObj.playerView = function(...args):* {
                             viewExpanded = args.length == 8;
-                            if (!viewExpanded) return args.length == 5;
+                            if (!viewExpanded) return args.length == 5 ? (viewGamepad ? 2 : 1) : 0;
                             if (args[5]) viewCommand = args[5];
                             viewYaw = args[3]; viewZoom = args[4]; viewDX += args[6]; viewDY += args[7];
-                            return {ready:true, mx:1336, my:347, subject:"Booker's Spacesuit", detail:"Preview only",picker:pickerMock(args[5]),
+                            if (viewUnchanged) return {ready:true, mx:1336, my:347, gamepad:viewGamepad, marker:!pickerOpen};
+                            var choices:Object = pickerMock(args[5]);
+                            return {ready:true, mx:1336, my:347, gamepad:viewGamepad, marker:!pickerOpen,
+                                subject:"Booker's Spacesuit", detail:"Preview only",picker:choices,
                                 status:"Your suit default", help:"Drag the ring to move the clip.",
                                 controls:[
                                 {label:"Choose helmet",value:samples[pickerChoice],primary:20,secondary:0,enabled:true},
-                                {label:"Along belt",value:"-500 mm",primary:3,secondary:4,enabled:true},
+                                {label:"Horizontal position",value:"-500 mm",primary:3,secondary:4,enabled:true},
                                 {label:"Height",value:"+125 mm",primary:5,secondary:6,enabled:true},
                                 {label:"Suit clearance",value:"0 mm",primary:7,secondary:8,enabled:true},
                                 {label:"Save as suit default",value:"",primary:9,secondary:0,enabled:true},
@@ -1028,11 +1032,11 @@ package
                     viewArea.dispatchEvent(new MouseEvent(MouseEvent.MOUSE_MOVE,true,false,240,110));
                     var viewPanel:DisplayObjectContainer = findNamed(menu,"playerViewPanel") as DisplayObjectContainer;
                     var viewStatus:DisplayObject = findText(viewPanel,"Your suit default");
-                    var rowHint:TextField = findText(viewPanel,"Up/Down to select    •    Left/Right to adjust");
-                    var cameraHint:TextField = findText(viewPanel,"Drag or use LB/RB to rotate    •    Scroll or use X/Y to zoom");
-                    require(rowHint && rowHint.getBounds(viewPanel).right <= viewArea.x &&
-                        cameraHint && cameraHint.getBounds(viewPanel).left >= viewArea.x,
-                        "row and camera instructions fit under their own columns");
+                    require(findText(viewPanel,"Horizontal position") && !findText(viewPanel,"Arrow keys",true) &&
+                        !findText(viewPanel,"D-pad",true), "the horizontal label fits and row instructions are absent");
+                    require(findText(viewPanel,"Drag to rotate    •    Scroll to zoom") && !findText(viewPanel,"LB/RB",true),
+                        "mouse controls appear without controller hints");
+                    checkBackLabel(viewPanel);
                     require(findText(viewPanel,"-500 mm") && findText(viewPanel,"+125 mm") && findText(viewPanel,"0 mm"),
                         "signed offsets and units fit in the value column");
                     require(viewPanel.getChildByName("0").y == viewArea.y, "first control aligns with the top of the preview");
@@ -1051,10 +1055,15 @@ package
                     require(Math.abs(viewDX*920-15) < 0.1 && Math.abs(viewDY*920+20) < 0.1,
                         "short ring drags reach the provider independently of camera motion");
                     startYaw = viewYaw; startZoom = viewZoom;
+                    viewGamepad = viewUnchanged = true;
                     userEvent("Right"); step = 609; break;
                 case 609:
                     require(viewCommand == 4 && viewYaw == startYaw && viewZoom == startZoom,
                         "Right increments the selected value without changing the camera");
+                    require(findText(menu,"Move the ring with the right stick.") && findText(menu,"LB/RB to rotate    •    X/Y to zoom") &&
+                        !findText(menu,"Drag",true), "controller hints replace mouse hints even with unchanged values");
+                    if (requestedScreen == "player-gamepad") { capture("player-gamepad"); break; }
+                    viewUnchanged = false;
                     userEvent("LShoulder"); userEvent("XButton"); step = 608; break;
                 case 608:
                     require(viewYaw < startYaw && viewZoom < startZoom, "controller rotates left and zooms out");
@@ -1071,15 +1080,18 @@ package
                     require(!viewExpanded && !list.disableInput && !findNamed(menu,"playerViewPanel").visible &&
                         findNamed(menu,"settingsDetails").visible,
                         "closing the player view restores the settings list");
+                    require(findText(menu,"Press A to open") != null, "inline preview switches to the controller prompt");
                     userEvent("Accept"); break;
                 case 606:
                     require(viewExpanded && list.disableInput, "player preview can be reopened");
+                    viewGamepad = false;
                     (findNamed(menu,"playerViewPanel") as DisplayObjectContainer).getChildByName("0").dispatchEvent(
                         new MouseEvent(MouseEvent.CLICK,true,false,52,55));
                     step = 610; break;
                 case 610:
                     require(pickerOpen && findNamed(menu,"playerViewPicker") && !findNamed(menu,"playerViewViewport").visible,
                         "clicking the thumbnail opens Inventory without the editor underneath");
+                    checkBackLabel(findNamed(menu,"playerViewPicker") as DisplayObjectContainer);
                     require(!findNamed(menu,"tab0").visible && !findNamed(menu,"gridAction").visible &&
                         !findNamed(menu,"next").visible && !findNamed(menu,"prev").visible &&
                         findNamed(menu,"choice0").scaleX > 1 && !findNamed(menu,"choice2").visible,
@@ -1087,7 +1099,14 @@ package
                     if (requestedScreen == "player-picker") { capture("player-picker"); break; }
                     simpleGrid = false; step = 624; break;
                 case 624:
-                    require(findText(menu,"Rebuild thumbnail cache"),"providers can still supply an optional grid action");
+                    require(findText(menu,"Rebuild thumbnail cache") != null,"providers can still supply an optional grid action");
+                    require(findText(menu,"Click to preview",true) != null, "picker shows mouse hints");
+                    viewGamepad = viewUnchanged = true;
+                    step = 625; break;
+                case 625:
+                    require(findText(menu,"A to preview",true) && !findText(menu,"Click to preview",true),
+                        "picker updates controller hints without a page change");
+                    viewUnchanged = false;
                     userEvent("Up"); userEvent("Accept"); step = 621; break;
                 case 621:
                     require(pickerWorking && findText(menu,"Cancel rebuild") && !Object(findNamed(menu,"choice0")).mouseEnabled,
@@ -1131,6 +1150,10 @@ package
                 case 620:
                     require(!pickerOpen && pickerChoice == 5 && viewExpanded && !findNamed(menu,"playerViewPicker"),
                         "Back leaves the picker without changing helmet or closing the editor");
+                    viewGamepad = false; viewUnchanged = true; step = 626; break;
+                case 626:
+                    require(findText(menu,"Drag the ring to move the clip.") && !findText(menu,"right stick",true),
+                        "returning to mouse restores the original ring hint without a provider refresh");
                     capture("player-preview"); break;
                 case 200:
                     findNamed(menu,"Advanced").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
@@ -2244,6 +2267,12 @@ package
                 if ("RefreshButtons" in child) return findText(child as DisplayObjectContainer, text) != null;
             }
             return false;
+        }
+        private function checkBackLabel(container:DisplayObjectContainer):void
+        {
+            var button:TextField = findText(container,"BACK");
+            require(button && Math.abs(button.y + 2 + button.textHeight / 2 - 28) <= 0.5,
+                "Back label is vertically centered in " + container.name);
         }
         private function findText(container:DisplayObjectContainer, text:String, substring:Boolean = false):TextField
         {

@@ -40,7 +40,7 @@ package
                 tiles.push({clip:tile, image:new PlayerViewImage(tile,114.5,4,180), label:label(tile,"",9,195,391,MenuStyle.BODY_SIZE,palette.text,true),
                     state:label(tile,"",10,77,389,MenuStyle.BODY_SIZE,palette.muted,true)});
             }
-            backLabel = label(button("back",124,976,195,56),"",4,11,187,MenuStyle.BODY_SIZE,palette.text,true);
+            backLabel = label(button("back",124,976,195,56),"",4,0,187,MenuStyle.BODY_SIZE,palette.text,true);
             nameLine = label(this,"",355,964,1441,MenuStyle.BODY_SIZE,palette.text);
             hint = label(this,"",355,1008,1441,MenuStyle.SMALL_SIZE,palette.muted);
             addEventListener(MouseEvent.MOUSE_WHEEL, wheel);
@@ -97,7 +97,17 @@ package
             }
         }
 
-        public function update(data:Object, heading:String):void
+        public function updateHint(gamepad:Boolean):void
+        {
+            var text:String = "";
+            if (!page.standalone) {
+                if (page.tabs.length) text = tr(gamepad ? "preview.padPicker" : "preview.pickerControls");
+                else if (page.pages > 1) text = tr(gamepad ? "preview.padPages" : "preview.pageControls");
+            }
+            MenuStyle.fit(hint,text);
+            nameLine.y = hint.text.length ? 964 : 985;
+        }
+        public function update(data:Object, heading:String, gamepad:Boolean):void
         {
             var changed:Boolean = !page || (!page.actionBusy && !data.actionBusy &&
                 (page.page != data.page || page.activeTab != data.activeTab));
@@ -110,10 +120,9 @@ package
             title.width = simple ? 1280 : 860;
             MenuStyle.fit(title,heading);
             MenuStyle.fit(backLabel,tr(page.standalone ? (page.actionBusy ? "buttons.cancel" : "buttons.done") : "buttons.back"));
+            MenuStyle.centerLabel(backLabel,56);
             prev.visible = next.visible = counter.visible = !page.standalone && page.pages > 1;
-            MenuStyle.fit(hint,page.standalone || (simple && page.pages <= 1) ? "" :
-                tr(simple ? "preview.pageControls" : "preview.pickerControls"));
-            nameLine.y = hint.text.length ? 964 : 985;
+            updateHint(gamepad);
             if (changed) {
                 focus = 0;
                 for (var i:int = 0; i < page.choices.length; ++i)
