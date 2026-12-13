@@ -1,4 +1,5 @@
 #include "Core/Plugin.h"
+#include "Menu/PlayerPreview.h"
 
 SFSE_PLUGIN_PRELOAD(const SFSE::PreLoadInterface* a_sfse)
 {
@@ -9,5 +10,6 @@ SFSE_PLUGIN_PRELOAD(const SFSE::PreLoadInterface* a_sfse)
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse)
 {
 	SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512, .hook = false });
+	OSFSettings::PlayerPreview::EnableForRuntime(a_sfse->RuntimeVersion());
 	return OSFSettings::Plugin::OnLoad();
 }

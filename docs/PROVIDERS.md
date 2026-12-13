@@ -1,5 +1,17 @@
 # Runtime settings providers
 
+## Experimental player preview
+
+The Steam 1.16.244 build exposes `OSFSettings_RegisterPlayerPreview5` via [PlayerPreviewAPI.h](../src/Menu/PlayerPreviewAPI.h). Resolve it at PostLoad and keep the ordinary schema usable if registration fails. An inline provider receives the current float draft. A provider with a title combines the supplied keys into one action with an inline preview and an expanded panel.
+
+The menu hosts a private player model, camera and optional draggable marker. Return the camera focus and width in metres. Supply up to eight controls with positive command IDs. An action uses the primary ID, a stepper uses both. Drag deltas are fractions of the preview width. The provider owns edits, persistence and any attached models. Drop drafts when leaving the expanded view and detach models on the final null-root call. The callback runs on the menu tick.
+
+Registering a preview against a schema action ID with no confirmation opens the panel only when the action is activated. A grid opened directly by an action displays `panel.status` in the footer, with Cancel during `pickerBusy` and Done when complete. Closing the panel ends the preview.
+
+To add a thumbnail picker, set `panel.picker.present` and make the first control an action with the current choice in its value. Return that choice in slot zero, or up to twelve choices and zero to two tabs while open. Leave tabs empty for a single list. Keep command IDs stable across pages. Attach only visible models and position them in `view.placeThumbnail` using the supplied world centre, diameter and camera right vector. For a cached thumbnail set `panel.images[slot]` to a Data-relative DDS path and mark the choice ready. If loading fails, `input.failedImage` identifies the choice by command ID so its provider can fall back to a model. Set `panel.pickerAction` to offer an optional action above the grid. Its value shows progress. Set `panel.pickerBusy` during longer tasks to restrict input to that action and Back. The v2 through v4 exports remain available.
+
+## Settings and hotkeys
+
 Include [OSFSettings_Providers.h](../sdk/OSFSettings_Providers.h) and initialize an `OSFSettings::API::Providers::Client` (providers ABI 1.0) at SFSE `kPostLoad` or later. This optional service registers runtime definitions with caller-owned persistence while keeping editing, validation, notifications, and typed reads in OSF Settings.
 
 `Register(mod, schemaJson, valuesJson, save, context, &registration)` accepts the normal schema and a flat initial value object. Missing values use defaults. Key setting values are VK integers. Only value settings belong in a provider; use the existing APIs for actions, launchers, and ControlMap hotkeys.

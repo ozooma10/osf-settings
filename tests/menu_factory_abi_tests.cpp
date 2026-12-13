@@ -206,6 +206,37 @@ int main()
     try {
         ResetMenuMap();
 
+        using OSFSettings::PlayerPreview;
+        using namespace OSFSettings::Preview;
+        using OSFSettings::OSFSettings_RegisterPlayerPreview2;
+        const auto frame = +[](void*, const char*, const Input*, View*, Panel*) noexcept { return true; };
+        const char* keys[] = { "first", "second" };
+        const Provider panel{ frame, 5, "Adjust", "Preview" };
+        PlayerPreview::EnableForRuntime(REL::Version(1, 16, 242, 0));
+        check(!OSFSettings_RegisterPlayerPreview2("mod", keys, 2, &panel), "unsupported runtime rejected");
+        PlayerPreview::EnableForRuntime(REL::Version(1, 16, 244, 0));
+        check(!OSFSettings_RegisterPlayerPreview2("mod", keys, 2, nullptr), "null provider rejected");
+        check(OSFSettings_RegisterPlayerPreview2("mod", keys, 2, &panel), "v2 preview still registers");
+        check(OSFSettings::OSFSettings_RegisterPlayerPreview3("catalog", keys, 2, &panel), "v3 picker registers");
+        check(!OSFSettings_RegisterPlayerPreview2("mod", keys, 2, &panel), "duplicate registration rejected");
+        check(PlayerPreview::Find("mod", "first") && !PlayerPreview::Find("mod", "first")->folded &&
+            PlayerPreview::Find("mod", "second")->folded, "expanded preview combines related keys");
+        check(!PlayerPreview::Find("other", "first"), "other mod isolated");
+        const Provider inlineView{ frame, 7 };
+        check(OSFSettings_RegisterPlayerPreview2("inline", keys, 2, &inlineView) &&
+            !PlayerPreview::Find("inline", "second")->folded, "inline rows stay independent");
+        unsigned frames{};
+        for (unsigned i = 0; i < 11; ++i) check(!SkeletonReady(2, true, frames), "wait for a stable skeleton");
+        check(SkeletonReady(2, true, frames), "reopened preview accepts a loaded skeleton in state two");
+        check(!SkeletonReady(2, false, frames) && frames == 0, "missing hips resets readiness");
+        OSFSettings::Preview::MenuApparel apparel{};
+        check(!apparel.Request(5), "new menu actor waits for native outfit visibility");
+        check(apparel.visible == 0 && apparel.requested == 0x05, "request suit and pack without faking visibility");
+        apparel.visible = apparel.requested;
+        check(apparel.Request(5), "ready after native outfit update");
+        apparel.visible = apparel.requested = 0x07;
+        check(!apparel.Request(5) && apparel.requested == 0x05, "keep the worn helmet off the preview head");
+
         // 1. OSFSettingsMenu::Register() calls 5-arg UI::RegisterMenu and registers OSFSettingsMenu::Create.
         check(OSFSettings::OSFSettingsMenu::Register(), "OSFSettingsMenu::Register() succeeds");
         check(g_registerCalls == 1, "UI::RegisterMenu invoked once");

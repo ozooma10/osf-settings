@@ -6,6 +6,7 @@
 #include "Input/NativeBindingEditor.h"
 #include "Input/BindingSnapshot.h"
 #include "Launcher/LauncherService.h"
+#include "Menu/PlayerPreview.h"
 
 namespace OSFSettings
 {
@@ -23,6 +24,7 @@ namespace OSFSettings
             return RE::BSEventNotifyControl::kContinue;
         }
         void PostCreate() override;
+        void Unk_0B() override { m_preview.Tick(*this); }
         bool UseEventDispatcher() override { return true; }
         void MapCodeObjectFunctions() override;
         void Call(const RE::Scaleform::GFx::FunctionHandler::Params& params) noexcept override;
@@ -53,6 +55,7 @@ namespace OSFSettings
         std::optional<PendingLaunch> m_launch;
         std::optional<MenuPage> m_currentPage;
         KeyCapture m_capture;
+        PlayerPreview m_preview;
         NativeBindingEditor m_bindingEditor;
         std::shared_ptr<BindingSnapshot> m_bindings = std::make_shared<BindingSnapshot>();
         std::shared_ptr<std::atomic_uint32_t> m_textRequests = std::make_shared<std::atomic_uint32_t>();
