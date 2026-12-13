@@ -31,24 +31,29 @@ namespace OSFSettings::Preview
         int failedImage{}; // choice command whose DDS failed to load, or zero
     };
 
+    // The host compares Panel bytewise. Keep alignment gaps initialized.
     struct Control
     {
         char label[112]{}, value[96]{};
         int primary{}, secondary{}; // button, or decrement/increment when secondary is set
         bool enabled{};
+        std::uint8_t reserved[3]{};
     };
 
     struct Choice
     {
         char label[192]{};
         char image[257]{}; // Optional Data-relative DDS path.
+        std::uint8_t reserved[3]{};
         int command{};
         bool selected{}, ready{}, failed{};
+        std::uint8_t tail{};
     };
 
     struct Picker
     {
         bool open{}, busy{};
+        std::uint8_t reserved[2]{};
         int page{}, pages{}, previous{}, next{}, close{};
         Choice choices[12]{};
 

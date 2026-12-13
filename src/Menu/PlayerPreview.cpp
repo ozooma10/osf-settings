@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 
 namespace OSFSettings
 {
@@ -424,6 +425,8 @@ namespace OSFSettings
         std::scoped_lock lock(m_selectionLock);
         if (m_selection.generation == selection.generation) {
             result.busy = !m_events.empty();
+            static_assert(std::has_unique_object_representations_v<Preview::Panel>,
+                "Panel must have no implicit padding for bytewise change detection");
             result.changed = !m_result.ready || m_result.changed ||
                 std::memcmp(&result.panel, &m_result.panel, sizeof(result.panel)) != 0;
             m_result = result;
