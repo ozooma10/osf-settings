@@ -219,8 +219,12 @@ int main()
         check(!OSFSettings_RegisterPlayerPreview("mod", keys, 2, nullptr), "null provider rejected");
         check(OSFSettings_RegisterPlayerPreview("mod", keys, 2, &panel), "editor registers");
         check(!OSFSettings_RegisterPlayerPreview("mod", keys, 2, &panel), "duplicate registration rejected");
-        check(PlayerPreview::Find("mod", "first") && !PlayerPreview::Find("mod", "first")->folded &&
-            PlayerPreview::Find("mod", "second")->folded, "expanded preview combines related keys");
+        const auto* editor = PlayerPreview::Find("mod", "first");
+        check(editor && editor == PlayerPreview::Find("mod", "second") && editor->keys.front() == "first",
+            "related settings share one preview under the first key");
+        const char* repeated[]{ "third", "third" };
+        check(!OSFSettings_RegisterPlayerPreview("mod", repeated, 2, &panel) && !PlayerPreview::Find("mod", "third"),
+            "duplicate keys leave no partial registration");
         check(!PlayerPreview::Find("other", "first"), "other mod isolated");
         const Provider maintenance{ frame, 5 };
         check(!OSFSettings_RegisterPlayerPreview("catalog", keys, 2, &maintenance), "standalone action needs one key");

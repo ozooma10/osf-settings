@@ -17,14 +17,14 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 
 namespace OSFSettings
 {
     namespace
     {
         bool supported{};
-        std::map<std::pair<std::string, std::string>, Preview::Row> rows;
+        // One stable address per preview, including all settings grouped into its row.
+        std::deque<Preview::Row> rows;
 
         // MenuPaperDoll / BSMenu3D layouts from Xenobiology's CreatureStage (Steam 1.16.244).
         // Leave CreateMenuActor and CopyPlayerInventory entirely to the game.
@@ -82,7 +82,7 @@ namespace OSFSettings
             // Match the opening in the ShowAll 1920x1080 movie.
             const float unit = std::min(tx / 960.F, ty / 540.F);
             const auto& picker = result.panel.picker;
-            const bool grid = input.expanded && picker.present && picker.open;
+            const bool grid = input.expanded && picker.open;
             const float width = input.expanded ? 920.F : 464.F;
             const float centerX = grid ? 960.F : input.expanded ? 1336.F : 1656.F;
             const float centerY = grid ? 540.F : input.expanded ? 528.F : 643.F;
@@ -96,13 +96,13 @@ namespace OSFSettings
             if (grid) focus = focus - right * 0.94F + up * 0.24F;
             const auto pos = focus - (forward + right * ((centerX - 960.F) * unit) - up * ((centerY - 540.F) * unit)) * distance;
             if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) return false;
-            if (input.expanded && picker.present && view.placeThumbnail) {
+            if (input.expanded && picker.Visible() && view.placeThumbnail) {
                 // Match the transparent apertures in PlayerViewPanel and PlayerViewPicker.
                 // Keep the small selector in front of the doll even at high zoom.
                 const auto layout = Preview::Layout(result.panel);
                 const float depth = grid ? distance : std::min(0.55F, distance * 0.45F);
                 for (unsigned i = 0; i < (grid ? 12u : 1u); ++i) {
-                    if (!picker.choices[i].ready || result.panel.images[i][0]) continue;
+                    if (!picker.choices[i].ready || picker.choices[i].image[0]) continue;
                     const float x = grid ? layout.CenterX(i) : 192.F;
                     const float y = grid ? layout.CenterY(i) : 178.F;
                     const auto center = pos + (forward + right * ((x - 960.F) * unit) - up * ((y - 540.F) * unit)) * depth;
@@ -163,15 +163,15 @@ namespace OSFSettings
             (count > 1 && (!provider->title || !*provider->title)) ||
             !provider->frame || provider->apparelMask > 31) return false;
         try {
-            decltype(rows) additions;
+            Preview::Row row{ provider->frame, provider->apparelMask, provider->title ? provider->title : "",
+                provider->hint ? provider->hint : "", mod, {} };
             for (std::uint32_t i = 0; i < count; ++i) {
-                if (!keys[i] || !*keys[i] || PlayerPreview::Find(mod, keys[i])) return false;
-                Preview::Row row{ provider->frame, provider->apparelMask, provider->title ? provider->title : "",
-                    provider->hint ? provider->hint : "" };
-                row.folded = i != 0;
-                if (!additions.emplace(std::make_pair(mod, keys[i]), std::move(row)).second) return false;
+                const auto* key = keys[i];
+                if (!key || !*key || PlayerPreview::Find(row.mod, key) || std::ranges::contains(row.keys, key))
+                    return false;
+                row.keys.emplace_back(key);
             }
-            rows.merge(additions);
+            rows.push_back(std::move(row));
             return true;
         } catch (...) {
             return false;
@@ -180,8 +180,9 @@ namespace OSFSettings
 
     const Preview::Row* PlayerPreview::Find(const std::string& mod, const std::string& key)
     {
-        const auto row = rows.find({ mod, key });
-        return row == rows.end() ? nullptr : &row->second;
+        for (const auto& row : rows)
+            if (row.mod == mod && std::ranges::contains(row.keys, key)) return &row;
+        return nullptr;
     }
 
     bool Preview::PanelInput::Observe(const RE::InputEvent& event, bool canMove, Clock::time_point now)
@@ -243,7 +244,7 @@ namespace OSFSettings
         return m_controls.Observe(event, m_result.marker, Preview::PanelInput::Clock::now());
     }
 
-    Preview::Result PlayerPreview::Select(std::string mod, std::string key, Preview::Input input)
+    Preview::Result PlayerPreview::Select(const std::string& mod, const std::string& key, Preview::Input input)
     {
         const auto* row = Find(mod, key);
         std::scoped_lock lock(m_selectionLock);
@@ -264,7 +265,7 @@ namespace OSFSettings
         }
         input.command = 0;
         input.dx = input.dy = 0;
-        m_selection = { row, std::move(key), input, m_selection.generation };
+        m_selection = { row, input, m_selection.generation };
         auto result = m_result;
         result.gamepad = m_controls.Gamepad();
         m_result.changed = false;
@@ -345,7 +346,7 @@ namespace OSFSettings
             create(memory, record, nullptr, &desc, std::uint8_t{});
             m_doll = static_cast<Doll*>(memory);
             m_active = selection.row->frame;
-            REX::INFO("[PlayerPreview] started for {}", selection.key);
+            REX::INFO("[PlayerPreview] started for {}", selection.row->keys.front());
         }
         static REL::Relocation<void (*)(Doll*)> update{ REL::ID(91213) };
         update(m_doll);

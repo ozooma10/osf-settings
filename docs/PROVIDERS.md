@@ -9,7 +9,7 @@ On Steam 1.16.244, register with `OSFSettings_RegisterPlayerPreview` at PostLoad
 
 Your provider saves edits. Discard unsaved changes when the panel closes and detach models when `root` is null.
 
-See [PlayerPreviewAPI.h](../src/Menu/PlayerPreviewAPI.h) for camera, controls and thumbnail pickers.
+See [OSFSettings_PlayerPreview.h](../sdk/OSFSettings_PlayerPreview.h) for camera, controls and thumbnail pickers.
 
 ## Settings and hotkeys
 

@@ -41,16 +41,19 @@ namespace OSFSettings::Preview
     struct Choice
     {
         char label[192]{};
+        char image[257]{}; // Optional Data-relative DDS path.
         int command{};
         bool selected{}, ready{}, failed{};
     };
 
     struct Picker
     {
-        // The first control becomes a thumbnail selector when present.
-        bool present{}, open{};
+        bool open{}, busy{};
         int page{}, pages{}, previous{}, next{}, close{};
         Choice choices[12]{};
+
+        // An empty grid still shows rebuild status. A closed picker needs a selected card.
+        bool Visible() const { return open || choices[0].label[0]; }
     };
 
     struct Panel
@@ -58,10 +61,6 @@ namespace OSFSettings::Preview
         char subject[192]{}, detail[192]{}, status[224]{}, help[160]{};
         Control controls[8]{};
         Picker picker{};
-        // Optional Data-relative DDS paths, indexed like picker.choices.
-        char images[12][257]{};
-        // Show Cancel while the standalone grid is working, then Done.
-        bool pickerBusy{};
     };
 
     // Shared 1920x1080 stage geometry for the movie, camera and tile captures.

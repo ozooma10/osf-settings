@@ -327,7 +327,7 @@ namespace OSFSettings
             }
             out.SetMember("controls", list);
             const auto& picker = panel.picker;
-            if (picker.present) {
+            if (picker.Visible()) {
                 Value data, choices;
                 root->CreateObject(&data);
                 data.SetMember("open", Value(picker.open));
@@ -336,7 +336,7 @@ namespace OSFSettings
                 data.SetMember("previous", Value(double(picker.previous)));
                 data.SetMember("next", Value(double(picker.next)));
                 data.SetMember("close", Value(double(picker.close)));
-                data.SetMember("busy", Value(panel.pickerBusy));
+                data.SetMember("busy", Value(picker.busy));
                 if (picker.open) {
                     const auto layout = Preview::Layout(panel);
                     data.SetMember("columns", Value(double(layout.columns)));
@@ -355,7 +355,7 @@ namespace OSFSettings
                     item.SetMember("selected", Value(choice.selected));
                     item.SetMember("ready", Value(choice.ready));
                     item.SetMember("failed", Value(choice.failed));
-                    const auto& path = panel.images[&choice - picker.choices];
+                    const auto& path = choice.image;
                     if (*path) {
                         if (const auto image = NormalizePreviewPath(std::string_view(path, strnlen(path, sizeof(path)))))
                             Text(item, "image", *image);
@@ -935,7 +935,7 @@ namespace OSFSettings
                         if (value == values.end()) continue;
                         auto row = modRow(schema, group, heading, setting.key, setting.label);
                         if (const auto* preview = PlayerPreview::Find(schema.id, setting.key); preview && !preview->title.empty()) {
-                            if (preview->folded) continue;
+                            if (setting.key != preview->keys.front()) continue;
                             row.SetMember("playerView", RE::Scaleform::GFx::Value(true));
                             Text(row, "title", preview->title);
                             Text(row, "type", "action");

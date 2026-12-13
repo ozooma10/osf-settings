@@ -1,10 +1,12 @@
 #pragma once
 
-#include "Menu/PlayerPreviewAPI.h"
+#include "../../sdk/OSFSettings_PlayerPreview.h"
 #include "RE/B/BSFixedString.h"
 #include <chrono>
 #include <deque>
 #include <mutex>
+#include <string>
+#include <vector>
 
 namespace RE { class IMenu; class InputEvent; }
 
@@ -31,7 +33,8 @@ namespace OSFSettings
             Frame frame{};
             std::uint32_t apparelMask{};
             std::string title, hint;
-            bool folded{};
+            std::string mod;
+            std::vector<std::string> keys;
         };
 
         struct Result
@@ -75,7 +78,7 @@ namespace OSFSettings
         static void EnableForRuntime(const REL::Version& version);
         static const Preview::Row* Find(const std::string& mod, const std::string& key);
         bool ObserveInput(const RE::InputEvent& event);
-        Preview::Result Select(std::string mod, std::string key, Preview::Input input);
+        Preview::Result Select(const std::string& mod, const std::string& key, Preview::Input input);
         void Tick(RE::IMenu& menu);
         void Close(RE::IMenu& menu);
 
@@ -86,7 +89,6 @@ namespace OSFSettings
         struct Selection
         {
             const Preview::Row* row{};
-            std::string key;
             Preview::Input input{};
             std::uint64_t generation{};
         };
