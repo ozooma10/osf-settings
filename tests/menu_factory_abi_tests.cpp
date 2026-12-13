@@ -4,6 +4,7 @@
 // immediately releasing the temporary Ptr<IMenu>.
 #include "SFSE/Impl/PCH.h"
 #include "Menu/OSFSettingsMenu.h"
+#include "RE/B/BSInputEventUser.h"
 #include "RE/S/ScaleformMemoryHeap.h"
 #include "RE/U/UI.h"
 
@@ -236,6 +237,54 @@ int main()
         check(apparel.Request(5), "ready after native outfit update");
         apparel.visible = apparel.requested = 0x07;
         check(!apparel.Request(5) && apparel.requested == 0x05, "keep the worn helmet off the preview head");
+
+        using namespace std::chrono_literals;
+        using Device = RE::InputEvent::DeviceType;
+        using Type = RE::InputEvent::EventType;
+        PanelInput controls;
+        const PanelInput::Clock::time_point start{};
+        Input drag{ .expanded = true };
+        controls.Move(drag, false, start);
+        RE::ThumbstickEvent stick{};
+        stick.deviceType = Device::kGamepad;
+        stick.eventType = Type::kThumbstick;
+        stick.idCode = 0x0C;
+        stick.x = 0.1F;
+        check(controls.Observe(stick, true, start) && !controls.Gamepad(), "stick drift does not switch hints");
+        stick.x = 0.6F;
+        stick.y = -0.8F;
+        stick.idCode = 0x0B;
+        check(!controls.Observe(stick, true, start) && controls.Gamepad(), "left stick remains available for navigation");
+        controls.Move(drag, true, start + 10ms);
+        check(!drag.dx && !drag.dy, "left stick never drags the ring");
+        stick.idCode = 0x0C;
+        check(controls.Observe(stick, true, start + 10ms), "right stick belongs to the exposed marker");
+        controls.Move(drag, true, start + 40ms);
+        check(std::abs(drag.dx - 0.006F) < 0.00001F && std::abs(drag.dy + 0.008F) < 0.00001F,
+            "diagonal stick motion produces a time-scaled drag in viewport units");
+        drag.dx = drag.dy = 0;
+        controls.Move(drag, true, start + 200ms);
+        check(!drag.dx && !drag.dy, "a stale stick sample cannot keep moving the marker");
+        check(!controls.Observe(stick, false, start + 200ms), "picker and inline views do not capture the stick");
+        controls.Move(drag, true, start + 220ms);
+        check(!drag.dx && !drag.dy, "leaving the picker cannot replay stick movement");
+        RE::MouseMoveEvent mouse{};
+        mouse.eventType = Type::kMouseMove;
+        mouse.deviceType = Device::kMouse;
+        controls.Observe(mouse, true, start);
+        check(controls.Gamepad(), "stationary mouse does not switch hints");
+        mouse.deltaX = 1;
+        controls.Observe(mouse, true, start);
+        check(!controls.Gamepad(), "moving the mouse restores mouse hints");
+        RE::ButtonEvent button{};
+        button.deviceType = Device::kGamepad;
+        button.eventType = Type::kButton;
+        button.value = 1.F;
+        controls.Observe(button, true, start);
+        check(controls.Gamepad(), "controller button chooses controller hints");
+        button.deviceType = Device::kKeyboard;
+        controls.Observe(button, true, start);
+        check(!controls.Gamepad(), "keyboard button restores keyboard and mouse hints");
 
         // 1. OSFSettingsMenu::Register() calls 5-arg UI::RegisterMenu and registers OSFSettingsMenu::Create.
         check(OSFSettings::OSFSettingsMenu::Register(), "OSFSettingsMenu::Register() succeeds");

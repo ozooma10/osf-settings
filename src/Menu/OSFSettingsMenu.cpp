@@ -189,7 +189,7 @@ namespace OSFSettings
 
         using Context = RE::ControlMap::InputContextID;
         // Text editing temporarily replaces these contexts.
-        constexpr Context kNavigationContexts[]{ Context::kBasicMenuNav, Context::kLeftThumbstick, Context::kVirtualController };
+        constexpr Context kNavigationContexts[]{ Context::kBasicMenuNav, Context::kLeftThumbstick, Context::kRightThumbstick, Context::kVirtualController };
 
         // Callback destinations open in place; native destinations need their menu registered.
         bool MenuRegistered(const LaunchDestination& destination)
@@ -292,7 +292,8 @@ namespace OSFSettings
             }
             const auto result = m_preview.Select(ArgString(params, 0), ArgString(params, 1), input);
             if (!expanded) {
-                *params.ret = Value(result.ready);
+                // The inline view needs only visibility and the active input device.
+                *params.ret = Value(result.ready ? (result.gamepad ? 2. : 1.) : 0.);
                 break;
             }
             root->CreateObject(params.ret);
@@ -300,6 +301,8 @@ namespace OSFSettings
             out.SetMember("ready", Value(result.ready));
             out.SetMember("failed", Value(result.failed));
             out.SetMember("busy", Value(result.busy));
+            out.SetMember("gamepad", Value(result.gamepad));
+            out.SetMember("marker", Value(result.marker));
             if (!result.ready) break;
             out.SetMember("mx", Value(double(result.markerX)));
             out.SetMember("my", Value(double(result.markerY)));
@@ -1111,6 +1114,7 @@ namespace OSFSettings
 
     bool OSFSettingsMenu::ShouldHandleEvent(const RE::InputEvent* event)
     {
+        if (event && m_preview.ObserveInput(*event)) return false;
         const auto bindingInput = m_bindingEditor.ProcessInput(event);
         if (bindingInput == NativeBindingEditor::InputResult::Cancelled) menuObj.Invoke("onNativeBindingCancelled");
         if (bindingInput != NativeBindingEditor::InputResult::Unhandled) return false;

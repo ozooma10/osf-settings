@@ -4,6 +4,7 @@
 #undef far
 #include "RE/A/Actor.h"
 #include "RE/A/AIProcess.h"
+#include "RE/B/BSInputEventUser.h"
 #include "RE/I/IMenu.h"
 #include "RE/U/UI.h"
 #include "RE/M/MemoryManager.h"
@@ -202,6 +203,65 @@ namespace OSFSettings
         return row == rows.end() ? nullptr : &row->second;
     }
 
+    bool Preview::PanelInput::Observe(const RE::InputEvent& event, bool canMove, Clock::time_point now)
+    {
+        using Device = RE::InputEvent::DeviceType;
+        using Type = RE::InputEvent::EventType;
+        const bool pad = event.deviceType == Device::kGamepad;
+        if (pad && event.eventType == Type::kThumbstick) {
+            const auto& stick = static_cast<const RE::ThumbstickEvent&>(event);
+            constexpr int rightStick = 0x0C;
+            constexpr float deadZone = 0.22F;
+            const float length = std::hypot(stick.x, stick.y);
+            const bool active = std::isfinite(length) && length > deadZone;
+            if (active) m_gamepad = true;
+            if (stick.idCode != rightStick) return false;
+            m_x = m_y = 0;
+            if (active && canMove) {
+                const float amount = (std::min(length, 1.F) - deadZone) / (1.F - deadZone);
+                // Slow near the centre for fine placement. Full tilt crosses a third of the view per second.
+                const float speed = amount * amount / (3.F * length);
+                m_x = stick.x * speed;
+                m_y = stick.y * speed;
+                m_sample = now;
+            }
+            return canMove;
+        }
+        if (pad && event.eventType == Type::kDeviceConnect) {
+            m_gamepad = false;
+        } else if (event.eventType == Type::kButton) {
+            const auto& button = static_cast<const RE::ButtonEvent&>(event);
+            if (button.value <= 0.15F || button.heldDownSecs > 0) return false;
+            if (pad || event.deviceType == Device::kKeyboard || event.deviceType == Device::kMouse)
+                m_gamepad = pad;
+        } else if (event.deviceType == Device::kMouse && event.eventType == Type::kMouseMove) {
+            const auto& mouse = static_cast<const RE::MouseMoveEvent&>(event);
+            if (mouse.deltaX || mouse.deltaY) m_gamepad = false;
+        }
+        if (!m_gamepad) m_x = m_y = 0;
+        return false;
+    }
+
+    void Preview::PanelInput::Move(Input& input, bool canMove, Clock::time_point now)
+    {
+        const float dt = std::chrono::duration<float>(now - m_frame).count();
+        m_frame = now;
+        if (!canMove || !input.expanded || now - m_sample > std::chrono::milliseconds(100)) {
+            m_x = m_y = 0;
+            return;
+        }
+        if (input.command || input.dx || input.dy) return;
+        const float seconds = std::clamp(dt, 0.F, 0.05F);
+        input.dx = m_x * seconds;
+        input.dy = m_y * seconds;
+    }
+
+    bool PlayerPreview::ObserveInput(const RE::InputEvent& event)
+    {
+        std::scoped_lock lock(m_selectionLock);
+        return m_controls.Observe(event, m_result.marker, Preview::PanelInput::Clock::now());
+    }
+
     Preview::Result PlayerPreview::Select(std::string mod, std::string key, Preview::Input input)
     {
         const auto* row = Find(mod, key);
@@ -224,7 +284,8 @@ namespace OSFSettings
         input.command = 0;
         input.dx = input.dy = 0;
         m_selection = { row, std::move(key), input, m_selection.generation };
-        const auto result = m_result;
+        auto result = m_result;
+        result.gamepad = m_controls.Gamepad();
         m_result.changed = false;
         return result;
     }
@@ -255,6 +316,7 @@ namespace OSFSettings
             std::scoped_lock lock(m_selectionLock);
             m_selection = {};
             m_result = {};
+            m_controls = {};
             m_events.clear();
         }
         Release(menu);
@@ -361,6 +423,7 @@ namespace OSFSettings
                 selection.input = m_events.front();
                 m_events.pop_front();
             }
+            m_controls.Move(selection.input, m_result.marker, Preview::PanelInput::Clock::now());
         }
         if (!m_active(root.get(), selection.key.c_str(), &selection.input, &view, &result.panel))
             return Fail(menu, "provider unavailable");
@@ -375,6 +438,7 @@ namespace OSFSettings
         }
         if (!FrameCamera(*scene, root.get(), view, selection.input, result)) return Fail(menu, "invalid camera");
         result.ready = true;
+        result.marker = selection.input.expanded && view.marker && !result.panel.picker.open;
         std::scoped_lock lock(m_selectionLock);
         if (m_selection.generation == selection.generation) {
             result.busy = !m_events.empty();

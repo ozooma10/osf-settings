@@ -2,10 +2,11 @@
 
 #include "Menu/PlayerPreviewAPI.h"
 #include "RE/B/BSFixedString.h"
+#include <chrono>
 #include <deque>
 #include <mutex>
 
-namespace RE { class IMenu; }
+namespace RE { class IMenu; class InputEvent; }
 
 namespace OSFSettings
 {
@@ -37,8 +38,24 @@ namespace OSFSettings
         {
             bool ready{}, failed{};
             bool changed{}, busy{};
+            bool gamepad{}, marker{};
             float markerX{ -1 }, markerY{ -1 };
             Panel panel{};
+        };
+
+        // The right stick uses the same viewport-relative units as a mouse drag.
+        class PanelInput
+        {
+        public:
+            using Clock = std::chrono::steady_clock;
+            bool Gamepad() const { return m_gamepad; }
+            bool Observe(const RE::InputEvent& event, bool canMove, Clock::time_point now);
+            void Move(Input& input, bool canMove, Clock::time_point now);
+
+        private:
+            bool m_gamepad{};
+            float m_x{}, m_y{};
+            Clock::time_point m_sample{}, m_frame{};
         };
 
         inline bool SkeletonReady(unsigned load, bool hips, unsigned& frames)
@@ -66,6 +83,7 @@ namespace OSFSettings
     public:
         static void EnableForRuntime(const REL::Version& version);
         static const Preview::Row* Find(const std::string& mod, const std::string& key);
+        bool ObserveInput(const RE::InputEvent& event);
         Preview::Result Select(std::string mod, std::string key, Preview::Input input);
         void Tick(RE::IMenu& menu);
         void Close(RE::IMenu& menu);
@@ -82,6 +100,7 @@ namespace OSFSettings
             std::uint64_t generation{};
         };
         std::mutex m_selectionLock;
+        Preview::PanelInput m_controls;
         Selection m_selection;
         std::deque<Preview::Input> m_events;
         Preview::Result m_result;
