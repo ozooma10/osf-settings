@@ -59,6 +59,7 @@ package
         private var panelBaseline:int = 0;
         private var modPageRows:Function;
         private var launchedInterface:String = "";
+        private var launchCount:int = 0;
         private var previewBridge:Object;
         private var previewFixtureRows:Array;
         private var previewFixtureRev:int = 0;
@@ -1256,6 +1257,8 @@ package
                                 title:"Open add-on studio", hint:"", recentOrder:0, editable:true, message:""},
                             {type:"launcher", mod:"design-preview", modTitle:"OSF Animation", key:"studio",
                                 title:"Open studio", hint:"", recentOrder:0, editable:true, message:""},
+                            {type:"launcher", mod:"navigation", modTitle:"Navigation Tools", key:"nav-browser",
+                                title:"Navigation Browser", hint:"Open navigation browser", recentOrder:0, editable:true, message:""},
                             // One contributed contextual hotkey, published for both device slots.
                             {type:"key", mod:"design-addon", page:"design-preview", modTitle:"Animation Extras", title:"Pose",
                                 group:"Controls", groupTitle:"Controls", key:"pose", contextualAction:"pose", contextLabel:"Scene playback",
@@ -1281,7 +1284,7 @@ package
                         list.entryCount == 19 && list.GetDataForEntry(0).row.type == "section" && list.y >= launcher.y + launcher.shelfHeight,
                         "a mod page leads with interface cards above its settings");
                     capture("mod-page-interfaces");
-                    Object(menu).BGSCodeObj.launch = function(mod:String, id:String):int { launchedInterface = mod + "/" + id; return 0; };
+                    Object(menu).BGSCodeObj.launch = function(mod:String, id:String):int { launchedInterface = mod + "/" + id; ++launchCount; return 0; };
                     list.selectedIndex = indexOf("autoAdvance");
                     userEvent("Up"); break;
                 case 225:
@@ -1314,6 +1317,38 @@ package
                     require(Object(findNamed(menu,"keybindingsPage")).filtered().every(
                         function(row:Object, index:int, rows:Array):Boolean { return row.mod == "design-addon"; }),
                         "the Keybindings card opens Keybindings for its mod");
+                    findNamed(menu,"mod/navigation").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 393; break;
+                case 393:
+                    require(launcher.visible && launcher.count == 1 && list.entryCount > 0 && list.GetDataForEntry(0).row.type == "hotkey" && navFocused(),
+                        "a hotkey-only mod page with a launcher opens in the sidebar above its hotkeys");
+                    launchedInterface = ""; launchCount = 0;
+                    // A press alone must launch even when GFx drops the trailing click after repainting the card.
+                    findNamed(menu,"launcher_0").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_DOWN, true, false, 40, 40));
+                    require(launchedInterface == "navigation/nav-browser" && launchCount == 1 && launcher.focused && !navFocused(),
+                        "pressing a mod page launcher card directly from the sidebar focuses and launches it");
+                    step = 394; break;
+                case 394:
+                    userEvent("Down");
+                    require(!launcher.focused && !navFocused() && list.selectedEntry.row.type == "hotkey",
+                        "Down from the launcher focuses the first native hotkey row");
+                    findNamed(menu,"launcher_0").dispatchEvent(new MouseEvent(MouseEvent.MOUSE_MOVE, true, false, 40, 40));
+                    require(launcher.focused, "hovering a launcher card above a selected native hotkey focuses the launcher");
+                    step = 395; break;
+                case 395:
+                    userEvent("Down");
+                    require(!launcher.focused && list.selectedEntry.row.type == "hotkey", "Down returns to the native hotkey row");
+                    step = 396; break;
+                case 396:
+                    userEvent("Up");
+                    require(launcher.focused, "Up from the first native hotkey row focuses the launcher card");
+                    step = 397; break;
+                case 397:
+                    userEvent("Down");
+                    require(!launcher.focused && list.selectedEntry.row.type == "hotkey", "Down returns to the hotkey row before clicking the card");
+                    launchedInterface = ""; launchCount = 0;
+                    clickAt(findNamed(menu,"launcher_0"), 40, 40);
+                    require(launchedInterface == "navigation/nav-browser" && launchCount == 1 && launcher.focused,
+                        "clicking a launcher card above a selected native hotkey launches once");
                     Object(menu).BGSCodeObj.getRows = modPageRows;
                     Object(menu).BGSCodeObj.revision = function():String { return "mod-interface-removed"; };
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 226; break;
@@ -1708,9 +1743,10 @@ package
             if (step == 347) return panelActionReads > 0;
             if (step == 209) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 2;
             if (step == 211) return list.entryCount && list.GetDataForEntry(0).row.previewGeneration == 3;
-            if (step == 223) return launcher.count == 12;
+            if (step == 223) return launcher.count == 13;
             if (step == 224) return launcher.visible && launcher.count == 3 && list.entryCount == 19;
             if (step == 236) return findNamed(menu,"keybindingsPage").visible && Object(findNamed(menu,"keybindingsPage")).filtered().length > 0;
+            if (step == 393) return launcher.visible && launcher.count == 1 && list.entryCount > 0;
             if (step == 226) return launcher.visible && launcher.count == 10;
             if (step == 212) return list.entryCount == 3 && list.selectedEntry.row.mod == "design-preview" &&
                 list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";

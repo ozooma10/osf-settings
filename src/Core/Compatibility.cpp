@@ -21,8 +21,9 @@ namespace OSFSettings
             SettingsVersion minimum;
         };
         constexpr OSFPlugin kOSFPlugins[]{
-            { L"OSFUI.dll", "osfui", "OSF UI", 17711, { { 2, 1, 0 } } },
-            { L"OSF Animation.dll", "osf.animation.engine", "OSF Animation", 17457, { { 2, 0, 0 } } },
+            { L"OSFUI.dll", "osfui", "OSF UI", 17711, { { 2, 1, 1 } } },
+            { L"OSF Animation.dll", "osf.animation.engine", "OSF Animation", 17457, { { 2, 1, 0 } } },
+            { L"OSF Animation Browser.dll", "osf.animation.browser", "OSF Animation Browser", 17457, { { 2, 1, 0 } } },
         };
 
         SettingsVersion ToSettingsVersion(const REL::Version& version)

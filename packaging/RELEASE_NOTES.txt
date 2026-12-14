@@ -9,6 +9,11 @@ OSF Settings 1.3.1
 - Contextual hotkeys now stay available when another SFSE plugin hooks the
   same input call. Previously OSF Settings declined to install there and
   logged "Contextual hotkey translation is unavailable".
+- Fixed launcher buttons on mod pages that also have hotkeys. Clicking a button
+  could do nothing, and moving the mouse off a hotkey row could take focus away
+  from the buttons or the sidebar.
+- Mod Issues now recommends updating OSF UI older than 2.1.1 and OSF Animation
+  (or OSF Animation Browser) older than 2.1.0.
 
 For mod authors: there are no API or schema changes. Schemas, C++ plugins and
 Papyrus scripts written for 1.3.0 remain compatible. Register again after the

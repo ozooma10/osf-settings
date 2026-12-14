@@ -154,20 +154,21 @@ int TestDependencyVersions()
     const auto stampedIssues = [&](const char* ui, const char* animation, const ModSchema* manifest) {
         std::vector<const ModSchema*> schemas{ &stack.front().schema };
         if (manifest) schemas.push_back(manifest);
-        std::vector<LoadedPlugin> plugins{ { "osfsettings", "OSF Settings", 18326, version("1.3.0"), std::nullopt } };
-        if (ui) plugins.push_back({ "osfui", "OSF UI", 17711, version(ui), version("2.1.0") });
-        if (animation) plugins.push_back({ "osf.animation.engine", "OSF Animation", 17457, version(animation), version("2.0.0") });
+        std::vector<LoadedPlugin> plugins{ { "osfsettings", "OSF Settings", 18326, version("1.3.1"), std::nullopt } };
+        if (ui) plugins.push_back({ "osfui", "OSF UI", 17711, version(ui), version("2.1.1") });
+        if (animation) plugins.push_back({ "osf.animation.engine", "OSF Animation", 17457, version(animation), version("2.1.0") });
         const auto storage = StampLoadedPlugins(schemas, plugins);
         return DependencyIssues(schemas, {});
     };
     issues = stampedIssues("2.0.0", "1.4.0", &unversionedUI);
     check(issues.size() == 2 && issues[0].id == "dependency:osf.animation.engine" && issues[0].installedVersion == "1.4.0" &&
-        issues[0].requiredVersion == "2.0.0" && issues[0].nexusModId == 17457 && issues[0].title == "OSF Animation update recommended",
+        issues[0].requiredVersion == "2.1.0" && issues[0].nexusModId == 17457 && issues[0].title == "OSF Animation update recommended",
         "an old plugin without a manifest is reported from its DLL release");
-    check(issues[1].id == "dependency:osfui" && issues[1].installedVersion == "2.0.0" && issues[1].requiredVersion == "2.1.0" &&
+    check(issues[1].id == "dependency:osfui" && issues[1].installedVersion == "2.0.0" && issues[1].requiredVersion == "2.1.1" &&
         issues[1].nexusModId == 17711 && issues[1].affectedMods == std::vector<std::string>{ "OSF Settings" },
         "an old plugin with an unversioned manifest is reported with a Nexus link");
-    check(stampedIssues("2.1.0", "2.0.0", &unversionedUI).empty(), "current plugins have no warning");
+    check(stampedIssues("2.1.0", "2.0.0", &unversionedUI).size() == 2, "previous releases below the new floor are reported");
+    check(stampedIssues("2.1.1", "2.1.0", &unversionedUI).empty(), "current plugins have no warning");
     check(stampedIssues(nullptr, nullptr, nullptr).empty(), "plugins that are not loaded are not reported as missing");
 
     DependencyVersions retained;

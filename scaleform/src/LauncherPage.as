@@ -33,6 +33,8 @@ package
         private var status:Function;
         private var closing:Function;
         private var acceptDown:Boolean;
+        // The card a press already activated, so the click that follows it does not launch twice.
+        private var pressedCard:Object;
         private var pagerState:String = "";
         public function LauncherPage(code:Object, onChanged:Function, onActivated:Function, onLayout:Function,
                                      onStatus:Function, onClosing:Function)
@@ -98,6 +100,7 @@ package
         // Shows entries in the given order. Compact cards suit a page that also lists settings.
         public function show(rows:Array, preserve:Boolean, lock:Boolean = false, compactCards:Boolean = true):void
         {
+            pressedCard = null;
             var previous:Object = preserve ? current : null;
             entries = rows.concat();
             if (!preserve || isLocked && !lock || compact != compactCards) { isExpanded = false; hasFocus = false; }
@@ -189,7 +192,19 @@ package
             var index:int = LauncherCard(event.currentTarget).index;
             if (index != selected || !hasFocus) select(index);
         }
-        private function press(event:MouseEvent):void { select(LauncherCard(event.currentTarget).index); activated(); }
+        // Cards activate on press: the game's player drops the click when a card repaints under it.
+        private function cardPressed(event:MouseEvent):void
+        {
+            pressedCard = event.currentTarget;
+            activateCard(LauncherCard(event.currentTarget));
+        }
+        // A click without a press first (a scripted one) still activates its card.
+        private function cardClicked(event:MouseEvent):void
+        {
+            if (pressedCard == event.currentTarget) { pressedCard = null; return; }
+            activateCard(LauncherCard(event.currentTarget));
+        }
+        private function activateCard(card:LauncherCard):void { select(card.index); activated(); }
         // Returns the button's left edge so header controls can be laid out right to left.
         private function pageButton(text:String, right:Number, callback:Function, enabled:Boolean = true):Number
         {
@@ -223,7 +238,8 @@ package
                     if (card) cards.removeChild(card);
                     card = new LauncherCard(displayed[i], i, width, height);
                     card.addEventListener(MouseEvent.MOUSE_MOVE, pointerMoved);
-                    card.addEventListener(MouseEvent.CLICK, press); cards.addChildAt(card, slot);
+                    card.addEventListener(MouseEvent.MOUSE_DOWN, cardPressed);
+                    card.addEventListener(MouseEvent.CLICK, cardClicked); cards.addChildAt(card, slot);
                 }
                 card.x = (i - first) % across * (width + gap);
                 card.y = int((i - first) / across) * (height + rowGap);
