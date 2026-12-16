@@ -1,14 +1,25 @@
 #include "ContextHotkeys.h"
 #include "HotkeyInput.h"
+#include "HotkeyInputState.h"
+#include "NativeHotkeys.h"
 #include "Harness/TestHarness.h"
 #include "RE/C/ControlMap.h"
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
 
+#include <cstdint>
+#include <cstring>
+
 namespace OSFSettings::HotkeyInput
 {
     namespace
     {
+        // ControlMap::ApplyEnablePolicy (ID 124142) writes reason 4 to IDEvent::disabled when
+        // BSInputEnableManager's primary UserEvents group mask rejects the mapping (for example,
+        // DialogueMenu disables Movement). Other non-zero reasons (3 = text input,
+        // 5 = StopContextProcessing, 6/7 = debounce/chord) must remain suppressed.
+        constexpr std::uint8_t kDisabledByUserEvents = 4;
+
         using Translator = REL::THook<void(RE::ControlMap*, RE::InputEvent*)>;
         std::optional<Translator>& TranslatorHookSlot()
         {
@@ -27,24 +38,59 @@ namespace OSFSettings::HotkeyInput
             return found->second;
         }
 
+        std::uint8_t DisabledReason(const RE::ButtonEvent& button) noexcept
+        {
+            std::uint8_t reason{};
+            std::memcpy(&reason, &button.disabled, sizeof(reason));
+            return reason;
+        }
+
+        bool ShouldEnableDialogueButton(const RE::ButtonEvent& button, bool (*checkDialogue)())
+        {
+            if (button.deviceType != RE::InputEvent::DeviceType::kKeyboard &&
+                button.deviceType != RE::InputEvent::DeviceType::kGamepad) {
+                return false;
+            }
+            if (DisabledReason(button) != kDisabledByUserEvents) return false;
+            const auto* name = button.strUserEvent.c_str();
+            if (!name || !*name) return false;
+            const auto* action = NativeHotkeys::FindAction(name);
+            if (!action || !action->allowInDialogue || action->contextual || action->menu) return false;
+            if (!action->IsVisible()) return false;
+            auto& input = HotkeyInputState::Get();
+            if (input.Blocked() || !input.HasListener(action->event)) return false;
+            return checkDialogue && checkDialogue();
+        }
+
         void Translate(RE::ControlMap* map, RE::InputEvent* event)
         {
             (*TranslatorHookSlot())(map, event);
-            auto& contexts = ContextHotkeys::Get();
-            // HasInput is a lock-free check, so input costs nothing while no context is enabled or held.
             if (!event || event->eventType != RE::InputEvent::EventType::kButton ||
-                (event->deviceType != RE::InputEvent::DeviceType::kKeyboard && event->deviceType != RE::InputEvent::DeviceType::kMouse &&
-                 event->deviceType != RE::InputEvent::DeviceType::kGamepad) ||
-                !contexts.HasInput()) return;
+                (event->deviceType != RE::InputEvent::DeviceType::kKeyboard &&
+                 event->deviceType != RE::InputEvent::DeviceType::kMouse &&
+                 event->deviceType != RE::InputEvent::DeviceType::kGamepad)) {
+                return;
+            }
 
             auto* button = static_cast<RE::ButtonEvent*>(event);
-            thread_local std::string name; // Reused, so held frames do not allocate.
-            if (!contexts.Resolve(static_cast<std::uint32_t>(event->deviceType), event->deviceID,
-                button->idCode, button->value, button->heldDownSecs, true, name, GameplayInputAllowed)) return;
+            auto& contexts = ContextHotkeys::Get();
+            // HasInput is a lock-free check, so input costs nothing while no context is enabled or held.
+            if (contexts.HasInput()) {
+                thread_local std::string name; // Reused, so held frames do not allocate.
+                if (contexts.Resolve(static_cast<std::uint32_t>(event->deviceType), event->deviceID,
+                    button->idCode, button->value, button->heldDownSecs, true, name, GameplayInputAllowed)) {
+                    // Name only this queued event. MenuControls later delivers its callback outside the translation lock.
+                    button->strUserEvent = Interned(name);
+                    button->disabled = false;
+                    return;
+                }
+            }
 
-            // Name only this queued event. MenuControls later delivers its callback outside the translation lock.
-            button->strUserEvent = Interned(name);
-            button->disabled = false;
+            // HasDialogueActions is a lock-free check, so input costs nothing when no mod opts in.
+            if (NativeHotkeys::HasDialogueActions() &&
+                ShouldEnableDialogueButton(*button, &DialogueInputAllowed)) {
+                button->disabled = false;
+            }
         }
 
 #ifdef OSFSETTINGS_TEST_HARNESS
@@ -65,9 +111,9 @@ namespace OSFSettings::HotkeyInput
 
         auto& hook = TranslatorHookSlot();
 #ifdef OSFSETTINGS_TEST_HARNESS
-        hook.emplace("Contextual hotkey translation", append, offset, &TranslateTestInput);
+        hook.emplace("Hotkey translation", append, offset, &TranslateTestInput);
 #else
-        hook.emplace("Contextual hotkey translation", append, offset, &Translate);
+        hook.emplace("Hotkey translation", append, offset, &Translate);
 #endif
         if (!hook->Init() || !hook->Enable()) {
             hook.reset();

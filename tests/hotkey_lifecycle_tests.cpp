@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <cstring>
+#include <set>
 #include <stdexcept>
 
 namespace
@@ -21,7 +22,8 @@ namespace
     std::vector<std::string_view> events;
     RE::UIMessageQueue queueStorage;
     RE::UIMessageQueue* queue = &queueStorage;
-    RE::UI* ui{}; // This fixture exercises native actions without a gameplay UI.
+    RE::UI* ui{}; // This fixture exercises native actions without a gameplay UI by default.
+    std::set<std::string> openMenus;
     std::vector<std::pair<std::string, RE::UI_MESSAGE_TYPE>> messages;
     class Event final : public RE::ButtonEvent
     {
@@ -50,6 +52,12 @@ namespace
     {
         if (receiver != queue) throw std::runtime_error("Wrong message queue");
         messages.emplace_back(name.c_str(), type);
+    }
+
+    bool IsMenuOpenStub(const RE::UI* receiver, const RE::BSFixedString& name)
+    {
+        if (!receiver || receiver != ui) throw std::runtime_error("Wrong UI receiver");
+        return name.c_str() && openMenus.contains(name.c_str());
     }
 
     class Controls final : public RE::MenuControls
@@ -162,6 +170,7 @@ namespace REL
         case 392794: address = reinterpret_cast<std::uintptr_t>(allocatorVtable); break;
         case 937897: address = reinterpret_cast<std::uintptr_t>(&queue); break;
         case 937580: address = reinterpret_cast<std::uintptr_t>(&ui); break;
+        case 130475: address = reinterpret_cast<std::uintptr_t>(&IsMenuOpenStub); break;
         case 130659: address = reinterpret_cast<std::uintptr_t>(&RecordMessage); break;
         case 1186742: address = reinterpret_cast<std::uintptr_t>(&GetString); break;
         case 139340: address = reinterpret_cast<std::uintptr_t>(&ReleaseString); break;
@@ -387,6 +396,32 @@ int main()
         check(constructions == 2 && destructions == 1 && attached && controls.GetHandlerCount() == 8 &&
             controls.handlers.data[7] == &*HotkeyInput::g_handler && events.empty(),
             "duplicate attachment retains the one process-lifetime handler without reconstruction");
+
+        {
+            alignas(RE::UI) std::byte uiStorage[sizeof(RE::UI)]{};
+            auto* fakeUI = reinterpret_cast<RE::UI*>(uiStorage);
+            ui = nullptr;
+            check(!HotkeyInput::GameplayInputAllowed() && !HotkeyInput::DialogueInputAllowed(),
+                "null UI denies both gameplay and dialogue hotkeys");
+            ui = fakeUI;
+            openMenus.clear();
+            fakeUI->pauseRequestCount = 0;
+            check(HotkeyInput::GameplayInputAllowed() && !HotkeyInput::DialogueInputAllowed(),
+                "ordinary gameplay without a dialogue menu denies dialogue-only re-enabling");
+            openMenus = { "DialogueMenu" };
+            check(HotkeyInput::DialogueInputAllowed(), "DialogueMenu permits dialogue hotkeys while unpaused");
+            openMenus = { "ShipDialogueMenu" };
+            check(HotkeyInput::DialogueInputAllowed(), "ShipDialogueMenu permits dialogue hotkeys while unpaused");
+            fakeUI->pauseRequestCount = 1;
+            check(!HotkeyInput::DialogueInputAllowed(), "pausing menus opened over dialogue deny dialogue hotkeys");
+            fakeUI->pauseRequestCount = 0;
+            for (const char* blocker : { "MainMenu", "LoadingMenu", "Console", "PauseMenu", "OSFSettingsMenu" }) {
+                openMenus = { "DialogueMenu", blocker };
+                check(!HotkeyInput::DialogueInputAllowed(), "blocking overlay menus deny dialogue hotkeys");
+            }
+            openMenus.clear();
+            ui = nullptr;
+        }
         std::cout << checks << '/' << checks << " hotkey/menu lifecycle checks passed\n";
         return 0;
     } catch (const std::exception& error) {

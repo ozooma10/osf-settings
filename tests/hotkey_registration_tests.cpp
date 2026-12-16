@@ -141,6 +141,7 @@ int main()
         const char vanilla[] = "// MainGameplay\r\nJump\t0x20\t0xff\t0xff\t1\t0\t0\t0x401\t0\t0\r\n\r\n"
             "// ConsoleOpening\r\nConsole\t0xc0\t0xff\t0xff\t0\t0\t0\t0\t0\t0\r\n";
         check(OSFSettings::NativeHotkeys::Install(), "empty declarations need no hook");
+        check(!OSFSettings::NativeHotkeys::HasDialogueActions(), "empty declarations report no dialogue hotkeys");
         load(&first, vanilla);
         check(parsedTexts.size() == 1 && parsedTexts.back() == vanilla, "empty declarations preserve vanilla input");
 
@@ -151,8 +152,8 @@ int main()
         fs::create_directories(root / "schemas");
         std::ofstream(root / "schemas/examplemods.json") << R"({"groups":{},"hotkeys":{
             "openMenu":{"label":"Open settings","default":"F10","menu":"OSFSettingsMenu"},
-            "unbound":{"label":"Unbound"},"invalid":{"label":"Invalid","default":"Unknown","menu":"InvalidMenu"},
-            "badCallback":{"label":"Invalid callback","default":"Unknown"}}})";
+            "unbound":{"label":"Unbound","allowInDialogue":true},"invalid":{"label":"Invalid","default":"Unknown","menu":"InvalidMenu"},
+            "badCallback":{"label":"Invalid callback","default":"Unknown","allowInDialogue":true}}})";
         std::ofstream(root / "schemas/anothermod.json") << R"({"groups":{},"extends":{"mod":"late","optional":true},"hotkeys":{
             "openMenu":{"label":"Other action","default":"F4","menu":"OtherMenu"},
             "toggle":{"label":"Bound callback","default":"F4"}}})";
@@ -191,11 +192,13 @@ int main()
         const auto* menu = FindAction("examplemods/openMenu");
         const auto* otherMenu = FindAction("anothermod/openMenu");
         const auto* callback = FindAction("examplemods/unbound");
-        check(menu && menu->menu == "OSFSettingsMenu" && otherMenu && otherMenu->menu == "OtherMenu" &&
-            callback && !callback->menu && callback->event == "examplemods/unbound" &&
+        check(menu && menu->menu == "OSFSettingsMenu" && !menu->allowInDialogue &&
+            otherMenu && otherMenu->menu == "OtherMenu" && !otherMenu->allowInDialogue &&
+            callback && !callback->menu && callback->allowInDialogue && callback->event == "examplemods/unbound" &&
             callback->mod == "examplemods" && callback->id == "unbound" &&
+            OSFSettings::NativeHotkeys::HasDialogueActions() &&
             !FindAction("examplemods/invalid") && !FindAction("examplemods/badCallback") && !FindAction("Pause"),
-            "valid native actions retain callback identity or a menu target, excluding invalid defaults");
+            "valid native actions retain callback identity, dialogue opt-in or menu target, excluding invalid defaults");
         auto& input = OSFSettings::HotkeyInputState::Get();
         unsigned calls{};
         const auto fired = +[](const char*, const char*, void* context) noexcept { ++*static_cast<unsigned*>(context); };
@@ -211,7 +214,7 @@ int main()
 
         const auto* optional = FindAction("anothermod/toggle");
         unsigned optionalCalls{};
-        check(optional && input.Register("anothermod", "toggle", fired, &optionalCalls) == SettingsError::None &&
+        check(optional && !optional->allowInDialogue && input.Register("anothermod", "toggle", fired, &optionalCalls) == SettingsError::None &&
             !input.ProcessButton(0x73, *optional, 1, 0) && !optionalCalls,
             "an optional callback can register before its host and stays dormant");
         std::uint64_t hostToken{};

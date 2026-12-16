@@ -585,10 +585,16 @@ namespace OSFSettings::SettingsJson
                         hotkey.group = mod.groups.empty() ? "General" : mod.groups.front().id;
                     }
                     if (source.contains("context")) {
+                        Require(!source.contains("allowInDialogue"), "hotkeys.", hotkey.id, ".allowInDialogue does not apply to a contextual hotkey");
                         AddContextSlots(mod, hotkey, source, settingKeys);
                     } else {
                         for (const char* field : { "gamepadDefault", "allowMouse", "key", "alternateKey" }) {
                             Require(!source.contains(field), "hotkeys.", hotkey.id, ".", field, " applies only to a hotkey with a context");
+                        }
+                        if (const auto dialogue = source.find("allowInDialogue"); dialogue != source.end()) {
+                            Require(!hotkey.menu, "hotkeys.", hotkey.id, ".allowInDialogue does not apply to a menu hotkey");
+                            Require(dialogue->is_boolean(), "hotkeys.", hotkey.id, ".allowInDialogue must be a boolean");
+                            hotkey.allowInDialogue = dialogue->get<bool>();
                         }
                     }
                     mod.hotkeys.push_back(std::move(hotkey));

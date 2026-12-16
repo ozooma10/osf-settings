@@ -88,6 +88,9 @@ test_target("osfsettings-binding-migration-tests", "input")
 test_target("osfsettings-context-hotkey-tests", "input", true)
     add_files("context_hotkey_tests.cpp", "native/engine_string_stubs.cpp")
 
+test_target("osfsettings-dialogue-hotkey-tests", "input", true)
+    add_files("dialogue_hotkey_tests.cpp")
+
 test_target("osfsettings-input-tests", "input", true)
     add_files("native_input_user_tests.cpp")
 

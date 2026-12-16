@@ -16,6 +16,7 @@ namespace OSFSettings::NativeHotkeys
         // extensions check their current visibility when used or presented.
         bool (*isModVisible)(std::string_view){};
         bool contextual{};
+        bool allowInDialogue{};
         bool IsVisible() const { return !isModVisible || isModVisible(mod); }
     };
 
@@ -30,4 +31,5 @@ namespace OSFSettings::NativeHotkeys
 
     bool Install(); // Called once from Plugin::OnLoad, after settings load.
     const Action* FindAction(std::string_view action);
+    bool HasDialogueActions() noexcept;
 }

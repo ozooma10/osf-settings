@@ -80,7 +80,36 @@ int main()
         auto changed = document;
         changed["hotkeys"]["openMenu"].erase("menu");
         auto result = SettingsJson::ParseSchema(changed, "osfsettings", error);
-        check(result && !result->hotkeys[0].menu, "omitting menu declares a callback hotkey without additional schema fields");
+        check(result && !result->hotkeys[0].menu && !result->hotkeys[0].allowInDialogue,
+            "omitting menu declares a callback hotkey with allowInDialogue defaulting false");
+        changed["hotkeys"]["openMenu"]["allowInDialogue"] = true;
+        result = SettingsJson::ParseSchema(changed, "osfsettings", error);
+        check(result && result->hotkeys[0].allowInDialogue && error.empty(),
+            "regular callback hotkeys can opt into dialogue activation");
+        changed["hotkeys"]["openMenu"]["allowInDialogue"] = false;
+        result = SettingsJson::ParseSchema(changed, "osfsettings", error);
+        check(result && !result->hotkeys[0].allowInDialogue && error.empty(),
+            "explicit allowInDialogue false is accepted on regular callback hotkeys");
+        for (const auto& value : {Json(nullptr), Json(1), Json("true"), Json::array(), Json::object()}) {
+            auto bad = changed;
+            bad["hotkeys"]["openMenu"]["allowInDialogue"] = value;
+            check(!SettingsJson::ParseSchema(bad, "osfsettings", error) &&
+                error == "hotkeys.openMenu.allowInDialogue must be a boolean",
+                "non-boolean allowInDialogue values are rejected");
+        }
+        for (const bool flag : {false, true}) {
+            auto badMenu = document;
+            badMenu["hotkeys"]["openMenu"]["allowInDialogue"] = flag;
+            check(!SettingsJson::ParseSchema(badMenu, "osfsettings", error) &&
+                error == "hotkeys.openMenu.allowInDialogue does not apply to a menu hotkey",
+                "menu hotkeys reject allowInDialogue");
+            auto badContext = changed;
+            badContext["hotkeys"]["openMenu"]["context"] = "Scene playback";
+            badContext["hotkeys"]["openMenu"]["allowInDialogue"] = flag;
+            check(!SettingsJson::ParseSchema(badContext, "osfsettings", error) &&
+                error == "hotkeys.openMenu.allowInDialogue does not apply to a contextual hotkey",
+                "contextual hotkeys reject allowInDialogue");
+        }
         changed = document;
         changed["hotkeys"]["openMenu"].erase("default");
         result = SettingsJson::ParseSchema(changed, "osfsettings", error);

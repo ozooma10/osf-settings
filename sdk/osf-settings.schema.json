@@ -534,16 +534,27 @@
         "alternateKey": {
           "allOf": [{ "$ref": "#/definitions/nonEmptyText" }],
           "description": "Contextual hotkeys only: store the alternate keyboard/mouse slot in this existing key setting."
+        },
+        "allowInDialogue": {
+          "type": "boolean",
+          "default": false,
+          "description": "Regular callback hotkeys only: keep the binding active during DialogueMenu and ShipDialogueMenu while the game is not paused. Dialogue navigation keys still take precedence."
         }
       },
       "allOf": [
         {
           "if": { "required": ["context"] },
           "then": {
-            "properties": { "menu": false },
+            "properties": { "menu": false, "allowInDialogue": false },
             "dependencies": { "key": { "properties": { "default": false, "allowMouse": false, "group": false } } }
           },
           "else": { "properties": { "gamepadDefault": false, "allowMouse": false, "key": false, "alternateKey": false } }
+        },
+        {
+          "if": { "required": ["menu"] },
+          "then": {
+            "properties": { "allowInDialogue": false }
+          }
         }
       ]
     },

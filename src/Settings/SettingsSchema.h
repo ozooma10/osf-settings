@@ -86,6 +86,7 @@ namespace OSFSettings
         std::string context;
         std::string bindingKey;
         std::string alternateKey;
+        bool allowInDialogue{}; // Regular callback hotkeys only: remain active during DialogueMenu / ShipDialogueMenu.
     };
 
     struct ActionDefinition

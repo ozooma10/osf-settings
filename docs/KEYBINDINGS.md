@@ -18,6 +18,7 @@ Players rebind these actions in OSF Settings or vanilla Controls. Starfield save
 - Hotkeys appear in authored order within their group. Omit `hotkeys` or use `{}` when there are none.
 - Omit `default` to start unbound. Defaults are keyboard key names, matched without case sensitivity.
 - Optional `group` names an existing schema group. Otherwise the hotkey follows the first group's settings, or appears in General when `groups` is empty.
+- Optional `"allowInDialogue": true` keeps a regular callback hotkey active during conversations (`DialogueMenu` and `ShipDialogueMenu`) while the game is not paused. Dialogue navigation keys still take precedence, and other disabled states (such as text input, paused menus, cutscenes, or hotkey blocks) still suppress the action. This field does not apply to `menu` or `context` hotkeys.
 
 To migrate an existing array, move each declaration's `id` to its object key and remove the inner `id` field. The array form is no longer accepted.
 
