@@ -1003,6 +1003,138 @@ namespace
         Check(recovered.LoadErrors().empty() && recovered.GetValue("learning", "notifications") == SettingValue{ false },
             "the recovered file reloads without errors");
     }
+
+    void TestVisibleWhen()
+    {
+        std::string error;
+        std::ifstream fixture("tests/menu/vis-fixture.json");
+        const auto parsed = OSFSettings::SettingsJson::ParseSchema(fixture, "vis-fixture", error);
+        Check(parsed && error.empty(), "visibility fixture parses with forward references and separate conditions on consecutive controls");
+        if (parsed) {
+            using OSFSettings::EnumValue;
+            using OSFSettings::VisibilityCondition;
+            const auto* walk = parsed->FindSetting("visWalk");
+            const auto* action = parsed->FindAction("visApply");
+            const auto* forward = parsed->FindSetting("visForward");
+            const auto* excluded = parsed->FindSetting("visNotMany");
+            Check(walk && walk->visibleWhen == std::vector<VisibilityCondition>{
+                { "visMode", { EnumValue{ "custom" } } },
+                { "visLevel", { std::int64_t{ 0 } }, true },
+                { "visScale", { 0.0 }, true },
+                { "visTag", { std::string{ "locked" } }, true },
+                { "visBind", { OSFSettings::KeyBinding{ 0x73 } } }
+            }, "visibleWhen decodes each expected value using the referenced setting type");
+            Check(action && action->visibleWhen == std::vector<VisibilityCondition>{ { "visMode", { EnumValue{ "custom" } } } } &&
+                forward && forward->visibleWhen == std::vector<VisibilityCondition>{ { "visMode", { EnumValue{ "custom" }, EnumValue{ "advanced" } } } } &&
+                excluded && excluded->visibleWhen == std::vector<VisibilityCondition>{ { "visMode", { EnumValue{ "matched" }, EnumValue{ "vanilla" } }, true } },
+                "visibleWhen preserves action conditions, forward references, lists and negation");
+        }
+
+        for (const auto* control : { R"("key":"b","type":"bool","default":false)", R"("type":"action","id":"apply","label":"Apply")" }) {
+            std::istringstream repeated(std::string{ R"({"groups":{"General":[{"key":"a","type":"bool","default":true},{)" } +
+                control + R"(,"visibleWhen":{"a":true},"hint":"test","visibleWhen":{"a":false}}]}})");
+            Check(!OSFSettings::SettingsJson::ParseSchema(repeated, "condmod", error) &&
+                error.find("duplicate visibleWhen declaration") != std::string::npos,
+                "duplicate visibleWhen declarations on settings and actions are rejected even with intervening fields");
+        }
+
+        {
+            std::istringstream dupKey(R"({"groups":{"General":[
+                {"key":"a","type":"bool","default":true},
+                {"key":"b","type":"bool","default":true,"visibleWhen":{"a":true,"a":false}}
+            ]}})");
+            Check(!OSFSettings::SettingsJson::ParseSchema(dupKey, "condmod", error) &&
+                error.find("duplicate visibleWhen key") != std::string::npos,
+                "duplicate visibleWhen keys are rejected when parsing from stream");
+            std::istringstream dupField(R"({"groups":{"General":[
+                {"key":"a","type":"bool","default":true},
+                {"key":"b","type":"bool","default":true,"visibleWhen":{"a":{"not":true,"not":false}}}
+            ]}})");
+            Check(!OSFSettings::SettingsJson::ParseSchema(dupField, "condmod", error) &&
+                error.find("duplicate visibleWhen field") != std::string::npos,
+                "duplicate visibleWhen matcher fields are rejected when parsing from stream");
+        }
+
+        const auto makeBase = []() -> Json {
+            return {
+                { "groups", {
+                    { "General", {
+                        { { "key", "flag" }, { "type", "bool" }, { "default", true } },
+                        { { "key", "choice" }, { "type", "enum" }, { "default", "a" }, { "options", { "a", "b" } } },
+                        { { "key", "count" }, { "type", "int" }, { "default", 5 }, { "min", 1 }, { "max", 10 } },
+                        { { "key", "reqKey" }, { "type", "key" }, { "default", "F4" }, { "allowUnbound", false } },
+                        { { "key", "child" }, { "type", "bool" }, { "default", false } }
+                    } }
+                } }
+            };
+        };
+        const auto rejectCond = [&](const Json& cond, std::string_view expectedError) {
+            auto doc = makeBase();
+            doc["groups"]["General"][4]["visibleWhen"] = cond;
+            Reject(doc, expectedError);
+        };
+        rejectCond(true, "visibleWhen must be a non-empty object");
+        rejectCond(Json::array(), "visibleWhen must be a non-empty object");
+        rejectCond(Json::object(), "visibleWhen must be a non-empty object");
+        rejectCond(Json{ { "missing", true } }, "visibleWhen references unknown setting");
+        rejectCond(Json{ { "FLAG", true } }, "visibleWhen references unknown setting");
+        rejectCond(Json{ { "child", true } }, "visibleWhen cannot reference itself");
+        rejectCond(Json{ { "flag", "true" } }, "visibleWhen value is invalid");
+        rejectCond(Json{ { "choice", "A" } }, "visibleWhen value is invalid");
+        rejectCond(Json{ { "choice", "unknown" } }, "visibleWhen value is invalid");
+        rejectCond(Json{ { "count", 11 } }, "visibleWhen value is invalid");
+        rejectCond(Json{ { "count", 5.0 } }, "visibleWhen value is invalid");
+        rejectCond(Json{ { "reqKey", 255 } }, "visibleWhen value is invalid");
+        rejectCond(Json{ { "choice", Json::array() } }, "visibleWhen value array must not be empty");
+        rejectCond(Json{ { "choice", Json::array({ "a", "a" }) } }, "visibleWhen has duplicate value");
+        rejectCond(Json{ { "choice", Json::object() } }, "visibleWhen object matcher must contain only \"not\"");
+        rejectCond(Json{ { "choice", { { "eq", "a" } } } }, "visibleWhen object matcher must contain only \"not\"");
+        rejectCond(Json{ { "choice", { { "not", "a" }, { "extra", true } } } }, "visibleWhen object matcher must contain only \"not\"");
+        rejectCond(Json{ { "choice", { { "not", Json::array() } } } }, "visibleWhen value array must not be empty");
+        rejectCond(Json{ { "choice", { { "not", { { "not", "a" } } } } } }, "visibleWhen value is invalid");
+
+        {
+            auto doc = makeBase();
+            doc["groups"]["General"].push_back({ { "type", "action" }, { "id", "act" }, { "label", "Act" },
+                { "visibleWhen", { { "missing", true } } } });
+            Reject(doc, "visibleWhen references unknown setting");
+        }
+        {
+            const Json cycle2 = {
+                { "groups", { { "General", {
+                    { { "key", "a" }, { "type", "bool" }, { "default", true }, { "visibleWhen", { { "b", true } } } },
+                    { { "key", "b" }, { "type", "bool" }, { "default", true }, { "visibleWhen", { { "a", true } } } }
+                } } } }
+            };
+            Reject(cycle2, "visibleWhen contains a dependency cycle");
+            const Json cycle3 = {
+                { "groups", { { "General", {
+                    { { "key", "a" }, { "type", "bool" }, { "default", true }, { "visibleWhen", { { "b", true } } } },
+                    { { "key", "b" }, { "type", "bool" }, { "default", true }, { "visibleWhen", { { "c", true } } } },
+                    { { "key", "c" }, { "type", "bool" }, { "default", true }, { "visibleWhen", { { "a", true } } } }
+                } } } }
+            };
+            Reject(cycle3, "visibleWhen contains a dependency cycle");
+        }
+        {
+            const Json ctxOwner = {
+                { "groups", { { "General", {
+                    { { "key", "flag" }, { "type", "bool" }, { "default", true } },
+                    { { "key", "ctxKey" }, { "type", "key" }, { "default", "F4" }, { "visibleWhen", { { "flag", true } } } }
+                } } } },
+                { "hotkeys", { { "act", { { "label", "Act" }, { "context", "Scene" }, { "key", "ctxKey" } } } } }
+            };
+            Reject(ctxOwner, "visibleWhen is not supported on contextual hotkey setting");
+            const Json ctxTarget = {
+                { "groups", { { "General", {
+                    { { "key", "ctxKey" }, { "type", "key" }, { "default", "F4" } },
+                    { { "key", "child" }, { "type", "bool" }, { "default", true }, { "visibleWhen", { { "ctxKey", "F4" } } } }
+                } } } },
+                { "hotkeys", { { "act", { { "label", "Act" }, { "context", "Scene" }, { "key", "ctxKey" } } } } }
+            };
+            Reject(ctxTarget, "visibleWhen cannot reference contextual hotkey setting");
+        }
+    }
 }
 
 static void TestLooseThemes()
@@ -1077,6 +1209,7 @@ int main(int argc, char** argv)
         TestFloats(example);
         TestEnums(example);
         TestPreviews();
+        TestVisibleWhen();
         TestFloatSlider(example);
         std::cout << checks - failures << '/' << checks << " checks passed\n";
         return failures == 0 ? 0 : 1;

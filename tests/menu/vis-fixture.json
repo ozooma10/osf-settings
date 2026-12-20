@@ -1,0 +1,33 @@
+{
+  "title": "Visibility Fixture",
+  "groups": {
+    "General": [
+      { "key": "visEnabled", "type": "bool", "label": "Enable feature", "default": true },
+      { "key": "visForward", "type": "bool", "default": false, "visibleWhen": { "visMode": ["custom", "advanced"] } },
+      { "key": "visMode", "type": "enum", "label": "Speed mode", "default": "matched",
+        "options": ["matched", "vanilla", "custom", "advanced"], "visibleWhen": { "visEnabled": true } },
+      { "key": "visNotVanilla", "type": "bool", "default": true, "visibleWhen": { "visMode": { "not": "vanilla" } } },
+      { "key": "visNotMany", "type": "bool", "default": true, "visibleWhen": { "visMode": { "not": ["matched", "vanilla"] } } }
+    ],
+    "Speeds - Custom": [
+      { "key": "visWalk", "type": "float", "label": "Walk speed", "default": 1.5, "min": 1, "max": 2, "step": 0.1,
+        "visibleWhen": {
+          "visMode": "custom",
+          "visLevel": { "not": 0 },
+          "visScale": { "not": 0 },
+          "visTag": { "not": "locked" },
+          "visBind": "F4"
+        } }
+    ],
+    "Speeds - Actions": [
+      { "id": "visApply", "type": "action", "label": "Apply speeds", "visibleWhen": { "visMode": "custom" } }
+    ],
+    "Extras": [
+      { "key": "visExtra", "type": "bool", "default": false, "visibleWhen": { "visMode": ["vanilla", "custom"] } },
+      { "key": "visLevel", "type": "int", "default": 9223372036854775807, "visibleWhen": { "visMode": "custom" } },
+      { "key": "visScale", "type": "float", "default": 1.0, "visibleWhen": { "visMode": "custom" } },
+      { "key": "visTag", "type": "string", "default": "", "visibleWhen": { "visMode": "custom" } },
+      { "key": "visBind", "type": "key", "default": "F4", "visibleWhen": { "visMode": "custom" } }
+    ]
+  }
+}

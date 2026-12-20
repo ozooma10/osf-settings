@@ -89,6 +89,15 @@ namespace OSFSettings
         bool allowInDialogue{}; // Regular callback hotkeys only: remain active during DialogueMenu / ShipDialogueMenu.
     };
 
+    struct VisibilityCondition
+    {
+        std::string key;
+        std::vector<SettingValue> values; // Non-empty; matches when the referenced setting equals any value.
+        bool negate{};                    // When true, matches when the referenced setting equals none of values.
+
+        bool operator==(const VisibilityCondition&) const = default;
+    };
+
     struct ActionDefinition
     {
         std::string id;
@@ -96,6 +105,7 @@ namespace OSFSettings
         std::string hint;
         std::string confirmation; // Empty means invoke without a confirmation dialog.
         std::string button;       // Verb on the row's button. Empty means the localized "Run".
+        std::vector<VisibilityCondition> visibleWhen;
     };
 
     struct MenuDefinition
@@ -114,6 +124,7 @@ namespace OSFSettings
         bool requiresRestart{};
         std::variant<BoolDefinition, IntDefinition, FloatDefinition, EnumDefinition, KeyDefinition, StringDefinition> definition;
         std::vector<PreviewImage> preview;
+        std::vector<VisibilityCondition> visibleWhen;
 
         SettingValue DefaultValue() const;
     };

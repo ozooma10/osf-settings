@@ -248,6 +248,50 @@
       "maximum": 9223372036854775807,
       "description": "Signed 64-bit integer. Write without a decimal point or exponent."
     },
+    "visibleWhenValue": {
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string" }
+      ]
+    },
+    "visibleWhenMatcher": {
+      "oneOf": [
+        { "$ref": "#/definitions/visibleWhenValue" },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/visibleWhenValue" }
+        },
+        {
+          "type": "object",
+          "required": ["not"],
+          "additionalProperties": false,
+          "properties": {
+            "not": {
+              "oneOf": [
+                { "$ref": "#/definitions/visibleWhenValue" },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": { "$ref": "#/definitions/visibleWhenValue" }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "description": "Value, non-empty list of allowed values, or {\"not\": ...} negation matching the referenced setting's type and validation rules."
+    },
+    "visibleWhen": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/definitions/nonEmptyText" },
+      "additionalProperties": { "$ref": "#/definitions/visibleWhenMatcher" },
+      "description": "Show this control in the menu only when every referenced setting in this schema is itself visible and matches its expected value(s). Hidden settings keep their saved values and remain readable through the API."
+    },
     "setting": {
       "type": "object",
       "required": ["key", "type", "default"],
@@ -270,7 +314,8 @@
         },
         "preview": {
           "description": "Optional .dds preview image(s) shown in the Selected Setting panel and enlarged comparison overlay. Use a path string or array of paths/{path, label} objects for any setting, or a value-to-preview object on bool (\"true\"/\"false\") and enum (option values) settings."
-        }
+        },
+        "visibleWhen": { "$ref": "#/definitions/visibleWhen" }
       },
       "oneOf": [
         {
@@ -483,6 +528,7 @@
           ],
           "description": "Short verb shown on the row's button, such as Play or Rescan. At most 64 bytes. Omit to show the menu's translated Run."
         },
+        "visibleWhen": { "$ref": "#/definitions/visibleWhen" },
         "group": false,
         "key": false,
         "default": false,
