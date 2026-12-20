@@ -201,8 +201,13 @@ namespace OSFSettings
     OSFSettingsMenu::OSFSettingsMenu()
     {
         menuName = MENU_NAME.data();
-        // Native menu-mode lifecycle suppresses console-command hotkeys.
-        SetFlags(RE::IMenu::kUsesMenuMode | RE::IMenu::kPausesGame | RE::IMenu::kBlocksLowerMenuInput | RE::IMenu::ShowCursor | RE::IMenu::kModal);
+        // Pause and block input without the top-modal transition that stalls gameplay on F10 close.
+        // Keep the normal modal layout over PauseMenu so its letterboxing stays behind Settings.
+        SetFlags(RE::IMenu::kUsesMenuMode | RE::IMenu::kPausesGame |
+                 RE::IMenu::kBlocksLowerMenuInput | RE::IMenu::ShowCursor);
+        if (const auto* ui = RE::UI::GetSingleton(); ui && ui->pauseRequestCount) {
+            SetFlags(RE::IMenu::kModal);
+        }
     }
 
     void OSFSettingsMenu::PostCreate()
