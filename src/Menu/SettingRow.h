@@ -2,6 +2,7 @@
 
 #include "Settings/SettingsSchema.h"
 
+#include <charconv>
 #include <span>
 #include <utility>
 #include <variant>
@@ -21,6 +22,29 @@ namespace OSFSettings
     };
 
     void VisitSettingRow(const SettingDefinition& setting, const SettingValue& value, SettingRowSink sink);
+
+    // Converts a SettingValue into the movie/preview row wire representation
+    // (int64 as decimal string, key as VK double, enum as option string).
+    template <class Emit>
+    void VisitRowValue(const SettingValue& value, Emit&& emit)
+    {
+        if (const auto* boolean = std::get_if<bool>(&value)) {
+            emit(RowValue{ *boolean });
+        } else if (const auto* integer = std::get_if<std::int64_t>(&value)) {
+            char buffer[32];
+            const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer) - 1, *integer);
+            *end = '\0';
+            emit(RowValue{ static_cast<const char*>(buffer) });
+        } else if (const auto* floating = std::get_if<double>(&value)) {
+            emit(RowValue{ *floating });
+        } else if (const auto* text = std::get_if<std::string>(&value)) {
+            emit(RowValue{ text->c_str() });
+        } else if (const auto* binding = std::get_if<KeyBinding>(&value)) {
+            emit(RowValue{ static_cast<double>(binding->keyCode) });
+        } else if (const auto* enumeration = std::get_if<EnumValue>(&value)) {
+            emit(RowValue{ enumeration->value.c_str() });
+        }
+    }
 
     template <class OnField, class OnOptions, class OnPreviews>
     void VisitSettingRow(const SettingDefinition& setting, const SettingValue& value, OnField&& onField, OnOptions&& onOptions, OnPreviews&& onPreviews)

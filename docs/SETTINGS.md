@@ -87,6 +87,32 @@ A `key` setting stores a value for your own input handler. Use [hotkeys](KEYBIND
 
 Add `"requires": "restart"` to show a restart notice. This is only a notice: values still save immediately, and your mod decides when to apply them.
 
+### Conditional visibility (`visibleWhen`)
+
+Any setting or action button can declare `visibleWhen` to appear in the menu only when other settings in the same schema have specific values:
+
+```json
+{
+  "key": "customWalkSpeed",
+  "type": "float",
+  "label": "Walk speed",
+  "default": 1.69,
+  "min": 1.09,
+  "max": 1.69,
+  "step": 0.01,
+  "visibleWhen": {
+    "speedProfile": "custom"
+  }
+}
+```
+
+- **All keys must match (AND)**: `{ "enabled": true, "mode": "advanced" }` shows the control only when both match.
+- **Multiple allowed values (OR)**: `{ "mode": ["custom", "advanced"] }` matches any listed value.
+- **Negation**: `{ "mode": { "not": "vanilla" } }` or `{ "mode": { "not": ["off", "vanilla"] } }` hides the control for the listed value(s).
+- **Transitive visibility**: a control is hidden whenever any setting it depends on is itself hidden, so disabling a top-level toggle automatically collapses dependent children and grandchildren without repeating the top-level condition. Dependency cycles and self-references are rejected when the schema loads.
+- **Groups and values**: when every control in a group is hidden, the group heading and its sidebar section are hidden automatically. Hidden settings keep their saved values, participate in Profiles, and remain readable and writable through the C++ and Papyrus APIs.
+- **Validation**: referenced keys must match a regular setting in the same schema (exact casing; contextual hotkey slots cannot declare or be referenced by `visibleWhen`), and each expected value must satisfy that setting's type and validation rules. Older OSF Settings versions ignore `visibleWhen` and display all controls.
+
 ### Preview images
 
 Any setting can declare optional `preview` images shown in the **Selected Setting** panel. Players can enlarge them (using the **Enlarge Preview** button or clicking the image) to inspect fine visual differences such as lighting or post-processing. When a setting has previews for two or more choices, the enlarged view also offers a **Split View** with a draggable slider to compare two choices directly side-by-side.

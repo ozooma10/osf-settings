@@ -40,6 +40,8 @@ package
         private var launcherRows:Array = [];
         private var valueRows:Dictionary = new Dictionary();
         private var actionRows:Dictionary = new Dictionary();
+        private var conditionalRows:Array = [];
+        private var visibility:Dictionary = new Dictionary();
         private var pageDataChanged:Boolean;
         private var controlsChanged:Boolean;
         private var issues:Array = [];
@@ -89,8 +91,6 @@ package
         // The sidebar entry that is open, as NavigationPane.key() spells it.
         private var navSelection:String = "page/mods";
         private var navAcceptHeld:Boolean = false;
-        // Group ID to the sidebar section (tab) that holds it, for the open mod.
-        private var groupTabs:Dictionary = new Dictionary();
         private var heading:TextField;
         private var headerSummary:TextField;
         private var section:TextField;
@@ -531,13 +531,18 @@ package
         {
             return nav.focused ? nav : launcherPage() ? launcher : options as MovieClip;
         }
-        private function tabOf(row:Object):String { return groupTabs[row.group] ? groupTabs[row.group].id : row.group; }
+        // Fold "Tab - Group" by its authored prefix, including saved sections that used the first group's full ID.
+        private static function sectionID(group:String):String
+        {
+            var split:int = group.indexOf(" - ");
+            return split > 0 ? group.substr(0, split) : group;
+        }
         // The page a row is shown on. Contributed rows keep their own mod for reads and writes.
         private static function pageOf(row:Object):String { return row.page ? String(row.page) : String(row.mod); }
         // Whether a row belongs on the open mod's page, narrowed to the open section if there is one.
         private function inPage(row:Object):Boolean
         {
-            return modID != "" && pageOf(row) == modID && row.type != "launcher" && (!groupID || tabOf(row) == groupID);
+            return modID != "" && pageOf(row) == modID && row.type != "launcher" && (!groupID || sectionID(row.group) == groupID);
         }
         // Directional input only moves focus; Accept explicitly starts editing.
         private function navigate(name:String, pressed:Boolean):Boolean
@@ -632,6 +637,32 @@ package
             MenuStyle.setText(status, text);
             status.textColor = error ? MenuPalette.active.accent : MenuPalette.active.muted;
         }
+        // Every dependency shares the same result for this snapshot, even across forward references.
+        private function isRowVisible(row:Object, results:Dictionary):Boolean
+        {
+            if (results[row] !== undefined) return results[row];
+            results[row] = false; // Also fail closed on a cycle from a malformed bridge.
+            var modValues:Dictionary = valueRows[row.mod];
+            if (!modValues) return false;
+            for each (var cond:Object in row.visibleWhen) {
+                var target:Object = modValues[cond.key];
+                if (!target || (target.visibleWhen && !isRowVisible(target, results))) return false;
+                var matched:Boolean = cond.values.indexOf(target.value) >= 0;
+                if (cond.negate ? matched : !matched) return false;
+            }
+            results[row] = true;
+            return true;
+        }
+        private function updateVisibility():Boolean
+        {
+            var results:Dictionary = new Dictionary();
+            var changed:Boolean = false;
+            for each (var row:Object in conditionalRows) {
+                if (isRowVisible(row, results) !== visibility[row]) changed = true;
+            }
+            visibility = results;
+            return changed;
+        }
         private function refresh(preserve:Boolean = true, observedRevision:String = null):void
         {
             // Read the revision first so a concurrent completion triggers another refresh.
@@ -655,13 +686,14 @@ package
             var bindingsChanged:Boolean = false;
             if (full || previous[0] != next[0]) {
                 if (profilesDirty) loadProfilesList();
-                nativeRows = []; launcherRows = [];
+                nativeRows = []; launcherRows = []; conditionalRows = [];
                 valueRows = new Dictionary(); actionRows = new Dictionary();
                 saveableModCount = 0;
                 for each (var item:Object in BGSCodeObj.getRows()) {
                     if (item.type == "launcher") { launcherRows.push(item); continue; }
                     nativeRows.push(item);
                     if (item.type == "hotkey") continue;
+                    if (item.visibleWhen) conditionalRows.push(item);
                     var owners:Dictionary = item.type == "action" ? actionRows : valueRows;
                     if (!owners[item.mod]) {
                         owners[item.mod] = new Dictionary();
@@ -669,6 +701,7 @@ package
                     }
                     owners[item.mod][item.key] = item;
                 }
+                updateVisibility();
                 structure = bindingsChanged = true;
             } else {
                 if (changes) for each (var update:Object in changes) {
@@ -679,6 +712,7 @@ package
                     if (item.contextualAction) bindingsChanged = true;
                     else if (modID) settingsList.updateEntry(item);
                 }
+                if (changes && conditionalRows.length && updateVisibility()) structure = true;
                 if (previous[2] != next[2]) for each (var action:Object in (BGSCodeObj.getActionStates ? BGSCodeObj.getActionStates() : BGSCodeObj.getRows("actions"))) {
                     item = actionRows[action.mod] && actionRows[action.mod][action.key];
                     if (!item) continue;
@@ -716,11 +750,12 @@ package
                 if (contextActions[row.mod].indexOf(row.contextualAction) < 0) contextActions[row.mod].push(row.contextualAction);
             }
             for each (row in definitions) {
+                var visible:Boolean = visibility[row] !== false;
                 if (row.contextualAction) {
                     // Keybindings owns both device slots. Each owner gets one link on its mod page.
                     if (bindingOwners[row.mod]) continue;
                     bindingOwners[row.mod] = true;
-                } else {
+                } else if (visible) {
                     allRows.push(row);
                 }
                 if (row.type == "launcher") continue;
@@ -730,10 +765,12 @@ package
                         settings:0, actions:0, interfaces:0, hotkeys:[], contributors:[], bindingLinks:[]};
                     seen[page] = mod; mods.push(mod);
                 }
-                mod = seen[page]; mod.count++;
+                mod = seen[page];
                 // The page's own description, never a contributor's.
                 if (row.mod == page) { if (!mod.hint) mod.hint = row.modDescription; }
-                else if (mod.contributors.indexOf(row.modTitle) < 0) mod.contributors.push(row.modTitle);
+                else if (visible && mod.contributors.indexOf(row.modTitle) < 0) mod.contributors.push(row.modTitle);
+                if (!visible) continue;
+                mod.count++;
                 if (row.contextualAction) {
                     // A contributor's card names its mod in the caption, like its interface cards.
                     var count:int = contextActions[row.mod].length;
@@ -772,7 +809,7 @@ package
             if (page.indexOf("mod/") == 0) {
                 var owner:String = page.substr(4);
                 if (seen[owner]) {
-                    modID = owner; groupID = String(pendingPage.section || "");
+                    modID = owner; groupID = sectionID(String(pendingPage.section || ""));
                     navSelection = groupID ? "section/" + owner + "/" + groupID : page;
                 } else if (owner.indexOf("gameplay/") == 0 && gameplayOptions && !gameplayOptions.published) {
                     // The engine can publish gameplay rows after the first menu frame.
@@ -788,27 +825,20 @@ package
         {
             return groups.length > 1 || (appearance && modID == KeybindingsData.SELF_MOD);
         }
-        // Group IDs beginning "Tab - " share a sidebar section, regardless of their
-        // translated labels. A section keeps its first group's ID.
         private function buildTabs():void
         {
-            groups = []; groupTabs = new Dictionary(); var folded:Dictionary = new Dictionary();
+            groups = []; var folded:Dictionary = new Dictionary();
             for each (var row:Object in allRows) {
                 if (row.type == "launcher" || pageOf(row) != modID) continue;
-                if (groupTabs[row.group]) { ++groupTabs[row.group].size; continue; }
-                var id:String = String(row.group), split:int = id.indexOf(" - ");
-                var name:String = split > 0 ? id.substr(0, split) : id;
-                var tab:Object = folded[name];
+                var id:String = sectionID(row.group);
+                var tab:Object = folded[id];
                 if (!tab) {
                     var title:String = String(row.groupTitle);
                     // Abbreviate labels only for groups whose IDs use the convention.
-                    if (split > 0) {
-                        split = title.indexOf(" - ");
-                        if (split > 0) title = title.substr(0, split);
-                    }
-                    tab = folded[name] = {id:id, title:title, size:0}; groups.push(tab);
+                    if (id != row.group) title = sectionID(title);
+                    tab = folded[id] = {id:id, title:title, size:0}; groups.push(tab);
                 }
-                groupTabs[row.group] = tab; ++tab.size;
+                ++tab.size;
             }
             // A section that is gone (or no longer has siblings) falls back to the whole mod.
             var found:Boolean = false;
@@ -875,7 +905,7 @@ package
             var hasHotkeys:Boolean = false;
             var selected:int = preserve ? options.selectedIndex : 0;
             var scroll:int = preserve ? options.scrollPosition : 0;
-            var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || profilesPage() || editingPanel || previewing()) ? current() : null;
+            var selectedRow:Object = preserve && (issuesPage() || bindingsPage() || profilesPage() || (modID != "" && !nav.focused) || editingPanel || previewing()) ? current() : null;
             var rows:Array = [], source:Array = bindingsPage() ? keybindings.filtered() : issuesPage() ? issues : profilesPage() ? profileRows() : modID ? allRows : homePages;
             for each (var row:Object in source) {
                 if (row.type == "launcher") continue;
@@ -887,10 +917,13 @@ package
             var keptSelection:Boolean = false;
             for (var i:int = 0; selectedRow && i < data.length; ++i) {
                 row = data[i].row;
-                if (bindingsPage() ? row.identity == selectedRow.identity : profilesPage() ? row.type == selectedRow.type && row.id == selectedRow.id : row.mod == selectedRow.mod &&
-                    (editingPanel || previewing() ? row.type == selectedRow.type && row.key == selectedRow.key : row.id == selectedRow.id)) {
+                if (bindingsPage() ? row.identity == selectedRow.identity :
+                    profilesPage() ? row.type == selectedRow.type && row.id == selectedRow.id :
+                    modID ? row.mod == selectedRow.mod && row.type == selectedRow.type && row.key == selectedRow.key :
+                    row.mod == selectedRow.mod && row.id == selectedRow.id) {
                     selected = i;
                     scroll = Math.max(0, selected - (options.selectedIndex - options.scrollPosition));
+                    if (selected > 0 && scroll == selected && data[selected - 1].row.type == "section") scroll = selected - 1;
                     keptSelection = true;
                     break;
                 }
@@ -919,6 +952,7 @@ package
             if (selected >= 0 && data[selected].row.type == "section") selected = settingFrom(selected, 1, -1);
             if (rebuilt) {
                 options.selectedIndex = selected;
+                if (selected >= 0 && scroll > selected) scroll = selected;
                 options.scrollPosition = Math.min(scroll, options.maxScrollPosition);
             }
             syncValueEditing();
@@ -1012,7 +1046,7 @@ package
                 var previewRow:Object = previewOverlay.activeRow;
                 var liveRow:Object = previewRow && valueRows[previewRow.mod] ? valueRows[previewRow.mod][previewRow.key] : null;
                 if (!liveRow && row && previewRow && row.mod == previewRow.mod && row.key == previewRow.key) liveRow = row;
-                if (liveRow && SettingPreview.hasPreview(liveRow)) previewOverlay.syncRow(liveRow);
+                if (liveRow && visibility[liveRow] !== false && SettingPreview.hasPreview(liveRow)) previewOverlay.syncRow(liveRow);
                 else previewOverlay.close();
             }
             homeDetails.visible = homePage() && !homeEmptyState();

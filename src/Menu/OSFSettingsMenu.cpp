@@ -802,6 +802,28 @@ namespace OSFSettings
                 Text(row, "title", title);
                 return row;
             };
+            const auto setVisibleWhen = [root](RE::Scaleform::GFx::Value& target, std::span<const VisibilityCondition> conditions) {
+                if (conditions.empty()) return;
+                RE::Scaleform::GFx::Value list;
+                root->CreateArray(&list);
+                for (const auto& cond : conditions) {
+                    RE::Scaleform::GFx::Value item, values;
+                    root->CreateObject(&item);
+                    Text(item, "key", cond.key);
+                    if (cond.negate) item.SetMember("negate", RE::Scaleform::GFx::Value(true));
+                    root->CreateArray(&values);
+                    for (const auto& expected : cond.values) {
+                        VisitRowValue(expected, [&](RowValue v) {
+                            std::visit([&](const auto& content) {
+                                values.PushBack(RE::Scaleform::GFx::Value(content));
+                            }, v);
+                        });
+                    }
+                    item.SetMember("values", values);
+                    list.PushBack(item);
+                }
+                target.SetMember("visibleWhen", list);
+            };
             const auto headings = launchersOnly ? std::vector<PageGroup>{} : BuildPageGroups(schemas);
             for (const auto& heading : headings) {
                 for (const auto& contribution : heading.contributions) {
@@ -818,6 +840,7 @@ namespace OSFSettings
                             Text(row, "confirmation", action->confirmation);
                             FillActionState(row, state);
                             Text(row, "button", action->button.empty() ? tr("actions.stateRun") : action->button);
+                            setVisibleWhen(row, action->visibleWhen);
                             params.ret->PushBack(row);
                             continue;
                         }
@@ -826,6 +849,7 @@ namespace OSFSettings
                         if (value == values.end()) continue;
                         auto row = modRow(schema, group, heading, setting.key, setting.label);
                         Text(row, "hint", setting.hint);
+                        setVisibleWhen(row, setting.visibleWhen);
                         const auto setPreview = [root](RE::Scaleform::GFx::Value& target, const char* name, std::span<const PreviewImage> images) {
                             if (images.empty()) return;
                             if (images.size() == 1 && images[0].label.empty()) {
