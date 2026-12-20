@@ -1012,21 +1012,21 @@ namespace
         Check(parsed && error.empty(), "visibility fixture parses with forward references and separate conditions on consecutive controls");
         if (parsed) {
             using OSFSettings::EnumValue;
-            using OSFSettings::VisibilityCondition;
+            using OSFSettings::SettingCondition;
             const auto* walk = parsed->FindSetting("visWalk");
             const auto* action = parsed->FindAction("visApply");
             const auto* forward = parsed->FindSetting("visForward");
             const auto* excluded = parsed->FindSetting("visNotMany");
-            Check(walk && walk->visibleWhen == std::vector<VisibilityCondition>{
+            Check(walk && walk->visibleWhen == std::vector<SettingCondition>{
                 { "visMode", { EnumValue{ "custom" } } },
                 { "visLevel", { std::int64_t{ 0 } }, true },
                 { "visScale", { 0.0 }, true },
                 { "visTag", { std::string{ "locked" } }, true },
                 { "visBind", { OSFSettings::KeyBinding{ 0x73 } } }
             }, "visibleWhen decodes each expected value using the referenced setting type");
-            Check(action && action->visibleWhen == std::vector<VisibilityCondition>{ { "visMode", { EnumValue{ "custom" } } } } &&
-                forward && forward->visibleWhen == std::vector<VisibilityCondition>{ { "visMode", { EnumValue{ "custom" }, EnumValue{ "advanced" } } } } &&
-                excluded && excluded->visibleWhen == std::vector<VisibilityCondition>{ { "visMode", { EnumValue{ "matched" }, EnumValue{ "vanilla" } }, true } },
+            Check(action && action->visibleWhen == std::vector<SettingCondition>{ { "visMode", { EnumValue{ "custom" } } } } &&
+                forward && forward->visibleWhen == std::vector<SettingCondition>{ { "visMode", { EnumValue{ "custom" }, EnumValue{ "advanced" } } } } &&
+                excluded && excluded->visibleWhen == std::vector<SettingCondition>{ { "visMode", { EnumValue{ "matched" }, EnumValue{ "vanilla" } }, true } },
                 "visibleWhen preserves action conditions, forward references, lists and negation");
         }
 
@@ -1055,6 +1055,17 @@ namespace
                 "duplicate visibleWhen matcher fields are rejected when parsing from stream");
         }
 
+        for (const auto* duplicate : {
+                 R"({"groups":{"G":[{"key":"a","type":"bool","default":true,"enabledWhen":{},"enabledWhen":{}}]}})",
+                 R"({"groups":{"G":[{"key":"a","type":"bool","default":true,"enabledWhen":{"anyOf":[{"a":false,"a":true}]}}]}})",
+                 R"({"groups":{"G":[{"key":"a","type":"bool","default":true,"visibleWhen":[{"mod":"a","key":"b","key":"c","equals":true}]}]}})",
+                 R"({"groups":{"G":[]},"groupVisibleWhen":{"G":{"a":true},"G":{"a":false}}})",
+                 R"({"groups":{"G":[]},"groupVisibleWhen":{},"groupVisibleWhen":{}})" }) {
+            std::istringstream input(duplicate);
+            Check(!OSFSettings::SettingsJson::ParseSchema(input, "condmod", error) && error.contains("duplicate"),
+                "duplicate condition declarations, nested predicates and group rules are rejected");
+        }
+
         const auto makeBase = []() -> Json {
             return {
                 { "groups", {
@@ -1073,6 +1084,47 @@ namespace
             doc["groups"]["General"][4]["visibleWhen"] = cond;
             Reject(doc, expectedError);
         };
+        rejectCond(Json::parse(R"({"flag":{"gt":0}})"), "comparison requires an int or float");
+        rejectCond(Json::parse(R"({"count":{"gte":1.5}})"), "value is invalid");
+        rejectCond(Json::parse(R"({"count":{"lte":11}})"), "value is invalid");
+        rejectCond(Json::parse(R"({"count":{"gt":[1]}})"), "numeric operand");
+        rejectCond(Json::parse(R"({"count":{"gt":1,"gte":2}})"), "object matcher");
+        rejectCond(Json::parse(R"({"anyOf":[]})"), "anyOf requires");
+        rejectCond(Json::parse(R"({"anyOf":[{}]})"), "non-empty object");
+        rejectCond(Json::parse(R"({"anyOf":[{"anyOf":[{"flag":true}]}]})"), "non-nested");
+        rejectCond(Json::parse(R"({"anyOf":[{"missing":true},{"flag":true}]})"), "unknown setting");
+        rejectCond(Json::parse(R"([{"mod":"learning","key":"child","equals":false}])"), "cannot reference itself");
+        rejectCond(Json::parse(R"([{"key":"flag","equals":true,"not":false}])"), "one operator");
+        rejectCond(Json::parse(R"([{"mod":"UPPER","key":"flag","equals":true}])"), "invalid mod id");
+        rejectCond(Json::parse(R"([{"mod":"other","key":"flag","gt":"1"}])"), "numeric operand");
+        rejectCond(Json::parse(R"([{"mod":"other","key":"flag","equals":[{}]}])"), "invalid operand");
+        {
+            auto doc = makeBase();
+            auto& child = doc["groups"]["General"][4];
+            child["disabledHint"] = "Turn on the flag.";
+            Reject(doc, "disabledHint requires enabledWhen");
+            child["enabledWhen"] = Json::parse(R"({"missing":true})");
+            Reject(doc, "enabledWhen references unknown setting");
+            child["enabledWhen"] = Json::parse(R"({"flag":true})");
+            child["disabledHint"] = "";
+            Reject(doc, "disabledHint must not be empty");
+            child["disabledHint"] = "Turn on the flag.";
+            child["visibleWhen"] = Json::parse(R"({"anyOf":[{"flag":true,"choice":"a"},{"choice":"b"}],"count":{"gt":2,"lte":8}})");
+            const auto valid = OSFSettings::SettingsJson::ParseSchema(doc, "learning", error);
+            const auto* parsedChild = valid ? valid->FindSetting("child") : nullptr;
+            Check(parsedChild && parsedChild->disabledHint == "Turn on the flag." && parsedChild->enabledWhen.size() == 1 &&
+                parsedChild->visibleWhen.size() == 5 && parsedChild->visibleWhen[0].comparison == "gt" &&
+                parsedChild->visibleWhen[1].comparison == "lte" && parsedChild->visibleWhen[2].branch == 1 &&
+                parsedChild->visibleWhen[3].branch == 1 && parsedChild->visibleWhen[4].branch == 2,
+                "bounds precede OR branches even when anyOf comes first, alongside independent enabledWhen");
+            doc["groupVisibleWhen"] = Json::parse(R"({"Unknown":{"flag":true}})");
+            Reject(doc, "unknown group");
+            doc["groupVisibleWhen"] = Json::parse(R"({"General":{"flag":true}})");
+            Reject(doc, "dependency cycle");
+            doc.erase("groupVisibleWhen");
+            doc["groups"]["General"][0]["enabledWhen"] = Json::parse(R"({"child":true})");
+            Reject(doc, "dependency cycle");
+        }
         rejectCond(true, "visibleWhen must be a non-empty object");
         rejectCond(Json::array(), "visibleWhen must be a non-empty object");
         rejectCond(Json::object(), "visibleWhen must be a non-empty object");
@@ -1087,9 +1139,9 @@ namespace
         rejectCond(Json{ { "reqKey", 255 } }, "visibleWhen value is invalid");
         rejectCond(Json{ { "choice", Json::array() } }, "visibleWhen value array must not be empty");
         rejectCond(Json{ { "choice", Json::array({ "a", "a" }) } }, "visibleWhen has duplicate value");
-        rejectCond(Json{ { "choice", Json::object() } }, "visibleWhen object matcher must contain only \"not\"");
-        rejectCond(Json{ { "choice", { { "eq", "a" } } } }, "visibleWhen object matcher must contain only \"not\"");
-        rejectCond(Json{ { "choice", { { "not", "a" }, { "extra", true } } } }, "visibleWhen object matcher must contain only \"not\"");
+        rejectCond(Json{ { "choice", Json::object() } }, "visibleWhen object matcher requires only \"not\"");
+        rejectCond(Json{ { "choice", { { "eq", "a" } } } }, "visibleWhen unknown comparison");
+        rejectCond(Json{ { "choice", { { "not", "a" }, { "extra", true } } } }, "visibleWhen object matcher requires only \"not\"");
         rejectCond(Json{ { "choice", { { "not", Json::array() } } } }, "visibleWhen value array must not be empty");
         rejectCond(Json{ { "choice", { { "not", { { "not", "a" } } } } } }, "visibleWhen value is invalid");
 

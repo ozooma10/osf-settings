@@ -47,10 +47,13 @@ int main()
         mod.schema.description = "Authored description";
         SettingDefinition setting{ .key = "mode/with.dots", .label = "Mode", .hint = "Original hint", .requiresRestart = true,
             .definition = EnumDefinition{ { "fast" }, {{ "slow", "Slow" }, { "fast", "Fast" }} } };
+        setting.enabledWhen = {{ "active", { true } }};
         mod.schema.groups = {{ "General / group", "General / group", {setting} }};
         mod.schema.hotkeys = {{ "open", "Open", "F10", "Menu", "General / group" }};
         mod.schema.groups[0].controls.emplace_back(ActionDefinition{ "run", "Run", "Hint", "Really run?", "Go" });
         mod.schema.groups[0].controls.emplace_back(ActionDefinition{ "quick", "Quick", "", "" });
+        mod.schema.FindAction("run")->enabledWhen = {{ setting.key, { EnumValue{ "fast" } } }};
+        mod.schema.groups[0].controls.emplace_back(SettingDefinition{ .key = "active", .definition = BoolDefinition{} });
         mod.values.emplace(setting.key, EnumValue{ "slow" });
         std::vector mods{mod};
         check(Localization::NormalizeLanguage("PTBR") == "ptbr", "game language codes normalize");
@@ -64,9 +67,9 @@ int main()
         write("en", "example", {{"version",1},{"title","English title"},{"settings",{{setting.key,{{"hint","English hint"}}}}}});
         write("de", "example", {{"version",1},{"title","Deutsch"},
             {"groups",{{"General / group",{{"label","Allgemein"}}}}},
-            {"settings",{{setting.key,{{"label","Modus"},{"optionLabels",{{"slow","Langsam"},{"fast","Schnell"}}}}}}},
+            {"settings",{{setting.key,{{"label","Modus"},{"disabledHint","Aktivieren."},{"optionLabels",{{"slow","Langsam"},{"fast","Schnell"}}}}}}},
             {"hotkeys",{{"open",{{"label","Öffnen"}}}}},
-            {"actions",{{"run",{{"label","Ausführen"},{"confirmation","Wirklich ausführen?"},{"button","Los"}}}}}});
+            {"actions",{{"run",{{"label","Ausführen"},{"disabledHint","Schnell wählen."},{"confirmation","Wirklich ausführen?"},{"button","Los"}}}}}});
         Localization::Catalog german(root, "DE", mods);
         translated = mod.schema;
         german.Apply(translated);
@@ -74,6 +77,8 @@ int main()
         check(translated.title == "Deutsch" && translated.description == "Authored description", "selected and authored fallbacks");
         check(translated.groups[0].label == "Allgemein" && translated.groups[0].id == "General / group", "group identities stay authored");
         const auto& current = std::get<SettingDefinition>(translated.groups[0].controls[0]);
+        check(current.disabledHint == "Aktivieren." && translated.FindAction("run")->disabledHint == "Schnell wählen.",
+            "disabled hints translate on settings and actions");
         check(current.key == setting.key && current.label == "Modus" && current.hint == "English hint" && current.requiresRestart, "exact setting keys and English field fallback");
         const auto& enumeration = std::get<EnumDefinition>(current.definition);
         check(enumeration.defaultValue.value == "fast" && enumeration.options[0].value == "slow" && enumeration.options[0].label == "Langsam", "enum labels do not replace values or order");

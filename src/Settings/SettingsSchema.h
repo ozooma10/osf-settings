@@ -5,6 +5,7 @@
 #include <string_view>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -89,14 +90,21 @@ namespace OSFSettings
         bool allowInDialogue{}; // Regular callback hotkeys only: remain active during DialogueMenu / ShipDialogueMenu.
     };
 
-    struct VisibilityCondition
+    struct ExternalMatcher;
+
+    struct SettingCondition
     {
         std::string key;
-        std::vector<SettingValue> values; // Non-empty; matches when the referenced setting equals any value.
-        bool negate{};                    // When true, matches when the referenced setting equals none of values.
+        std::vector<SettingValue> values; // Empty only for an unavailable external reference.
+        bool negate{};
+        std::string comparison; // gt, gte, lt, lte. Empty for equality or membership.
+        std::size_t branch{};   // Common predicates first (0), then consecutive anyOf alternatives.
+        std::shared_ptr<const ExternalMatcher> external; // Original operand for provider changes.
 
-        bool operator==(const VisibilityCondition&) const = default;
+        const char* ExternalMod() const;
+        bool operator==(const SettingCondition&) const = default;
     };
+    using Conditions = std::vector<SettingCondition>;
 
     struct ActionDefinition
     {
@@ -105,7 +113,9 @@ namespace OSFSettings
         std::string hint;
         std::string confirmation; // Empty means invoke without a confirmation dialog.
         std::string button;       // Verb on the row's button. Empty means the localized "Run".
-        std::vector<VisibilityCondition> visibleWhen;
+        Conditions visibleWhen;
+        Conditions enabledWhen;
+        std::string disabledHint;
     };
 
     struct MenuDefinition
@@ -124,7 +134,9 @@ namespace OSFSettings
         bool requiresRestart{};
         std::variant<BoolDefinition, IntDefinition, FloatDefinition, EnumDefinition, KeyDefinition, StringDefinition> definition;
         std::vector<PreviewImage> preview;
-        std::vector<VisibilityCondition> visibleWhen;
+        Conditions visibleWhen;
+        Conditions enabledWhen;
+        std::string disabledHint;
 
         SettingValue DefaultValue() const;
     };
@@ -146,6 +158,7 @@ namespace OSFSettings
         std::string id;
         std::string label;
         std::vector<std::variant<SettingDefinition, ActionDefinition>> controls;
+        Conditions visibleWhen;
     };
 
     struct DependencyRequirement
@@ -171,6 +184,8 @@ namespace OSFSettings
         bool extendsOptional{}; // The host may be absent; this mod is then hidden instead of reported.
         std::string page; // Resolved page owner; equals id unless extends resolved to another mod.
         bool hidden{}; // Resolved: an optional extension whose host is not installed shows nowhere.
+        bool hasExternalConditions{};
+        std::vector<std::string> conditionWarnings;
         SettingDefinition* FindSetting(std::string_view key);
         const SettingDefinition* FindSetting(std::string_view key) const;
         ActionDefinition* FindAction(std::string_view actionId);

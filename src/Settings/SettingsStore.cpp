@@ -53,15 +53,16 @@ namespace OSFSettings
             record.keys.Build(mod.schema);
             mod.values = SettingsJson::LoadValues(m_valuesDir / (mod.schema.id + ".json"), mod.schema, record.keys, m_loadErrors);
         }
-        ResolvePages();
+        ResolveSchemas();
     }
 
-    void SettingsStore::ResolvePages()
+    void SettingsStore::ResolveSchemas()
     {
         std::vector<ModSchema*> schemas;
         schemas.reserve(m_mods.size());
         for (auto& mod : m_mods) schemas.push_back(&mod.schema);
         OSFSettings::ResolvePages(schemas);
+        SettingsJson::ResolveConditions(schemas);
     }
 
     std::optional<SettingValue> SettingsStore::GetValue(std::string_view mod, std::string_view key) const
@@ -122,8 +123,8 @@ namespace OSFSettings
             m_mods.push_back(std::move(mod));
         }
         record->second.keys.Build(m_mods[record->second.position].schema);
-        // A provider can host a page or extend one, so every registration re-resolves them.
-        ResolvePages();
+        // A provider can host a page or supply values for another schema's conditions.
+        ResolveSchemas();
         return Error::None;
     }
 
@@ -137,7 +138,7 @@ namespace OSFSettings
         m_mods.erase(m_mods.begin() + index);
         for (auto i = index; i < m_mods.size(); ++i) m_records.at(m_mods[i].schema.id).position = i;
         m_providers.erase(found);
-        ResolvePages();
+        ResolveSchemas();
         return id;
     }
 

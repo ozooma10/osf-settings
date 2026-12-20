@@ -13,6 +13,16 @@ namespace OSFSettings
     // String pointers borrow from the definition, value, or a stack buffer during the callback only.
     using RowValue = std::variant<bool, double, const char*>;
 
+    template <class Emit>
+    void VisitConditionFields(const SettingCondition& condition, Emit&& emit)
+    {
+        emit("key", RowValue{ condition.key.c_str() });
+        if (condition.external) emit("mod", RowValue{ condition.ExternalMod() });
+        if (condition.negate) emit("negate", RowValue{ true });
+        if (condition.branch) emit("branch", RowValue{ static_cast<double>(condition.branch) });
+        if (!condition.comparison.empty()) emit("compare", RowValue{ condition.comparison.c_str() });
+    }
+
     struct SettingRowSink
     {
         void* context{};

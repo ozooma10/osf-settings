@@ -80,6 +80,33 @@ int main()
             return saved.accept;
         };
         {
+            // Provider changes must republish consumers even if the same page and mod IDs survive.
+            const char* dependent = R"({"groups":{"General":[{"key":"extra","type":"bool","default":true,
+                "enabledWhen":[{"mod":"foreign","key":"mode","equals":"a"}]}]}})";
+            const char* incompatible = R"({"groups":{"General":[{"key":"mode","type":"bool","default":true}]}})";
+            const char* circular = R"({"groups":{"General":[{"key":"mode","type":"string","default":"a",
+                "visibleWhen":[{"mod":"dependent","key":"extra","equals":true}]}]}})";
+            API::Providers::Registration consumer{}, target{};
+            Persistence saved;
+            check(api->Register("dependent", dependent, "{}", save, &saved, &consumer) == Status::Ok);
+            const auto current = [&] { return backend.FindMod("dependent")->schema; };
+            const auto missing = current();
+            check(!missing->conditionWarnings.empty() && missing->FindSetting("extra")->enabledWhen.front().values.empty());
+            check(api->Register("foreign", schema, "{}", save, &saved, &target) == Status::Ok);
+            const auto bound = current();
+            check(bound->conditionWarnings.empty() && bound->FindSetting("extra")->enabledWhen.front().values ==
+                std::vector<SettingValue>{ EnumValue{ "a" } } && missing->FindSetting("extra")->enabledWhen.front().values.empty());
+            check(api->Register("foreign", incompatible, "{}", save, &saved, &target) == Status::Ok);
+            check(current()->FindSetting("extra")->enabledWhen.front().values.empty() && !current()->conditionWarnings.empty());
+            check(api->Register("foreign", circular, "{}", save, &saved, &target) == Status::Ok);
+            check(current()->conditionWarnings.size() == 1 && current()->conditionWarnings.front().contains("cycle") &&
+                backend.FindMod("foreign")->schema->FindSetting("mode")->visibleWhen.front().values.empty());
+            check(api->Register("foreign", schema, "{}", save, &saved, &target) == Status::Ok);
+            check(current()->conditionWarnings.empty() && current()->FindSetting("extra")->enabledWhen.front().values.size() == 1);
+            check(api->Unregister(target) == Status::Ok && current()->FindSetting("extra")->enabledWhen.front().values.empty());
+            check(api->Unregister(consumer) == Status::Ok);
+        }
+        {
             // Input caches only depend on committed bindings and provider/schema lifetime.
             auto bindingRevision = backend.BindingRevision();
             Persistence saved;

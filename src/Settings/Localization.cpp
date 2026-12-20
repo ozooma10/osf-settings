@@ -116,9 +116,10 @@ namespace OSFSettings::Localization
                     const auto found = settings.find(id);
                     if (found == settings.end()) return false;
                     const auto* setting = found->second;
-                    Fields(entry, { "label", "hint", "optionLabels" }, field);
+                    Fields(entry, { "label", "hint", "disabledHint", "optionLabels" }, field);
                     Check(entry, "label", field);
                     Check(entry, "hint", field, true, true);
+                    Check(entry, "disabledHint", field, true);
                     if (auto options = entry.find("optionLabels"); options != entry.end()) {
                         const auto* definition = std::get_if<EnumDefinition>(&setting->definition);
                         if (!definition || !options->is_object()) {
@@ -147,9 +148,10 @@ namespace OSFSettings::Localization
                     const auto found = actions.find(id);
                     if (found == actions.end()) return false;
                     const auto* action = found->second;
-                    Fields(entry, { "label", "hint", "confirmation", "button" }, field);
+                    Fields(entry, { "label", "hint", "disabledHint", "confirmation", "button" }, field);
                     Check(entry, "label", field);
                     Check(entry, "hint", field, true, true);
+                    Check(entry, "disabledHint", field, true);
                     if (action->confirmation.empty()) {
                         if (entry.contains("confirmation")) Error(field + "confirmation (action has no confirmation)");
                     } else {
@@ -191,6 +193,7 @@ namespace OSFSettings::Localization
                             if (!entry) continue;
                             Text(*entry, "label", setting->label, "");
                             Text(*entry, "hint", setting->hint, "", true, true);
+                            if (!setting->enabledWhen.empty()) Text(*entry, "disabledHint", setting->disabledHint, "", true);
                             const auto* labels = object(entry, "optionLabels");
                             auto* definition = std::get_if<EnumDefinition>(&setting->definition);
                             if (labels && definition) for (auto& option : definition->options) {
@@ -202,6 +205,7 @@ namespace OSFSettings::Localization
                             if (!entry) continue;
                             Text(*entry, "label", action->label, "");
                             Text(*entry, "hint", action->hint, "", true, true);
+                            if (!action->enabledWhen.empty()) Text(*entry, "disabledHint", action->disabledHint, "", true);
                             if (!action->confirmation.empty()) Text(*entry, "confirmation", action->confirmation, "", true);
                             if (!action->button.empty()) Text(*entry, "button", action->button, "");
                         }

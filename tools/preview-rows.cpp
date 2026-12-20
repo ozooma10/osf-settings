@@ -43,11 +43,13 @@ int wmain(int argc, wchar_t** argv)
         mutableSchemas.reserve(loaded.size());
         for (auto& schema : loaded) mutableSchemas.push_back(&schema);
         OSFSettings::ResolvePages(mutableSchemas);
+        OSFSettings::SettingsJson::ResolveConditions(mutableSchemas);
         const std::vector<const OSFSettings::ModSchema*> schemas(mutableSchemas.begin(), mutableSchemas.end());
         for (const auto* schema : schemas) {
+            for (const auto& warning : schema->conditionWarnings) std::cerr << schema->id << ": " << warning << '\n';
             if (!schema->hidden) output["titles"][schema->id] = schema->title;
         }
-        const auto encodeVisibleWhen = [](std::span<const OSFSettings::VisibilityCondition> conditions) -> nlohmann::json {
+        const auto encodeConditions = [](const OSFSettings::Conditions& conditions) -> nlohmann::json {
             nlohmann::json list = nlohmann::json::array();
             for (const auto& cond : conditions) {
                 nlohmann::json values = nlohmann::json::array();
@@ -56,8 +58,10 @@ int wmain(int argc, wchar_t** argv)
                         std::visit([&](const auto& value) { values.push_back(value); }, field);
                     });
                 }
-                nlohmann::json item{ { "key", cond.key }, { "values", std::move(values) } };
-                if (cond.negate) item["negate"] = true;
+                nlohmann::json item{ { "values", std::move(values) } };
+                OSFSettings::VisitConditionFields(cond, [&](const char* name, OSFSettings::RowValue field) {
+                    std::visit([&](const auto& value) { item[name] = value; }, field);
+                });
                 list.push_back(std::move(item));
             }
             return list;
@@ -72,11 +76,16 @@ int wmain(int argc, wchar_t** argv)
                         { "page", heading.page->id }, { "pageTitle", heading.page->title },
                         { "group", group.id }, { "groupTitle", heading.label }, { "groupSource", heading.source }
                     };
+                    if (!group.visibleWhen.empty()) row["groupVisibleWhen"] = encodeConditions(group.visibleWhen);
+                    std::visit([&](const auto& definition) {
+                        if (!definition.visibleWhen.empty()) row["visibleWhen"] = encodeConditions(definition.visibleWhen);
+                        if (!definition.enabledWhen.empty()) row["enabledWhen"] = encodeConditions(definition.enabledWhen);
+                        if (!definition.disabledHint.empty()) row["disabledHint"] = definition.disabledHint;
+                    }, control);
                     if (const auto* setting = std::get_if<OSFSettings::SettingDefinition>(&control)) {
                         row["key"] = setting->key;
                         row["title"] = setting->label;
                         row["hint"] = setting->hint;
-                        if (!setting->visibleWhen.empty()) row["visibleWhen"] = encodeVisibleWhen(setting->visibleWhen);
                         const auto encodePreview = [](std::span<const OSFSettings::PreviewImage> images) -> nlohmann::json {
                             if (images.size() == 1 && images[0].label.empty()) return images[0].path;
                             nlohmann::json list = nlohmann::json::array();
@@ -108,7 +117,6 @@ int wmain(int argc, wchar_t** argv)
                             { "confirmation", action.confirmation }, { "type", "action" },
                             { "editable", true }, { "actionState", "Run" }, { "actionStatus", "ready" },
                             { "button", action.button.empty() ? "Run" : action.button }, { "message", "Ready." } });
-                        if (!action.visibleWhen.empty()) row["visibleWhen"] = encodeVisibleWhen(action.visibleWhen);
                     }
                     output["rows"].push_back(std::move(row));
                 }

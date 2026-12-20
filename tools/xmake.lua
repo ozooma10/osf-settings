@@ -8,7 +8,7 @@ target("osfsettings-preview-rows")
     add_packages("nlohmann_json")
     add_includedirs("../src", "../build/generated")
     add_files("preview-rows.cpp", "OfflineKeyboard.cpp", "../src/Input/KeyNames.cpp",
-        "../src/Settings/SettingsSchema.cpp", "../src/Settings/SettingsSchemaJson.cpp",
+        "../src/Settings/SettingsSchema.cpp", "../src/Settings/SettingsSchemaJson.cpp", "../src/Settings/SettingsConditions.cpp",
         "../src/Settings/SettingsJson.cpp", "../src/Settings/SettingsVersion.cpp",
         "../src/Settings/Localization.cpp", "../src/Settings/ThemeStore.cpp", "../src/Persistence/AtomicFile.cpp",
         "../src/Menu/FloatSlider.cpp", "../src/Menu/SettingRow.cpp")

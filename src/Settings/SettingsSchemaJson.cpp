@@ -1,36 +1,36 @@
-#include "SettingsJson.h"
+#include "SettingsJsonInternal.h"
 #include "Input/KeyNames.h"
 
 #include <algorithm>
 #include <iterator>
 #include <set>
 #include <stdexcept>
-#include <unordered_map>
 #include <utility>
 #include <nlohmann/json.hpp>
 
 namespace OSFSettings::SettingsJson
 {
+    std::string RequiredText(const nlohmann::ordered_json& object, const char* key)
+    {
+        const auto field = object.find(key);
+        Require(field != object.end() && field->is_string(), key, " must be a string");
+        auto value = field->get<std::string>();
+        Require(!value.empty(), key, " must not be empty");
+        return value;
+    }
+
+    std::optional<SettingValue> DecodeDefault(const nlohmann::ordered_json& value, const SettingDefinition& setting)
+    {
+        if (std::holds_alternative<KeyDefinition>(setting.definition) && value.is_string()) {
+            const auto code = KeyCodeFromName(value.get_ref<const std::string&>());
+            if (!code) return std::nullopt;
+            return KeyBinding{ *code };
+        }
+        return DecodeValue(value, setting);
+    }
+
     namespace
     {
-        template <class... Text>
-        void Require(bool condition, const Text&... parts)
-        {
-            if (condition) return;
-            std::string message;
-            (message.append(parts), ...);
-            throw std::runtime_error(message);
-        }
-
-        std::string RequiredText(const nlohmann::ordered_json& object, const char* key)
-        {
-            const auto field = object.find(key);
-            Require(field != object.end() && field->is_string(), key, " must be a string");
-            auto value = field->get<std::string>();
-            Require(!value.empty(), key, " must not be empty");
-            return value;
-        }
-
         std::optional<std::int64_t> ReadInteger(const nlohmann::ordered_json& object, const char* key)
         {
             const auto field = object.find(key);
@@ -223,16 +223,6 @@ namespace OSFSettings::SettingsJson
             }
             return result;
         }
-
-        std::optional<SettingValue> DecodeDefault(const nlohmann::ordered_json& value, const SettingDefinition& setting)
-        {
-            if (std::holds_alternative<KeyDefinition>(setting.definition) && value.is_string()) {
-                const auto code = KeyCodeFromName(value.get_ref<const std::string&>());
-                if (!code) return std::nullopt;
-                return KeyBinding{ *code };
-            }
-            return DecodeValue(value, setting);
-        }
     }
 
     std::optional<ModSchema> ParseSchema(std::istream& input, std::string_view modId, std::string& error, DependencyVersions* dependencies)
@@ -246,8 +236,10 @@ namespace OSFSettings::SettingsJson
             std::set<std::string> optionValues;
             std::set<std::string> previewKeys;
             std::set<std::string> previewEntryKeys;
-            std::set<std::string> visibleWhenKeys;
-            std::set<std::string> visibleWhenMatcherKeys;
+            std::set<std::string> controlFields;
+            std::vector<std::set<std::string>> conditionKeys;
+            std::string condition;
+            bool sawGroupRules{};
             std::set<std::string> dependencyIds;
             bool inDependencies{};
             bool sawDependencies{};
@@ -256,24 +248,25 @@ namespace OSFSettings::SettingsJson
             bool inMenus{};
             bool inOptions{};
             bool inPreview{};
-            bool inVisibleWhen{};
-            bool sawVisibleWhen{};
             const auto document = nlohmann::ordered_json::parse(input,
                 [&](int depth, nlohmann::ordered_json::parse_event_t event, nlohmann::ordered_json& value) {
-                    if (event == nlohmann::ordered_json::parse_event_t::object_start && inGroups && inPreview) {
+                    using Event = nlohmann::ordered_json::parse_event_t;
+                    if (event == Event::object_start && !condition.empty()) {
+                        // Each anyOf branch and each explicit predicate owns a separate key scope.
+                        conditionKeys.resize(depth + 1);
+                        conditionKeys.back().clear();
+                    } else if (event == Event::object_start && inGroups && inPreview) {
                         if (depth == 4) {
                             previewKeys.clear();
                         } else if (depth >= 5) {
                             previewEntryKeys.clear();
                         }
-                    } else if (event == nlohmann::ordered_json::parse_event_t::object_start && depth == 5 && inGroups && inVisibleWhen) {
-                        visibleWhenMatcherKeys.clear();
-                    } else if (event == nlohmann::ordered_json::parse_event_t::object_end && depth == 3 && inGroups) {
+                    } else if (event == Event::object_end && depth == 3 && inGroups) {
                         inOptions = false;
                         inPreview = false;
-                        inVisibleWhen = false;
-                        sawVisibleWhen = false;
-                    } else if (event == nlohmann::ordered_json::parse_event_t::key) {
+                        condition.clear();
+                        controlFields.clear();
+                    } else if (event == Event::key) {
                         if (depth == 1) {
                             inDependencies = value == "dependencies";
                             if (inDependencies) {
@@ -285,7 +278,12 @@ namespace OSFSettings::SettingsJson
                             inMenus = value == "menus";
                             inOptions = false;
                             inPreview = false;
-                            inVisibleWhen = false;
+                            condition.clear();
+                            if (value == "groupVisibleWhen") {
+                                Require(!sawGroupRules, "duplicate groupVisibleWhen declaration");
+                                sawGroupRules = true;
+                                condition = "groupVisibleWhen";
+                            }
                         } else if (depth == 2 && inDependencies) {
                             const auto& id = value.get_ref<const std::string&>();
                             Require(dependencyIds.insert(id).second, "duplicate dependency id: ", id);
@@ -308,11 +306,10 @@ namespace OSFSettings::SettingsJson
                                 previewKeys.clear();
                                 previewEntryKeys.clear();
                             }
-                            inVisibleWhen = value == "visibleWhen";
-                            if (inVisibleWhen) {
-                                Require(!sawVisibleWhen, "duplicate visibleWhen declaration on a control");
-                                sawVisibleWhen = true;
-                                visibleWhenKeys.clear();
+                            condition.clear();
+                            if (value == "visibleWhen" || value == "enabledWhen" || value == "disabledHint") {
+                                condition = value.get<std::string>();
+                                Require(controlFields.insert(condition).second, "duplicate ", condition, " declaration on a control");
                             }
                         } else if (depth == 5 && inGroups && inOptions) {
                             const auto& option = value.get_ref<const std::string&>();
@@ -323,12 +320,10 @@ namespace OSFSettings::SettingsJson
                         } else if (depth >= 6 && inGroups && inPreview) {
                             const auto& field = value.get_ref<const std::string&>();
                             Require(previewEntryKeys.insert(field).second, "duplicate preview field: ", field);
-                        } else if (depth == 5 && inGroups && inVisibleWhen) {
+                        } else if (!condition.empty()) {
                             const auto& key = value.get_ref<const std::string&>();
-                            Require(visibleWhenKeys.insert(key).second, "duplicate visibleWhen key: ", key);
-                        } else if (depth == 6 && inGroups && inVisibleWhen) {
-                            const auto& field = value.get_ref<const std::string&>();
-                            Require(visibleWhenMatcherKeys.insert(field).second, "duplicate visibleWhen field: ", field);
+                            Require(conditionKeys.at(depth - 1).insert(key).second, "duplicate ", condition,
+                                depth == 5 || depth == 2 ? " key: " : " field: ", key);
                         }
                     }
                     return true;
@@ -393,13 +388,7 @@ namespace OSFSettings::SettingsJson
             Require(groups != document.end() && groups->is_object(), "groups must be an object");
             std::set<std::string> settingKeys;
             std::set<std::string> actionIds;
-            struct PendingVisibleWhen
-            {
-                bool isAction{};
-                std::string owner;
-                const nlohmann::ordered_json* source{};
-            };
-            std::vector<PendingVisibleWhen> pendingVisibleWhen;
+            std::vector<const nlohmann::ordered_json*> conditionalControls;
             for (const auto& [name, settings] : groups->items()) {
                 Require(!name.empty(), "group name must not be empty");
                 Require(name.find('\0') == std::string::npos, "group name must not contain NUL");
@@ -411,6 +400,9 @@ namespace OSFSettings::SettingsJson
                 for (const auto& sourceSetting : settings) {
                     Require(sourceSetting.is_object(), "each control must be an object");
                     const auto type = RequiredText(sourceSetting, "type");
+                    if (sourceSetting.contains("visibleWhen") || sourceSetting.contains("enabledWhen") || sourceSetting.contains("disabledHint")) {
+                        conditionalControls.push_back(&sourceSetting);
+                    }
                     if (type == "action") {
                         ActionDefinition action;
                         action.id = RequiredText(sourceSetting, "id");
@@ -431,11 +423,6 @@ namespace OSFSettings::SettingsJson
                         Require(!sourceSetting.contains("default") && !sourceSetting.contains("value"), "actions do not have a default or value");
                         Require(!sourceSetting.contains("requires"), "actions do not have a restart requirement");
                         Require(!sourceSetting.contains("preview"), "actions do not have a preview");
-                        if (const auto visibleWhen = sourceSetting.find("visibleWhen"); visibleWhen != sourceSetting.end()) {
-                            Require(visibleWhen->is_object() && !visibleWhen->empty(),
-                                "visibleWhen must be a non-empty object: ", action.id);
-                            pendingVisibleWhen.push_back({ true, action.id, &*visibleWhen });
-                        }
                         group.controls.emplace_back(std::move(action));
                         continue;
                     }
@@ -587,11 +574,6 @@ namespace OSFSettings::SettingsJson
                             Require(false, "preview must be a .dds path string, an array of preview images, or a value-to-preview object: ", setting.key);
                         }
                     }
-                    if (const auto visibleWhen = sourceSetting.find("visibleWhen"); visibleWhen != sourceSetting.end()) {
-                        Require(visibleWhen->is_object() && !visibleWhen->empty(),
-                            "visibleWhen must be a non-empty object: ", setting.key);
-                        pendingVisibleWhen.push_back({ false, setting.key, &*visibleWhen });
-                    }
                     group.controls.emplace_back(std::move(setting));
                 }
                 mod.groups.push_back(std::move(group));
@@ -639,93 +621,8 @@ namespace OSFSettings::SettingsJson
                     mod.hotkeys.push_back(std::move(hotkey));
                 }
             }
-            if (!pendingVisibleWhen.empty()) {
-                SettingKeyIndex index;
-                index.Build(mod);
-                for (const auto& pending : pendingVisibleWhen) {
-                    std::vector<VisibilityCondition>* destination = nullptr;
-                    if (pending.isAction) {
-                        auto* action = mod.FindAction(pending.owner);
-                        Require(action != nullptr, "visibleWhen owner action missing: ", pending.owner);
-                        destination = &action->visibleWhen;
-                    } else {
-                        auto* setting = mod.FindSetting(pending.owner);
-                        Require(setting != nullptr, "visibleWhen owner setting missing: ", pending.owner);
-                        const auto* ownerKey = std::get_if<KeyDefinition>(&setting->definition);
-                        Require(!ownerKey || ownerKey->contextualAction.empty(),
-                            "visibleWhen is not supported on contextual hotkey setting: ", setting->key);
-                        destination = &setting->visibleWhen;
-                    }
-                    std::vector<VisibilityCondition> conditions;
-                    conditions.reserve(pending.source->size());
-                    for (const auto& [refKey, matcher] : pending.source->items()) {
-                        Require(!refKey.empty() && refKey.find('\0') == std::string::npos,
-                            "visibleWhen key must be a non-empty setting key: ", pending.owner);
-                        const auto* target = index.Find(mod, refKey);
-                        Require(target != nullptr, "visibleWhen references unknown setting: ", pending.owner, " -> ", refKey);
-                        if (!pending.isAction) {
-                            Require(target->key != pending.owner, "visibleWhen cannot reference itself: ", pending.owner);
-                        }
-                        const auto* targetKey = std::get_if<KeyDefinition>(&target->definition);
-                        Require(!targetKey || targetKey->contextualAction.empty(),
-                            "visibleWhen cannot reference contextual hotkey setting: ", pending.owner, " -> ", refKey);
-                        const auto decodeOne = [&](const nlohmann::ordered_json& item) -> SettingValue {
-                            const auto decoded = DecodeDefault(item, *target);
-                            Require(decoded && IsValidValue(*target, *decoded),
-                                "visibleWhen value is invalid for setting ", refKey, " in ", pending.owner);
-                            return *decoded;
-                        };
-                        const auto decodeList = [&](const nlohmann::ordered_json& node) -> std::vector<SettingValue> {
-                            std::vector<SettingValue> values;
-                            if (node.is_array()) {
-                                Require(!node.empty(), "visibleWhen value array must not be empty: ", pending.owner, " -> ", refKey);
-                                values.reserve(node.size());
-                                for (const auto& item : node) {
-                                    auto val = decodeOne(item);
-                                    Require(!std::ranges::contains(values, val),
-                                        "visibleWhen has duplicate value for setting ", refKey, " in ", pending.owner);
-                                    values.push_back(std::move(val));
-                                }
-                            } else {
-                                values.push_back(decodeOne(node));
-                            }
-                            return values;
-                        };
-                        VisibilityCondition cond;
-                        cond.key = refKey;
-                        if (matcher.is_object()) {
-                            Require(matcher.size() == 1 && matcher.contains("not"),
-                                "visibleWhen object matcher must contain only \"not\": ", pending.owner, " -> ", refKey);
-                            cond.negate = true;
-                            cond.values = decodeList(matcher.at("not"));
-                        } else {
-                            cond.values = decodeList(matcher);
-                        }
-                        conditions.push_back(std::move(cond));
-                    }
-                    *destination = std::move(conditions);
-                }
-                // Reject dependency cycles among settings so transitive visibility is always a well-founded DAG.
-                std::unordered_map<const SettingDefinition*, std::uint8_t> visitState;
-                auto checkCycle = [&](auto&& self, const SettingDefinition* node) -> void {
-                    auto& state = visitState[node];
-                    if (state == 2) return;
-                    Require(state != 1, "visibleWhen contains a dependency cycle involving: ", node->key);
-                    state = 1;
-                    for (const auto& cond : node->visibleWhen) {
-                        if (const auto* next = index.Find(mod, cond.key)) {
-                            self(self, next);
-                        }
-                    }
-                    state = 2;
-                };
-                for (const auto& group : mod.groups) {
-                    for (const auto& control : group.controls) {
-                        if (const auto* setting = std::get_if<SettingDefinition>(&control); setting && !setting->visibleWhen.empty()) {
-                            checkCycle(checkCycle, setting);
-                        }
-                    }
-                }
+            if (!conditionalControls.empty() || document.contains("groupVisibleWhen")) {
+                ParseConditions(mod, document, conditionalControls);
             }
             Require(!document.contains("contextualHotkeys"),
                 "contextualHotkeys is no longer supported; declare each action in hotkeys and add a context");

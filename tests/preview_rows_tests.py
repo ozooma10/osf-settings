@@ -255,6 +255,68 @@ class PreviewRowsTests(unittest.TestCase):
         rows = json.loads(result.stdout)["rows"]
         self.assertEqual([row["mod"] for row in rows], ["other"])
 
+    def test_shared_group_and_external_predicates_in_either_order(self):
+        host = ("host", {"groups": {"Shared": [
+            {"key": "enabled", "type": "bool", "default": True},
+            {"key": "bind", "type": "key", "default": "F4"},
+            {"key": "level", "type": "int", "default": 0},
+        ]}})
+        addon = ("addon", {"extends": "host", "groups": {
+            "Basic": [{"key": "enabled", "type": "bool", "default": False}],
+            "Shared": [{"type": "action", "id": "apply", "label": "Apply",
+                        "visibleWhen": {"enabled": True},
+                        "enabledWhen": {"anyOf": [
+                            [{"mod": "host", "key": "bind", "equals": "F4"}],
+                            [{"mod": "host", "key": "level", "gte": -9223372036854775808}],
+                        ]},
+                        "disabledHint": "Check the host."}],
+        }, "groupVisibleWhen": {"Shared": [{"mod": "host", "key": "enabled", "equals": True}]}})
+        for order in ([host, addon], [addon, host]):
+            result = self.export_all(order)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+            rows = json.loads(result.stdout)["rows"]
+            action = next(row for row in rows if row["key"] == "apply")
+            self.assertTrue(all("groupVisibleWhen" not in row for row in rows if row is not action))
+            self.assertEqual(action["page"], "host")
+            self.assertEqual(action["groupVisibleWhen"], [{"mod": "host", "key": "enabled", "values": [True]}])
+            self.assertEqual(action["visibleWhen"], [{"key": "enabled", "values": [True]}])
+            self.assertEqual(action["enabledWhen"], [
+                {"mod": "host", "key": "bind", "values": [115], "branch": 1},
+                {"mod": "host", "key": "level", "values": ["-9223372036854775808"], "compare": "gte", "branch": 2},
+            ])
+            self.assertEqual(action["disabledHint"], "Check the host.")
+
+    def test_external_cycles_and_unavailable_references_are_nonfatal(self):
+        def flag(key, **extra):
+            return {"key": key, "type": "bool", "default": True, **extra}
+
+        a = ("a", {"groups": {"Main": [flag("start"), flag("unrelated")],
+                             "Extras": [flag("child", visibleWhen={"start": True})]},
+                   "groupVisibleWhen": {"Extras": [{"mod": "b", "key": "other", "equals": True}]}})
+        b = ("b", {"groups": {"Main": [
+            flag("other", visibleWhen={"anyOf": [[{"mod": "a", "key": "child", "equals": True}], {"fallback": True}]}),
+            flag("fallback"),
+            flag("missing", enabledWhen=[{"mod": "a", "key": "Missing", "not": True}]),
+            flag("invalid", enabledWhen=[{"mod": "a", "key": "start", "equals": "true"}]),
+            flag("hidden", visibleWhen=[{"mod": "hidden", "key": "toggle", "equals": True}]),
+        ]}})
+        hidden = ("hidden", {"extends": {"mod": "absent", "optional": True}, "groups": {"Main": [flag("toggle")]}})
+        for order in ([a, b, hidden], [hidden, b, a]):
+            result = self.export_all(order)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr.count("dependency cycle"), 2)
+            for reason in ("unknown setting", "value is invalid", "mod unavailable"):
+                self.assertIn(reason, result.stderr)
+            rows = {row["key"]: row for row in json.loads(result.stdout)["rows"]}
+            self.assertIn("unrelated", rows)
+            self.assertEqual(rows["child"]["groupVisibleWhen"][0]["values"], [])
+            self.assertEqual(rows["other"]["visibleWhen"][0]["values"], [])
+            self.assertEqual(rows["other"]["visibleWhen"][1]["values"], [True])
+            self.assertEqual(rows["missing"]["enabledWhen"][0]["values"], [])
+            self.assertEqual(rows["invalid"]["enabledWhen"][0]["values"], [])
+            self.assertEqual(rows["hidden"]["visibleWhen"][0]["values"], [])
+
     def test_visible_when_row_export(self):
         result = self.export({
             "groups": {

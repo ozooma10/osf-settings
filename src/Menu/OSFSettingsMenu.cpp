@@ -802,15 +802,15 @@ namespace OSFSettings
                 Text(row, "title", title);
                 return row;
             };
-            const auto setVisibleWhen = [root](RE::Scaleform::GFx::Value& target, std::span<const VisibilityCondition> conditions) {
-                if (conditions.empty()) return;
+            const auto encodeConditions = [root](const Conditions& conditions) {
                 RE::Scaleform::GFx::Value list;
                 root->CreateArray(&list);
                 for (const auto& cond : conditions) {
                     RE::Scaleform::GFx::Value item, values;
                     root->CreateObject(&item);
-                    Text(item, "key", cond.key);
-                    if (cond.negate) item.SetMember("negate", RE::Scaleform::GFx::Value(true));
+                    VisitConditionFields(cond, [&](const char* name, RowValue field) {
+                        std::visit([&](const auto& value) { item.SetMember(name, RE::Scaleform::GFx::Value(value)); }, field);
+                    });
                     root->CreateArray(&values);
                     for (const auto& expected : cond.values) {
                         VisitRowValue(expected, [&](RowValue v) {
@@ -822,7 +822,12 @@ namespace OSFSettings
                     item.SetMember("values", values);
                     list.PushBack(item);
                 }
-                target.SetMember("visibleWhen", list);
+                return list;
+            };
+            const auto setRules = [&](RE::Scaleform::GFx::Value& row, const auto& control) {
+                if (!control.visibleWhen.empty()) row.SetMember("visibleWhen", encodeConditions(control.visibleWhen));
+                if (!control.enabledWhen.empty()) row.SetMember("enabledWhen", encodeConditions(control.enabledWhen));
+                if (!control.disabledHint.empty()) Text(row, "disabledHint", control.disabledHint);
             };
             const auto headings = launchersOnly ? std::vector<PageGroup>{} : BuildPageGroups(schemas);
             for (const auto& heading : headings) {
@@ -831,25 +836,32 @@ namespace OSFSettings
                     const auto& schema = *mod.schema;
                     const auto& values = *mod.values;
                     const auto& group = *contribution.group;
+                    RE::Scaleform::GFx::Value groupRule;
+                    if (!group.visibleWhen.empty()) groupRule = encodeConditions(group.visibleWhen);
+                    const auto makeRow = [&](const std::string& key, const std::string& title) {
+                        auto row = modRow(schema, group, heading, key, title);
+                        if (!group.visibleWhen.empty()) row.SetMember("groupVisibleWhen", groupRule);
+                        return row;
+                    };
                     for (const auto& control : group.controls) {
                         if (const auto* action = std::get_if<ActionDefinition>(&control)) {
                             const auto state = ActionService::Get().Status(schema.id, action->id);
-                            auto row = modRow(schema, group, heading, action->id, action->label);
+                            auto row = makeRow(action->id, action->label);
                             Text(row, "type", "action");
                             Text(row, "hint", action->hint);
                             Text(row, "confirmation", action->confirmation);
                             FillActionState(row, state);
                             Text(row, "button", action->button.empty() ? tr("actions.stateRun") : action->button);
-                            setVisibleWhen(row, action->visibleWhen);
+                            setRules(row, *action);
                             params.ret->PushBack(row);
                             continue;
                         }
                         const auto& setting = std::get<SettingDefinition>(control);
                         const auto value = values.find(setting.key);
                         if (value == values.end()) continue;
-                        auto row = modRow(schema, group, heading, setting.key, setting.label);
+                        auto row = makeRow(setting.key, setting.label);
                         Text(row, "hint", setting.hint);
-                        setVisibleWhen(row, setting.visibleWhen);
+                        setRules(row, setting);
                         const auto setPreview = [root](RE::Scaleform::GFx::Value& target, const char* name, std::span<const PreviewImage> images) {
                             if (images.empty()) return;
                             if (images.size() == 1 && images[0].label.empty()) {
@@ -901,7 +913,7 @@ namespace OSFSettings
                     for (const auto& hotkey : schema.hotkeys) {
                         if (!hotkey.bindingKey.empty() || hotkey.group != group.id) continue;
                         const auto event = NativeHotkeys::EventName(schema.id, hotkey.id);
-                        auto row = modRow(schema, group, heading, hotkey.id, hotkey.label);
+                        auto row = makeRow(hotkey.id, hotkey.label);
                         Text(row, "action", event);
                         row.SetMember("registered", RE::Scaleform::GFx::Value(NativeHotkeys::FindAction(event) != nullptr));
                         Text(row, "type", "hotkey");

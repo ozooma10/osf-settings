@@ -84,8 +84,8 @@ namespace OSFSettings
         SavedEdit SaveEdit(const Record& record, std::optional<std::string_view> key, std::optional<SettingValue> value) const;
         SavedBatch SaveBatch(const Record& record, const nlohmann::json& incoming) const;
         SetResult Edit(std::string_view mod, std::optional<std::string_view> key, std::optional<SettingValue> value);
-        // Points every schema's page at the mod that owns the page its controls appear on.
-        void ResolvePages();
+        // Rebuild page ownership and external condition links after a registry change.
+        void ResolveSchemas();
         std::vector<ModSettings> m_mods;
         std::vector<SettingsLoadError> m_loadErrors;
         std::filesystem::path m_valuesDir;

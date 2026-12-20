@@ -79,7 +79,12 @@ namespace OSFSettings
             auto& record = m_store.m_records.at(stored.schema.id);
             const auto found = previous.find(stored.schema.id);
             const bool sameMod = found != previous.end() && stored.schema.id != replacedMod;
-            if (sameMod && found->second->schema->page == stored.schema.page && found->second->schema->hidden == stored.schema.hidden) {
+            // A provider replacement can retype a foreign operand without moving its consumer's page.
+            if (stored.schema.hasExternalConditions && (!sameMod || found->second->schema->conditionWarnings != stored.schema.conditionWarnings)) {
+                for (const auto& warning : stored.schema.conditionWarnings) REX::WARN("Settings {}: {}", stored.schema.id, warning);
+            }
+            if (sameMod && !stored.schema.hasExternalConditions && found->second->schema->page == stored.schema.page &&
+                found->second->schema->hidden == stored.schema.hidden) {
                 record.resolved = found->second->values;
                 next->push_back(*found->second);
                 continue;
