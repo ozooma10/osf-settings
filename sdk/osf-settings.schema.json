@@ -84,6 +84,12 @@
         }
       ]
     },
+    "groupVisibleWhen": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/definitions/nonEmptyText" },
+      "additionalProperties": { "$ref": "#/definitions/visibleWhen" },
+      "description": "Keys are exact authored group names. Each rule gates this mod's contribution to that group in addition to the controls' own rules."
+    },
     "groups": {
       "type": "object",
       "description": "Headings mapped to control arrays, displayed in authored order. Use an empty object for a mod with only hotkeys or launchers.",
@@ -255,7 +261,7 @@
         { "type": "string" }
       ]
     },
-    "visibleWhenMatcher": {
+    "conditionValues": {
       "oneOf": [
         { "$ref": "#/definitions/visibleWhenValue" },
         {
@@ -263,37 +269,97 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "$ref": "#/definitions/visibleWhenValue" }
-        },
+        }
+      ]
+    },
+    "visibleWhenMatcher": {
+      "oneOf": [
+        { "$ref": "#/definitions/conditionValues" },
         {
           "type": "object",
           "required": ["not"],
           "additionalProperties": false,
+          "properties": { "not": { "$ref": "#/definitions/conditionValues" } }
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
           "properties": {
-            "not": {
-              "oneOf": [
-                { "$ref": "#/definitions/visibleWhenValue" },
-                {
-                  "type": "array",
-                  "minItems": 1,
-                  "uniqueItems": true,
-                  "items": { "$ref": "#/definitions/visibleWhenValue" }
-                }
-              ]
-            }
-          }
+            "gt": { "type": "number" },
+            "gte": { "type": "number" },
+            "lt": { "type": "number" },
+            "lte": { "type": "number" }
+          },
+          "not": { "anyOf": [{ "required": ["gt", "gte"] }, { "required": ["lt", "lte"] }] }
         }
       ],
-      "description": "Value, non-empty list of allowed values, or {\"not\": ...} negation matching the referenced setting's type and validation rules."
+      "description": "Match one value, a list, an exclusion or numeric bounds. Use the referenced setting's type and validation rules."
+    },
+    "predicates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["key"],
+        "additionalProperties": false,
+        "properties": {
+          "mod": { "$ref": "#/definitions/modId" },
+          "key": { "$ref": "#/definitions/nonEmptyText" },
+          "equals": { "$ref": "#/definitions/conditionValues" },
+          "not": { "$ref": "#/definitions/conditionValues" },
+          "gt": { "type": "number" },
+          "gte": { "type": "number" },
+          "lt": { "type": "number" },
+          "lte": { "type": "number" }
+        },
+        "oneOf": [
+          { "required": ["equals"] }, { "required": ["not"] },
+          { "required": ["gt"] }, { "required": ["gte"] },
+          { "required": ["lt"] }, { "required": ["lte"] }
+        ]
+      },
+      "description": "All predicates must match. Omit mod to reference the owning schema."
+    },
+    "conditionBranch": {
+      "oneOf": [
+        { "$ref": "#/definitions/predicates" },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/definitions/nonEmptyText" },
+          "additionalProperties": { "$ref": "#/definitions/visibleWhenMatcher" }
+        }
+      ]
     },
     "visibleWhen": {
-      "type": "object",
-      "minProperties": 1,
-      "propertyNames": { "$ref": "#/definitions/nonEmptyText" },
-      "additionalProperties": { "$ref": "#/definitions/visibleWhenMatcher" },
-      "description": "Show this control in the menu only when every referenced setting in this schema is itself visible and matches its expected value(s). Hidden settings keep their saved values and remain readable through the API."
+      "oneOf": [
+        { "$ref": "#/definitions/predicates" },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/definitions/nonEmptyText" },
+          "properties": {
+            "anyOf": {
+              "oneOf": [
+                { "$ref": "#/definitions/visibleWhenMatcher" },
+                { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/conditionBranch" } }
+              ],
+              "description": "At least one alternative must match, in addition to all sibling conditions. Scalar matchers address a local setting named anyOf."
+            }
+          },
+          "additionalProperties": { "$ref": "#/definitions/visibleWhenMatcher" }
+        }
+      ],
+      "description": "All referenced settings in a matching branch must be visible and match their predicates. Conditions only affect the menu."
+    },
+    "disabledHint": {
+      "allOf": [{ "$ref": "#/definitions/text4096" }, { "minLength": 1 }],
+      "description": "Explain how to enable this control. Requires enabledWhen."
     },
     "setting": {
       "type": "object",
+      "dependencies": { "disabledHint": ["enabledWhen"] },
       "required": ["key", "type", "default"],
       "properties": {
         "key": {
@@ -315,6 +381,8 @@
         "preview": {
           "description": "Optional .dds preview image(s) shown in the Selected Setting panel and enlarged comparison overlay. Use a path string or array of paths/{path, label} objects for any setting, or a value-to-preview object on bool (\"true\"/\"false\") and enum (option values) settings."
         },
+        "enabledWhen": { "$ref": "#/definitions/visibleWhen" },
+        "disabledHint": { "$ref": "#/definitions/disabledHint" },
         "visibleWhen": { "$ref": "#/definitions/visibleWhen" }
       },
       "oneOf": [
@@ -497,6 +565,7 @@
     },
     "action": {
       "type": "object",
+      "dependencies": { "disabledHint": ["enabledWhen"] },
       "required": ["type", "id", "label"],
       "properties": {
         "type": { "const": "action" },
@@ -528,6 +597,8 @@
           ],
           "description": "Short verb shown on the row's button, such as Play or Rescan. At most 64 bytes. Omit to show the menu's translated Run."
         },
+        "enabledWhen": { "$ref": "#/definitions/visibleWhen" },
+        "disabledHint": { "$ref": "#/definitions/disabledHint" },
         "visibleWhen": { "$ref": "#/definitions/visibleWhen" },
         "group": false,
         "key": false,

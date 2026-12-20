@@ -22,7 +22,7 @@ Data/SFSE/Plugins/OSF/Settings/translations/<language>/<modId>.json
   "groups": { "General": { "label": "Allgemein" } },
   "settings": {
     "enabled": { "label": "Aktivieren", "hint": "Diese Funktion einschalten." },
-    "mode": { "optionLabels": { "quiet": "Leise", "normal": "Normal" } }
+    "mode": { "disabledHint": "Zuerst die Funktion aktivieren.", "optionLabels": { "quiet": "Leise", "normal": "Normal" } }
   },
   "hotkeys": { "open": { "label": "Einstellungen öffnen" } },
   "actions": {
@@ -33,6 +33,7 @@ Data/SFSE/Plugins/OSF/Settings/translations/<language>/<modId>.json
 
 - Entries are keyed by the schema's IDs: group names, setting keys, hotkey and action IDs, and enum option values. They are exact and case-sensitive. A group OSF creates automatically is `General`.
 - Actions go in `actions` no matter which group they appear in.
+- Settings and actions with [`enabledWhen`](SETTINGS.md#conditional-controls) accept a translated `disabledHint`. Use a nonempty explanation of how to enable the control. Keep condition keys, mod IDs and expected values in the original schema.
 - Labels must be nonempty and single-line. Hints, descriptions and confirmations may contain `\n`. A confirmation or button can only be translated if the schema has one, and it can't be empty. Without one, the button uses OSF's own translated Run.
 
 An invalid entry falls back on its own. Invalid JSON or duplicate keys reject the whole file. Errors are logged to `OSF Settings.log` with the file and field.

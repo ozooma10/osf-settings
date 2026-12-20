@@ -87,9 +87,11 @@ A `key` setting stores a value for your own input handler. Use [hotkeys](KEYBIND
 
 Add `"requires": "restart"` to show a restart notice. This is only a notice: values still save immediately, and your mod decides when to apply them.
 
-### Conditional visibility (`visibleWhen`)
+### Conditional controls
 
-Any setting or action button can declare `visibleWhen` to appear in the menu only when other settings in the same schema have specific values:
+Use `visibleWhen` to hide settings or action buttons that do not apply. Use `enabledWhen` to keep a control discoverable while preventing edits, resets or activation. A disabled row stays selectable. Its details show the optional `disabledHint` above the usual hint, with a localized unavailable message as the fallback. A control can use both rules.
+
+For example, show the slider for a custom profile and explain how to unlock it if 360 movement is off.
 
 ```json
 {
@@ -100,18 +102,97 @@ Any setting or action button can declare `visibleWhen` to appear in the menu onl
   "min": 1.09,
   "max": 1.69,
   "step": 0.01,
+  "visibleWhen": { "speedProfile": "custom" },
+  "enabledWhen": { "directional": true },
+  "disabledHint": "Turn on 360 movement to adjust walk speed."
+}
+```
+
+`disabledHint` requires `enabledWhen` and accepts nonempty single-line UTF-8 up to 4096 bytes. It can be [translated](LOCALIZATION.md). A passing condition still respects read-only settings and unavailable or running actions.
+
+#### Matching values
+
+The same rules work in `visibleWhen`, `enabledWhen` and `groupVisibleWhen`. Use exact setting keys and stored values, including the original spelling of enum choices. Forward references work.
+
+| Rule | When it matches |
+| --- | --- |
+| `{ "enabled": true, "mode": "advanced" }` | Both settings match. |
+| `{ "mode": ["custom", "advanced"] }` | Either value matches the same setting. |
+| `{ "mode": { "not": "vanilla" } }` | The value differs from `vanilla`. |
+| `{ "mode": { "not": ["off", "vanilla"] } }` | Neither excluded value matches. |
+| `{ "intensity": { "gt": 0 } }` | The number is greater than zero. |
+| `{ "level": { "gte": 2, "lt": 5 } }` | The number is at least 2 and less than 5. |
+| `{ "level": { "lte": 5 } }` | The number is at most 5. |
+
+Use `gt`, `gte`, `lt` and `lte` with `int` or `float` settings. A matcher accepts at most one lower and one upper bound. Each value or threshold must satisfy the referenced setting's type and limits. Write integer thresholds without a decimal point or exponent. Comparisons preserve the full signed 64-bit integer range. Float equality is exact, so prefer bounds for thresholds.
+
+For OR across different settings, put alternatives in `anyOf`. In this example, the feature must be enabled and either grass or plant reactions must be on.
+
+```json
+{
   "visibleWhen": {
-    "speedProfile": "custom"
+    "enabled": true,
+    "anyOf": [
+      { "grass": true },
+      { "plants": true }
+    ]
   }
 }
 ```
 
-- **All keys must match (AND)**: `{ "enabled": true, "mode": "advanced" }` shows the control only when both match.
-- **Multiple allowed values (OR)**: `{ "mode": ["custom", "advanced"] }` matches any listed value.
-- **Negation**: `{ "mode": { "not": "vanilla" } }` or `{ "mode": { "not": ["off", "vanilla"] } }` hides the control for the listed value(s).
-- **Transitive visibility**: a control is hidden whenever any setting it depends on is itself hidden, so disabling a top-level toggle automatically collapses dependent children and grandchildren without repeating the top-level condition. Dependency cycles and self-references are rejected when the schema loads.
-- **Groups and values**: when every control in a group is hidden, the group heading and its sidebar section are hidden automatically. Hidden settings keep their saved values, participate in Profiles, and remain readable and writable through the C++ and Papyrus APIs.
-- **Validation**: referenced keys must match a regular setting in the same schema (exact casing; contextual hotkey slots cannot declare or be referenced by `visibleWhen`), and each expected value must satisfy that setting's type and validation rules. Older OSF Settings versions ignore `visibleWhen` and display all controls.
+Each alternative is a conjunction and may include several keys. Use one nonempty `anyOf` per rule. Nested alternatives are unsupported. A scalar or list of scalars under the literal key `anyOf` still addresses a setting with that name.
+
+#### Other mods and optional integrations
+
+Use an array of explicit predicates to reference another schema. The following action requires a local toggle and OSF Locomotion's motion matching setting.
+
+```json
+{
+  "type": "action",
+  "id": "calibrate",
+  "label": "Calibrate movement",
+  "visibleWhen": [
+    { "key": "integration", "equals": true },
+    { "mod": "osf.locomotion", "key": "locomotion.motionMatching", "equals": true }
+  ]
+}
+```
+
+All predicates in an array must match. Each needs a `key` and exactly one of `equals`, `not`, `gt`, `gte`, `lt` or `lte`. Both `equals` and `not` accept a scalar or a nonempty list. An array can also be one branch of `anyOf`. Omit `mod` to reference your own schema. Dots in keys are literal. [Sharing a page](#extend-another-mods-page) leaves ownership unchanged.
+
+OSF resolves references after loading schemas and again when a [runtime provider](PROVIDERS.md) registers, replaces its definitions or unregisters. The open menu reacts to value changes on other pages. If the other mod is missing or hidden, its key is missing or incompatible, or a cross-mod cycle occurs, the affected external predicate fails even for `not`. Other branches can still match. The schema stays loaded and `OSF Settings.log` records the problem. A reference adds no installation or minimum version requirement. Declare those separately in `dependencies`.
+
+#### Whole groups
+
+Add `groupVisibleWhen` beside `groups` at the schema root. Use the exact authored group name, including any `Tab - Section` suffix.
+
+```json
+{
+  "groupVisibleWhen": {
+    "Speeds": { "speedProfile": "custom" }
+  },
+  "groups": {
+    "General": [
+      { "key": "speedProfile", "type": "enum", "default": "matched", "options": ["matched", "custom"] },
+      { "key": "allowReset", "type": "bool", "default": true }
+    ],
+    "Speeds": [
+      { "key": "walk", "type": "float", "default": 1.69 },
+      { "type": "action", "id": "reset", "label": "Reset speeds", "visibleWhen": { "allowReset": true } }
+    ]
+  }
+}
+```
+
+The group rule and each control's own visibility rule must both pass. On a shared page the group rule applies only to the declaring mod's contribution. Empty headings and sidebar sections disappear. A group rule can hide hotkey rows or links on the mod page. Keybindings and gameplay bindings remain available independently.
+
+#### Validation and saved values
+
+- A referenced setting must itself be visible for the predicate to match, even under `not`. Hiding a parent therefore hides dependent descendants unless another OR branch matches. A visible, disabled setting still supplies its stored value.
+- Only ordinary settings can supply values. Actions can use rules. Contextual hotkey slots cannot declare rules or serve as targets.
+- Invalid local references, self-references, cycles across rules, unknown groups, duplicate fields and invalid operands reject the schema. Keep the switch for a group outside that group.
+- Conditions affect the menu only. Hidden and disabled settings keep their values, participate in Profiles and remain readable and writable through the C++ and Papyrus APIs. Check gameplay and action eligibility in your mod.
+- Schemas still use `schemaVersion` 1. Older releases may ignore new fields or reject unfamiliar `visibleWhen` forms. Declare a suitable OSF Settings dependency when relying on these features.
 
 ### Preview images
 
@@ -331,7 +412,7 @@ Declare a `type: "action"` control inside a group in your `schemas/mymod.json` s
 }
 ```
 
-`type: "action"`, `id` and `label` are required. API calls use exact spelling. `hint`, `confirmation` and `button` are optional.
+`type: "action"`, `id` and `label` are required. API calls use exact spelling. `hint`, `confirmation` and `button` are optional. Actions support the same [conditional controls](#conditional-controls) as settings.
 
 The row shows a button. `button` is the short verb on it, such as `Play` or `Rescan`, at most 64 bytes; without it the button says Run in the player's language. While the action runs, the button shows progress, and a check or cross beside it marks the last result.
 
