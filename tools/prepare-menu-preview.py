@@ -334,17 +334,18 @@ def prepare(archive_path, output, schema_paths, large, menu_path, exporter, exec
     def attribute(value):
         return str(value).lower() if isinstance(value, bool) else str(value)
 
+    rules = ("visibleWhen", "enabledWhen", "groupVisibleWhen")
     for fields in exported["rows"]:
         row = ET.SubElement(rows, "row", **{key: attribute(value) for key, value in fields.items()
-                                            if key not in ("options", "visibleWhen")})
+                                            if key != "options" and key not in rules})
         for option in fields.get("options", []):
             ET.SubElement(row, "option", **option)
-        for cond in fields.get("visibleWhen", []):
-            when = ET.SubElement(row, "when", key=cond["key"],
-                                 **({"negate": "true"} if cond.get("negate") else {}))
-            for val in cond["values"]:
-                kind = "bool" if isinstance(val, bool) else "number" if isinstance(val, (int, float)) else "string"
-                ET.SubElement(when, "value", type=kind).text = attribute(val)
+        for rule in rules:
+            for cond in fields.get(rule, []):
+                when = ET.SubElement(row, rule, **{key: attribute(value) for key, value in cond.items() if key != "values"})
+                for val in cond["values"]:
+                    kind = "bool" if isinstance(val, bool) else "number" if isinstance(val, (int, float)) else "string"
+                    ET.SubElement(when, "value", type=kind).text = attribute(val)
     _write_preview_fixtures(output, config, exported["rows"])
     issues = ET.SubElement(config, "issues")
     if issues_path:

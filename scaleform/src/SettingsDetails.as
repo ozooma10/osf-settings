@@ -39,6 +39,7 @@ package
         private var legend:TextField;
         private var selected:Object;
         private var selectedValue:*;
+        private var wasDisabled:Boolean;
         private var wasEditing:Boolean;
         private var previousTop:Number = NaN;
         public var editorTop:Number;
@@ -161,9 +162,11 @@ package
             // The bridge updates these fields in place between schema publications.
             var value:* = row && (row.type == "enum" || row.type == "bool" || row.type == "key") ? row.value : row && row.type == "action" ? row.message :
                 row && row.type == "hotkey" ? row.hint : undefined;
-            if (selected == row && selectedValue === value && wasEditing == editing && previousTop == top) return;
+            var disabled:Boolean = Boolean(row && row.conditionDisabled);
+            if (selected == row && selectedValue === value && wasDisabled == disabled && wasEditing == editing && previousTop == top) return;
             var sameSetting:Boolean = Boolean(selected && row && selected.mod == row.mod && selected.key == row.key);
-            var scroll:int = sameSetting ? detailHint.scrollV : 1;
+            var scroll:int = sameSetting && wasDisabled == disabled ? detailHint.scrollV : 1;
+            wasDisabled = disabled;
             if (!sameSetting) previewSceneIndex = 0;
             selected = row; selectedValue = value; wasEditing = editing; previousTop = top;
             previewImages = !editing ? SettingPreview.imagesFor(row) : [];
@@ -185,8 +188,9 @@ package
             if (row && row.type == "key" && !row.contextualAction && !row.gamepad && value == Keyboard.F9) {
                 hint = tr("bindings.quickloadConflict") + (hint ? "\n\n" + hint : "");
             }
-            if (row && row.type == "action" && row.message) hint += (hint ? "\n\n" : "") + row.message;
+            if (row && row.type == "action" && row.message && !disabled) hint += (hint ? "\n\n" : "") + row.message;
             hint = (row && row.requiresRestart ? tr("menu.restart") + (hint ? "\n\n" : "") : "") + hint;
+            if (disabled) hint = (row.disabledHint || tr("home.unavailable")) + (hint ? "\n\n" + hint : "");
             detailHint.y = detailTitle.y + detailTitle.height + 4;
             MenuStyle.setText(detailHint, hint);
             // Long hints scroll with the wheel rather than pushing the facts or preview off the column.

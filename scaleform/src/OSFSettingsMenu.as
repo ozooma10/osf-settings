@@ -637,28 +637,67 @@ package
             MenuStyle.setText(status, text);
             status.textColor = error ? MenuPalette.active.accent : MenuPalette.active.muted;
         }
-        // Every dependency shares the same result for this snapshot, even across forward references.
+        private function matchesCondition(mod:String, cond:Object, results:Dictionary):Boolean
+        {
+            // Unresolved and cyclic edges must fail before following the target, even for "not".
+            var values:Array = cond.values;
+            if (!values || !values.length) return false;
+            var owners:Dictionary = valueRows[cond.mod || mod];
+            var target:Object = owners ? owners[cond.key] : null;
+            if (!target || !isRowVisible(target, results)) return false;
+            if (!cond.compare) return (values.indexOf(target.value) >= 0) != Boolean(cond.negate);
+            var order:int;
+            if (target.type == "int") order = NumericSetting.compareInt(String(target.value), String(values[0]));
+            else if (target.type == "float") order = target.value < values[0] ? -1 : target.value > values[0] ? 1 : 0;
+            else return false;
+            switch (cond.compare) {
+                case "gt": return order > 0;
+                case "gte": return order >= 0;
+                case "lt": return order < 0;
+                case "lte": return order <= 0;
+            }
+            return false;
+        }
+        private function matchesRule(mod:String, rule:Array, results:Dictionary):Boolean
+        {
+            // Branch zero is mandatory. Every later branch is an alternative conjunction.
+            var branch:int = 0, matched:Boolean = true;
+            for each (var cond:Object in rule) {
+                var next:int = int(cond.branch);
+                if (next != branch) {
+                    if (branch && matched) return true;
+                    branch = next;
+                    matched = true;
+                }
+                if (matched) matched = matchesCondition(mod, cond, results);
+                if (!branch && !matched) return false;
+            }
+            return matched;
+        }
         private function isRowVisible(row:Object, results:Dictionary):Boolean
         {
             if (results[row] !== undefined) return results[row];
-            results[row] = false; // Also fail closed on a cycle from a malformed bridge.
-            var modValues:Dictionary = valueRows[row.mod];
-            if (!modValues) return false;
-            for each (var cond:Object in row.visibleWhen) {
-                var target:Object = modValues[cond.key];
-                if (!target || (target.visibleWhen && !isRowVisible(target, results))) return false;
-                var matched:Boolean = cond.values.indexOf(target.value) >= 0;
-                if (cond.negate ? matched : !matched) return false;
+            results[row] = false; // Fail closed on a cycle from a malformed bridge.
+            var group:Array = row.groupVisibleWhen;
+            if (group) {
+                if (results[group] === undefined) results[group] = matchesRule(row.mod, group, results);
+                if (!results[group]) return false;
             }
-            results[row] = true;
-            return true;
+            results[row] = !row.visibleWhen || matchesRule(row.mod, row.visibleWhen, results);
+            return results[row];
         }
-        private function updateVisibility():Boolean
+        private function updateConditions():Boolean
         {
             var results:Dictionary = new Dictionary();
             var changed:Boolean = false;
             for each (var row:Object in conditionalRows) {
                 if (isRowVisible(row, results) !== visibility[row]) changed = true;
+                if (row.enabledWhen) {
+                    var disabled:Boolean = !matchesRule(row.mod, row.enabledWhen, results);
+                    if (disabled !== row.conditionDisabled) changed = true;
+                    row.conditionDisabled = disabled;
+                    row.editable = row.baseEditable && !disabled;
+                }
             }
             visibility = results;
             return changed;
@@ -692,8 +731,9 @@ package
                 for each (var item:Object in BGSCodeObj.getRows()) {
                     if (item.type == "launcher") { launcherRows.push(item); continue; }
                     nativeRows.push(item);
+                    if (item.enabledWhen) item.baseEditable = item.editable;
+                    if (item.visibleWhen || item.groupVisibleWhen || item.enabledWhen) conditionalRows.push(item);
                     if (item.type == "hotkey") continue;
-                    if (item.visibleWhen) conditionalRows.push(item);
                     var owners:Dictionary = item.type == "action" ? actionRows : valueRows;
                     if (!owners[item.mod]) {
                         owners[item.mod] = new Dictionary();
@@ -701,7 +741,7 @@ package
                     }
                     owners[item.mod][item.key] = item;
                 }
-                updateVisibility();
+                updateConditions();
                 structure = bindingsChanged = true;
             } else {
                 if (changes) for each (var update:Object in changes) {
@@ -712,11 +752,15 @@ package
                     if (item.contextualAction) bindingsChanged = true;
                     else if (modID) settingsList.updateEntry(item);
                 }
-                if (changes && conditionalRows.length && updateVisibility()) structure = true;
+                if (changes && conditionalRows.length && updateConditions()) structure = true;
                 if (previous[2] != next[2]) for each (var action:Object in (BGSCodeObj.getActionStates ? BGSCodeObj.getActionStates() : BGSCodeObj.getRows("actions"))) {
                     item = actionRows[action.mod] && actionRows[action.mod][action.key];
                     if (!item) continue;
                     for (var field:String in action) item[field] = action[field];
+                    if (item.enabledWhen) {
+                        if ("editable" in action) item.baseEditable = action.editable;
+                        item.editable = item.baseEditable && !item.conditionDisabled;
+                    }
                     if (modID) settingsList.updateEntry(item);
                 }
                 if (previous[3] != next[3]) {
@@ -745,7 +789,7 @@ package
             var seen:Dictionary = new Dictionary(), bindingOwners:Dictionary = new Dictionary();
             // Each Keybindings link names how many contextual hotkeys it leads to; device slots repeat an action.
             var contextActions:Dictionary = new Dictionary();
-            for each (var row:Object in definitions) if (row.contextualAction) {
+            for each (var row:Object in definitions) if (row.contextualAction && visibility[row] !== false) {
                 if (!contextActions[row.mod]) contextActions[row.mod] = [];
                 if (contextActions[row.mod].indexOf(row.contextualAction) < 0) contextActions[row.mod].push(row.contextualAction);
             }
@@ -753,7 +797,7 @@ package
                 var visible:Boolean = visibility[row] !== false;
                 if (row.contextualAction) {
                     // Keybindings owns both device slots. Each owner gets one link on its mod page.
-                    if (bindingOwners[row.mod]) continue;
+                    if (!visible || bindingOwners[row.mod]) continue;
                     bindingOwners[row.mod] = true;
                 } else if (visible) {
                     allRows.push(row);
@@ -787,10 +831,13 @@ package
                 }
             }
             for each (row in allRows) if (row.type == "launcher" && seen[pageOf(row)]) seen[pageOf(row)].interfaces++;
+            // A cross-mod or group rule can hide the last control on an entire page.
+            for each (mod in mods) if (!mod.count && !mod.interfaces) delete seen[mod.mod];
             // Keep framework preferences in the sidebar even when Home has no other mods.
             var hasContent:Function = function(builtIn:int):Function {
                 return function(item:Object, index:int, source:Array):Boolean {
-                    return item.mod != KeybindingsData.SELF_MOD || item.settings > builtIn || item.actions > 0 || item.contributors.length > 0;
+                    return Boolean(seen[item.mod]) && (item.mod != KeybindingsData.SELF_MOD ||
+                        item.settings > builtIn || item.actions > 0 || item.contributors.length > 0);
                 };
             };
             mods = mods.filter(hasContent(0));
@@ -940,7 +987,7 @@ package
             }
             // Saves replace row objects. Retain the session only
             // while its selected option still exists, even if list order changed.
-            if (editingPanel && !keptSelection) clearValueEditing();
+            if (editingPanel && (!keptSelection || data[selected].row.conditionDisabled)) clearValueEditing();
             var rebuilt:Boolean = settingsList.setEntries(data, preserve);
             if (rebuilt) { hoverIndex = -1; editingIndex = -1; }
             // Home's header, detail card and empty state all show current keys, which come from vanilla Controls.
@@ -1091,7 +1138,7 @@ package
             var slot:Object = selectedAssignment(row);
             var numericInput:Boolean = Boolean(!captureRow && !busy && !searching() && !editing && modID && !nav.focused && !launcherPage() && NumericSetting.isSlider(row));
             var clearBindingVisible:Boolean = Boolean(!captureRow && !busy && (modID || bindingsPage()) && row &&
-                (row.type == "key" && slot.allowUnbound && Number(slot.value) != 255 || row.type == "hotkey" && nativeHotkeys.canClear));
+                (row.type == "key" && row.editable && slot.allowUnbound && Number(slot.value) != 255 || row.type == "hotkey" && nativeHotkeys.canClear));
             var previewEnlarge:Boolean = Boolean(!captureRow && !busy && !searching() && !editing && modID && !nav.focused && !launcherPage() &&
                 !numericInput && !clearBindingVisible && SettingPreview.hasPreview(row));
             var clearVisible:Boolean = Boolean(numericInput || clearBindingVisible || previewEnlarge);
@@ -1223,7 +1270,7 @@ package
                 else if (row.editable) launcher.launch(row);
             }
             else if (!modID && !bindingsPage()) { openEntry({kind:"mod", id:row.mod}); nav.focused = true; enterPage(true); }
-            else if (row.type == "bool") options.OnEntryPressed();
+            else if (row.type == "bool" && row.editable) options.OnEntryPressed();
             else if (row.type == "key" && row.editable) beginBinding(row);
             else if (row.type == "hotkey" && row.editable) nativeHotkeys.press();
             else if (row.type == "string" && row.editable) beginString(row);

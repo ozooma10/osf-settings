@@ -140,7 +140,7 @@ package
             }
             return i == length;
         }
-        private static function compareInt(a:String, b:String):int
+        public static function compareInt(a:String, b:String):int
         {
             var negA:Boolean = a.charAt(0) == "-", negB:Boolean = b.charAt(0) == "-";
             if (negA != negB) return negA ? -1 : 1;

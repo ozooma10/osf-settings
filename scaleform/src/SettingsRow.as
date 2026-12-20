@@ -66,7 +66,8 @@ package
                 MenuStyle.fit(source,row.sourceLine || row.source);
             }
             value.visible = !row.capturing && row.type != "hotkey" && !row.slots;
-            var color:uint = selected ? MenuPalette.active.selectionText : MenuPalette.active.text;
+            var color:uint = row.conditionDisabled ? (selected ? MenuPalette.active.selectionMuted : MenuPalette.active.muted) :
+                selected ? MenuPalette.active.selectionText : MenuPalette.active.text;
             graphics.beginFill(selected ? MenuPalette.active.selectionFill : hovered ? MenuPalette.active.rowHover : MenuPalette.active.row);
             graphics.drawRect(0, 0, rowWidth, rowHeight); graphics.endFill();
             title.textColor = color; value.textColor = modList ? (selected ? MenuPalette.active.selectionMuted : MenuPalette.active.muted) : color;
@@ -83,7 +84,7 @@ package
             if (action) { drawAction(row, displayValue, selected, hovered, rowHeight); return; }
             MenuStyle.fit(value, displayValue);
             graphics.lineStyle(2, selected ? MenuPalette.active.selectionMuted : MenuPalette.active.muted);
-            if (!modList && row.type == "bool") {
+            if (!modList && row.type == "bool" && !row.conditionDisabled) {
                 var leftArrow:Number = MenuStyle.CONTROL_X + 22;
                 var rightArrow:Number = MenuStyle.CONTROL_X + MenuStyle.CONTROL_WIDTH - 22;
                 graphics.moveTo(leftArrow + 2, center - 5); graphics.lineTo(leftArrow - 2, center); graphics.lineTo(leftArrow + 2, center + 5);
@@ -115,7 +116,7 @@ package
         {
             var palette:MenuPalette = MenuPalette.active;
             var status:String = row.actionStatus || "ready";
-            var pressable:Boolean = status != "running" && status != "unavailable";
+            var pressable:Boolean = !row.conditionDisabled && status != "running" && status != "unavailable";
             var center:Number = rowHeight / 2;
             var padding:Number = 20;
             var iconHeight:Number = Math.round(MenuStyle.VALUE_SIZE * 0.65);

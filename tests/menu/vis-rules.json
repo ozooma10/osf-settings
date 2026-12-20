@@ -1,0 +1,37 @@
+{
+  "title": "Conditional controls",
+  "groupVisibleWhen": {
+    "Limits": [{ "mod": "vis-fixture", "key": "visMode", "not": "matched" }]
+  },
+  "groups": {
+    "General": [
+      { "key": "visLocal", "type": "bool", "default": false },
+      { "key": "visGated", "type": "bool", "default": true, "hint": "Keeps its value.",
+        "enabledWhen": [{ "mod": "vis-fixture", "key": "visMode", "equals": "custom" }],
+        "disabledHint": "Choose Custom in Visibility Fixture." },
+      { "type": "action", "id": "visRun", "label": "Run test",
+        "enabledWhen": { "anyOf": [
+          { "visLocal": true, "visGated": true },
+          [{ "mod": "vis-fixture", "key": "visMode", "equals": "custom" }]
+        ] },
+        "disabledHint": "Enable local mode or choose Custom." },
+      { "key": "visEither", "type": "bool", "default": false,
+        "visibleWhen": { "visGated": true, "anyOf": [
+          { "visLocal": true },
+          [{ "mod": "vis-fixture", "key": "visLevel", "gt": 9223372036854775806 }]
+        ] } },
+      { "key": "visMissing", "type": "bool", "default": true,
+        "visibleWhen": [{ "mod": "missing", "key": "enabled", "not": false }] },
+      { "key": "visChild", "type": "bool", "default": true, "visibleWhen": { "visRange": true } }
+    ],
+    "Limits": [
+      { "key": "visRange", "type": "bool", "default": true,
+        "visibleWhen": { "visRatio": { "gte": -0.25, "lt": 0.5 } } },
+      { "key": "visRatio", "type": "float", "default": -0.25 },
+      { "key": "visFixed", "type": "enum", "default": "only", "options": ["only"],
+        "enabledWhen": { "visRatio": { "lte": -0.25 } } },
+      { "type": "action", "id": "visLimit", "label": "Reset limits",
+        "visibleWhen": { "visRatio": { "lte": -0.25 } }, "enabledWhen": { "visLocal": true } }
+    ]
+  }
+}

@@ -92,10 +92,16 @@ The Papyrus suite also checks empty choices through getters, setters, invalid-wr
 preservation and reload with a non-empty schema default.
 
 The store suite and general Ruffle checks share `tests/menu/vis-fixture.json`.
-Native tests verify typed conditions and reject duplicate `visibleWhen` declarations.
-Ruffle exercises the menu's visibility logic with exported rows, incremental edits,
-and saved sidebar sections. A separate 24-setting case checks that the menu reads
-each of the 276 matching conditions exactly once on load.
+The general checks also load `tests/menu/vis-rules.json` before its referenced
+schema. Native tests cover type checking, duplicate declarations, graph cycles,
+localization and provider replacement or removal. Exporter checks cover load order,
+shared groups, invalid targets and missing optional hosts.
+
+Ruffle exercises the production menu with incremental edits across both mods,
+group and control visibility, saved sections, disabled hints and input blocking,
+action availability changes, `anyOf`, float boundaries and adjacent int64 values.
+A separate 24-setting case checks that the menu reads each of the 276 matching
+conditions exactly once on load.
 
 During editing, run the check that exercises the change. Add `-LargeText` to any
 command to select the accessibility layout.

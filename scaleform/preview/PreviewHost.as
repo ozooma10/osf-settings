@@ -119,8 +119,7 @@ package
             }
             for each (var row:XML in config.rows.row) {
                 // The visibility scenario installs its own bridge after the regular design checks.
-                var destination:Array = String(row.@mod) == "vis-fixture" ? visibilityRows : rows;
-                var visibleWhen:Array = parseVisibleWhen(row);
+                var destination:Array = String(row.@mod).indexOf("vis-") == 0 ? visibilityRows : rows;
                 if (String(row.@type) == "action") {
                     var actionRow:Object = {modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
                         page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
@@ -129,7 +128,7 @@ package
                         editable:true, confirmation:String(row.@confirmation), actionState:String(row.@actionState),
                         actionStatus:String(row.@actionStatus) || "ready", button:String(row.@button) || "Run",
                         message:String(row.@message)};
-                    if (visibleWhen) actionRow.visibleWhen = visibleWhen;
+                    parseRules(row, actionRow);
                     destination.push(actionRow);
                     continue;
                 }
@@ -157,17 +156,24 @@ package
                     defaultName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
                     decimals:row.@decimals.length() ? int(row.@decimals) : -1, sliderMinimum:Number(row.@sliderMinimum), sliderMaximum:Number(row.@sliderMaximum),
                     sliderStep:Number(row.@sliderStep), sliderScale:Number(row.@sliderScale), sliderSteps:Number(row.@sliderSteps)};
-                if (visibleWhen) settingRow.visibleWhen = visibleWhen;
+                parseRules(row, settingRow);
                 destination.push(settingRow);
             }
             loadNext();
         }
 
-        private static function parseVisibleWhen(row:XML):Array
+        private static function parseRules(row:XML, target:Object):void
         {
-            if (!row.when.length()) return null;
+            if (row.@disabledHint.length()) target.disabledHint = String(row.@disabledHint);
+            for each (var field:String in ["visibleWhen", "enabledWhen", "groupVisibleWhen"]) {
+                if (row[field].length()) target[field] = parseConditions(row[field]);
+            }
+        }
+
+        private static function parseConditions(conditions:XMLList):Array
+        {
             var result:Array = [];
-            for each (var when:XML in row.when) {
+            for each (var when:XML in conditions) {
                 var values:Array = [];
                 for each (var v:XML in when.value) {
                     var kind:String = String(v.@type);
@@ -177,6 +183,9 @@ package
                 }
                 var entry:Object = {key:String(when.@key), values:values};
                 if (String(when.@negate) == "true") entry.negate = true;
+                if (when.@mod.length()) entry.mod = String(when.@mod);
+                if (when.@branch.length()) entry.branch = int(when.@branch);
+                if (when.@compare.length()) entry.compare = String(when.@compare);
                 result.push(entry);
             }
             return result;

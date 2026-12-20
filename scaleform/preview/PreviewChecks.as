@@ -70,6 +70,8 @@ package
         private var visUpdateReads:int = 0;
         private var visDefinitionReads:int = 0;
         private var visInput:int = 0;
+        private var visActionRevision:int = 0;
+        private var visActionAvailable:Boolean = true;
         private const visInputs:Array = [
             {key:"visLevel", blocked:"0", allowed:"9223372036854775807"},
             {key:"visScale", blocked:0, allowed:1},
@@ -1708,6 +1710,83 @@ package
                         "external change hiding the entire open sidebar section falls back to the mod page");
                     require(visDefinitionReads == 1 && visMaster.reads == visDefinitionReads + visUpdateReads,
                         "shared prerequisite evaluated once per snapshot across hidden, visible and rebuilt rows");
+                    findNamed(menu, "mod/vis-rules").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    break;
+                case 413:
+                    require(list.entryCount == 3 && indexOf("visMissing") < 0 && indexOf("visChild") < 0 &&
+                        !ruleRow("visGated").editable && !ruleRow("visRun").editable && findNamed(menu, "Limits") == null,
+                        "missing negated reference fails closed and an external group rule hides its descendants");
+                    userEvent("Accept");
+                    break;
+                case 414:
+                    list.selectedIndex = indexOf("visGated");
+                    break;
+                case 415:
+                    require(list.selectedEntry.row.key == "visGated" && ruleRow("visGated").value === true &&
+                        findText(menu, "Choose Custom in Visibility Fixture.", true) != null,
+                        "a disabled setting stays selectable and explains its prerequisite");
+                    userEvent("Accept"); key(Keyboard.LEFT); key(Keyboard.B);
+                    break;
+                case 416:
+                    require(ruleRow("visGated").value === true && list.selectedEntry.row.key == "visGated",
+                        "disabled setting refuses activation, edits and reset");
+                    list.selectedIndex = indexOf("visRun");
+                    break;
+                case 417:
+                    require(!ruleRow("visRun").editable && findText(menu, "Enable local mode or choose Custom.", true) != null,
+                        "the disabled action displays its own hint");
+                    userEvent("Accept");
+                    pushVisibilityExternalUpdate("visLocal", true);
+                    break;
+                case 418:
+                    require(ruleRow("visRun").editable && !ruleRow("visGated").editable && indexOf("visEither") >= 0,
+                        "a local anyOf branch can succeed while a referenced foreign setting is hidden");
+                    pushVisibilityExternalUpdate("visLocal", false);
+                    pushVisibilityExternalUpdate("visMode", "custom");
+                    break;
+                case 419:
+                    require(ruleRow("visGated").editable && ruleRow("visRun").editable && indexOf("visEither") >= 0 &&
+                        indexOf("visChild") >= 0 && indexOf("visRange") >= 0 && !ruleRow("visLimit").editable &&
+                        !ruleRow("visFixed").editable && !ruleRow("visFixed").conditionDisabled && findNamed(menu, "Limits") != null,
+                        "foreign edits restore eligibility, the second OR branch and inclusive float bounds without unlocking a fixed enum");
+                    list.selectedIndex = indexOf("visGated");
+                    pushVisibilityExternalUpdate("visLevel", "9223372036854775806");
+                    pushVisibilityExternalUpdate("visRatio", 0.5);
+                    break;
+                case 420:
+                    require(indexOf("visEither") < 0 && indexOf("visChild") < 0 && indexOf("visLimit") < 0 &&
+                        indexOf("visRange") < 0 && indexOf("visRatio") >= 0 && ruleRow("visFixed").conditionDisabled &&
+                        findText(menu, "Choose Custom in Visibility Fixture.", true) == null,
+                        "strict gt distinguishes adjacent int64 values and strict lt excludes its float boundary");
+                    pushVisibilityExternalUpdate("visRatio", -0.26);
+                    pushVisibilityExternalUpdate("visLocal", true);
+                    pushVisibilityExternalUpdate("visGated", false);
+                    break;
+                case 421:
+                    require(indexOf("visEither") < 0 && indexOf("visRange") < 0 && ruleRow("visLimit").editable &&
+                        ruleRow("visRun").editable, "mandatory terms constrain anyOf, gte excludes a smaller float and lte includes it");
+                    pushVisibilityExternalUpdate("visLocal", false);
+                    pushVisibilityExternalUpdate("visEnabled", false);
+                    break;
+                case 422:
+                    require(!ruleRow("visGated").editable && !ruleRow("visRun").editable &&
+                        indexOf("visRatio") < 0 && findNamed(menu, "Limits") == null &&
+                        findText(menu, "Choose Custom in Visibility Fixture.", true) != null,
+                        "hiding the foreign parent overrides negation and refreshes the selected disabled hint");
+                    visActionAvailable = false; ++visActionRevision;
+                    break;
+                case 423:
+                    pushVisibilityExternalUpdate("visEnabled", true);
+                    break;
+                case 424:
+                    require(!ruleRow("visRun").editable && !ruleRow("visRun").conditionDisabled,
+                        "satisfying enabledWhen preserves an unavailable action handler");
+                    pushVisibilityExternalUpdate("visEnabled", false);
+                    visActionAvailable = true; ++visActionRevision;
+                    break;
+                case 425:
+                    require(!ruleRow("visRun").editable && ruleRow("visRun").conditionDisabled && visDefinitionReads == 1,
+                        "action refresh cannot bypass enabledWhen and all changes use incremental updates");
                     restoreVisibilityFixture();
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 332; break;
                 case 332:
@@ -1798,6 +1877,7 @@ package
             instance.parent.removeChild(instance);
             // Older builds stored the first group's ID. Only the second Speeds group is now visible.
             for each (var row:Object in visRows) {
+                if (row.key == "visEnabled") row.value = true;
                 if (row.key == "visMode") row.value = "custom";
                 if (row.key == "visLevel") row.value = "0";
             }
@@ -1944,6 +2024,16 @@ package
             if (step == 408) return list.entryCount == 16 && list.selectedEntry && list.selectedEntry.row.value === true;
             if (step == 409 || step == 411) return indexOf("visWalk") >= 0 && indexOf("visEnabled") < 0;
             if (step == 410) return indexOf("visWalk") < 0;
+            if (step == 413) return indexOf("visGated") >= 0;
+            if (step == 414) return !navFocused() && !list.disableInput;
+            if (step == 418) return indexOf("visEither") >= 0;
+            if (step == 419) return indexOf("visRatio") >= 0;
+            if (step == 420) return indexOf("visEither") < 0;
+            if (step == 421) return ruleRow("visRatio").value == -0.26;
+            if (step == 422) return indexOf("visRatio") < 0;
+            if (step == 423) return ruleRow("visRun").baseEditable === false;
+            if (step == 424) return indexOf("visRatio") >= 0;
+            if (step == 425) return indexOf("visRatio") < 0 && ruleRow("visRun").baseEditable === true;
             if (step == 332) return list.entryCount == 3 && list.selectedEntry && list.selectedEntry.row.mod == "design-preview" &&
                 list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
             return true;
@@ -2152,11 +2242,18 @@ package
             for (var field:String in previewBridge) bridge[field] = previewBridge[field];
             previewFixtureRows = null; previewBridge = null;
         }
+        private function ruleRow(key:String):Object
+        {
+            var index:int = indexOf(key);
+            if (index < 0) throw new Error("Missing condition row " + key);
+            return list.GetDataForEntry(index).row;
+        }
         private function startVisibilityFixture():void
         {
             var bridge:Object = Object(menu).BGSCodeObj;
             visBridge = {getRows:bridge.getRows, revision:bridge.revision, getValueUpdates:bridge.getValueUpdates,
-                setBool:bridge.setBool, setEnum:bridge.setEnum};
+                setBool:bridge.setBool, setEnum:bridge.setEnum, getActionStates:bridge.getActionStates,
+                invokeAction:bridge.invokeAction, reset:bridge.reset};
             // Count reads of the actual exported prerequisite shared by the forward reference and its siblings.
             for each (var row:Object in visRows) {
                 if (row.key == "visMode") {
@@ -2176,7 +2273,13 @@ package
                 }
                 return copies;
             };
-            bridge.revision = function():String { return "0:" + visUpdates.length + ":0:0:0:1"; };
+            bridge.revision = function():String { return "0:" + visUpdates.length + ":" + visActionRevision + ":0:0:1"; };
+            bridge.getActionStates = function():Array {
+                return [{mod:"vis-rules", key:"visRun", editable:visActionAvailable}];
+            };
+            bridge.invokeAction = bridge.reset = function(mod:String, key:String):Object {
+                throw new Error("Disabled control received input: " + mod + "/" + key);
+            };
             bridge.getValueUpdates = function(since:String):Array {
                 ++visUpdateReads;
                 return visUpdates.slice(int(since));
@@ -2476,12 +2579,18 @@ final class VisibilityProbe
     public var reads:int;
     public var key:String;
     public var negate:Boolean;
+    public var branch:int;
+    public var mod:String;
+    public var compare:String;
     private var expected:Array;
 
     public function VisibilityProbe(condition:Object)
     {
         key = condition.key;
         negate = Boolean(condition.negate);
+        mod = condition.mod;
+        branch = int(condition.branch);
+        compare = condition.compare;
         expected = condition.values;
     }
     public function get values():Array { ++reads; return expected; }
