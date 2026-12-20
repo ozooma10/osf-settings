@@ -25,7 +25,8 @@ $exporter = Join-Path $repo 'build/preview/osfsettings-preview-rows.exe'
 if (-not $GameExecutable) { $GameExecutable = Join-Path (Split-Path (Split-Path $InterfaceArchive -Parent) -Parent) 'Starfield.exe' }
 $schemas = @((Join-Path $repo 'data/SFSE/Plugins/OSF/Settings/schemas/learning.json'))
 if ($Design) {
-    $schemas = @((Join-Path $repo 'tests/menu/design-preview.json'), (Join-Path $repo 'tests/menu/design-addon.json'))
+    $schemas = @((Join-Path $repo 'tests/menu/design-preview.json'), (Join-Path $repo 'tests/menu/design-addon.json'),
+        (Join-Path $repo 'tests/menu/vis-fixture.json'))
 }
 if ($Watch -and $BuildOnly) { throw 'Use either -Watch or -BuildOnly.' }
 if (-not (Test-Path -LiteralPath $InterfaceArchive)) { throw "Interface archive missing: $InterfaceArchive. Supply -InterfaceArchive with your installation's path." }

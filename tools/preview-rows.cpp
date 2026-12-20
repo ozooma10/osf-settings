@@ -47,6 +47,21 @@ int wmain(int argc, wchar_t** argv)
         for (const auto* schema : schemas) {
             if (!schema->hidden) output["titles"][schema->id] = schema->title;
         }
+        const auto encodeVisibleWhen = [](std::span<const OSFSettings::VisibilityCondition> conditions) -> nlohmann::json {
+            nlohmann::json list = nlohmann::json::array();
+            for (const auto& cond : conditions) {
+                nlohmann::json values = nlohmann::json::array();
+                for (const auto& expected : cond.values) {
+                    OSFSettings::VisitRowValue(expected, [&](OSFSettings::RowValue field) {
+                        std::visit([&](const auto& value) { values.push_back(value); }, field);
+                    });
+                }
+                nlohmann::json item{ { "key", cond.key }, { "values", std::move(values) } };
+                if (cond.negate) item["negate"] = true;
+                list.push_back(std::move(item));
+            }
+            return list;
+        };
         for (const auto& heading : OSFSettings::BuildPageGroups(schemas)) {
             for (const auto& contribution : heading.contributions) {
                 const auto* schema = schemas[contribution.modIndex];
@@ -61,6 +76,7 @@ int wmain(int argc, wchar_t** argv)
                         row["key"] = setting->key;
                         row["title"] = setting->label;
                         row["hint"] = setting->hint;
+                        if (!setting->visibleWhen.empty()) row["visibleWhen"] = encodeVisibleWhen(setting->visibleWhen);
                         const auto encodePreview = [](std::span<const OSFSettings::PreviewImage> images) -> nlohmann::json {
                             if (images.size() == 1 && images[0].label.empty()) return images[0].path;
                             nlohmann::json list = nlohmann::json::array();
@@ -92,6 +108,7 @@ int wmain(int argc, wchar_t** argv)
                             { "confirmation", action.confirmation }, { "type", "action" },
                             { "editable", true }, { "actionState", "Run" }, { "actionStatus", "ready" },
                             { "button", action.button.empty() ? "Run" : action.button }, { "message", "Ready." } });
+                        if (!action.visibleWhen.empty()) row["visibleWhen"] = encodeVisibleWhen(action.visibleWhen);
                     }
                     output["rows"].push_back(std::move(row));
                 }

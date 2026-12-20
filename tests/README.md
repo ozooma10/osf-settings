@@ -91,6 +91,12 @@ or duplicate empty values.
 The Papyrus suite also checks empty choices through getters, setters, invalid-write
 preservation and reload with a non-empty schema default.
 
+The store suite and general Ruffle checks share `tests/menu/vis-fixture.json`.
+Native tests verify typed conditions and reject duplicate `visibleWhen` declarations.
+Ruffle exercises the menu's visibility logic with exported rows, incremental edits,
+and saved sidebar sections. A separate 24-setting case checks that the menu reads
+each of the 276 matching conditions exactly once on load.
+
 During editing, run the check that exercises the change. Add `-LargeText` to any
 command to select the accessibility layout.
 

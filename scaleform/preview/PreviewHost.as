@@ -26,6 +26,7 @@ package
         private var libraries:Array = [];
         private var loaders:Array = [];
         private var rows:Array = [];
+        private var visibilityRows:Array = [];
         private var issues:Array = [];
         private var profiles:Array = [];
         private var themeOptions:Array;
@@ -74,7 +75,7 @@ package
         {
             if (menu) { removeChild(menu as MovieClip); menu = null; }
             for each (var loader:Loader in loaders) loader.unloadAndStop();
-            loaders = []; libraries = []; fontNames = []; rows = []; issues = [];
+            loaders = []; libraries = []; fontNames = []; rows = []; visibilityRows = []; issues = [];
             profiles = [{id:"survival", name:"Survival Run", updatedAt:"2026-12-07T22:35:00Z",
                 modCount:2, settingCount:8, gameplayCount:14, values:{}}];
             domain = new ApplicationDomain(ApplicationDomain.currentDomain);
@@ -117,14 +118,19 @@ package
                 previewUrls[String(preview.@path).split("\\").join("/").toLowerCase()] = String(preview.@url);
             }
             for each (var row:XML in config.rows.row) {
+                // The visibility scenario installs its own bridge after the regular design checks.
+                var destination:Array = String(row.@mod) == "vis-fixture" ? visibilityRows : rows;
+                var visibleWhen:Array = parseVisibleWhen(row);
                 if (String(row.@type) == "action") {
-                    rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
+                    var actionRow:Object = {modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
                         page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
                         group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
                         mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint), type:"action",
                         editable:true, confirmation:String(row.@confirmation), actionState:String(row.@actionState),
                         actionStatus:String(row.@actionStatus) || "ready", button:String(row.@button) || "Run",
-                        message:String(row.@message)});
+                        message:String(row.@message)};
+                    if (visibleWhen) actionRow.visibleWhen = visibleWhen;
+                    destination.push(actionRow);
                     continue;
                 }
                 var value:*;
@@ -137,7 +143,7 @@ package
                     if (option.@preview.length()) choice.preview = String(option.@preview);
                     choices.push(choice);
                 }
-                rows.push({modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
+                var settingRow:Object = {modTitle:String(row.@modTitle), modDescription:String(row.@modDescription),
                     page:String(row.@page), pageTitle:String(row.@pageTitle), groupSource:String(row.@groupSource),
                     group:String(row.@group), groupTitle:String(row.@groupTitle), title:String(row.@title),
                     mod:String(row.@mod), key:String(row.@key), hint:String(row.@hint),
@@ -150,9 +156,30 @@ package
                     valueName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
                     defaultName:String(row.@type) == "key" ? previewKeyName(uint(value)) : "",
                     decimals:row.@decimals.length() ? int(row.@decimals) : -1, sliderMinimum:Number(row.@sliderMinimum), sliderMaximum:Number(row.@sliderMaximum),
-                    sliderStep:Number(row.@sliderStep), sliderScale:Number(row.@sliderScale), sliderSteps:Number(row.@sliderSteps)});
+                    sliderStep:Number(row.@sliderStep), sliderScale:Number(row.@sliderScale), sliderSteps:Number(row.@sliderSteps)};
+                if (visibleWhen) settingRow.visibleWhen = visibleWhen;
+                destination.push(settingRow);
             }
             loadNext();
+        }
+
+        private static function parseVisibleWhen(row:XML):Array
+        {
+            if (!row.when.length()) return null;
+            var result:Array = [];
+            for each (var when:XML in row.when) {
+                var values:Array = [];
+                for each (var v:XML in when.value) {
+                    var kind:String = String(v.@type);
+                    if (kind == "bool") values.push(String(v) == "true");
+                    else if (kind == "number") values.push(Number(String(v)));
+                    else values.push(String(v));
+                }
+                var entry:Object = {key:String(when.@key), values:values};
+                if (String(when.@negate) == "true") entry.negate = true;
+                result.push(entry);
+            }
+            return result;
         }
 
         private function loadNext(event:Event = null):void
@@ -298,7 +325,7 @@ package
             setChildIndex(message, numChildren - 1);
             setChildIndex(caption, numChildren - 1);
             if (verify) new PreviewChecks(menu as MovieClip, bindingsOnly, loaderInfo.parameters.verifyCaptures == "true",
-                themeOptions != null, screen);
+                themeOptions != null, screen, visibilityRows);
         }
 
         private function getRows():Array

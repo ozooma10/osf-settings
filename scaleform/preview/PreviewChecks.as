@@ -63,12 +63,26 @@ package
         private var previewBridge:Object;
         private var previewFixtureRows:Array;
         private var previewFixtureRev:int = 0;
+        private var visBridge:Object;
+        private var visRows:Array;
+        private var visUpdates:Array;
+        private var visMaster:VisibilityProbe;
+        private var visUpdateReads:int = 0;
+        private var visDefinitionReads:int = 0;
+        private var visInput:int = 0;
+        private const visInputs:Array = [
+            {key:"visLevel", blocked:"0", allowed:"9223372036854775807"},
+            {key:"visScale", blocked:0, allowed:1},
+            {key:"visTag", blocked:"locked", allowed:""},
+            {key:"visBind", blocked:255, allowed:0x73}
+        ];
         private var splitHoldStartedAt:int = 0;
         private var splitRatioAfterTap:Number = 0;
         private var splitRatioAfterRelease:Number = 0;
 
-        public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean, screen:String)
+        public function PreviewChecks(movie:MovieClip, bindings:Boolean, screenshots:Boolean, looseThemes:Boolean, screen:String, visibilityRows:Array)
         {
+            visRows = visibilityRows;
             bindingsOnly = bindings;
             captures = screenshots;
             requestedScreen = screen;
@@ -1608,6 +1622,93 @@ package
                         findText(DisplayObjectContainer(previewDetails), "Preview unavailable") != null,
                         "missing preview files show Preview unavailable cleanly");
                     restorePreviewFixture();
+                    startVisibilityFixture();
+                    step = 399; break;
+                case 399:
+                    findNamed(menu,"mod/vis-fixture").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    break;
+                case 400:
+                    require(list.entryCount == 3 && indexOf("visEnabled") == 0 && indexOf("visMode") == 1 &&
+                        indexOf("visNotVanilla") == 2 && indexOf("visWalk") < 0 && indexOf("visApply") < 0 &&
+                        indexOf("visExtra") < 0 && findNamed(menu, "Speeds") == null && findNamed(menu, "Extras") == null,
+                        "visibleWhen hides unmet settings, actions, and empty sections on initial load");
+                    require(visMaster.reads == 1, "forward and shared dependencies evaluate the master condition once on load");
+                    pushVisibilityExternalUpdate("visMode", "advanced");
+                    break;
+                case 401:
+                    require(list.entryCount == 5 && indexOf("visForward") == 1 && indexOf("visNotMany") >= 0 &&
+                        indexOf("visWalk") < 0 && indexOf("visApply") < 0 &&
+                        list.GetDataForEntry(indexOf("visEnabled")).row.value === true,
+                        "a sparse mode update inherits the enabled default and matches the second forward choice and negated list");
+                    pushVisibilityExternalUpdate("visMode", "matched");
+                    break;
+                case 402:
+                    userEvent("Accept");
+                    break;
+                case 403:
+                    list.selectedIndex = indexOf("visMode");
+                    break;
+                case 404:
+                    require(!navFocused() && list.selectedEntry.row.key == "visMode", "editing visMode before switching to vanilla");
+                    key(Keyboard.RIGHT);
+                    break;
+                case 405:
+                    require(list.selectedEntry.row.key == "visMode" && list.selectedEntry.row.value == "vanilla" &&
+                        indexOf("visNotVanilla") < 0 && indexOf("visNotMany") < 0 && indexOf("visExtra") >= 0 &&
+                        indexOf("visWalk") < 0 && list.entryCount == 5 && findNamed(menu, "Extras") != null && findNamed(menu, "Speeds") == null,
+                        "live enum change hides both negated children, reveals an array-matched section, and preserves selection");
+                    key(Keyboard.RIGHT);
+                    break;
+                case 406:
+                    require(list.selectedEntry.row.key == "visMode" && list.selectedEntry.row.value == "custom" &&
+                        indexOf("visForward") >= 0 && indexOf("visNotVanilla") >= 0 && indexOf("visNotMany") >= 0 &&
+                        indexOf("visWalk") >= 0 && indexOf("visApply") >= 0 && indexOf("visExtra") >= 0 &&
+                        list.entryCount == 16 && findNamed(menu, "Speeds") != null && findNamed(menu, "Extras") != null,
+                        "custom matches all five prerequisites, the first forward choice, and the action while retaining edit mode");
+                    list.selectedIndex = indexOf("visEnabled");
+                    key(Keyboard.LEFT);
+                    break;
+                case 407:
+                    require(list.entryCount == 1 && list.selectedIndex == 0 && list.selectedEntry.row.key == "visEnabled" &&
+                        list.selectedEntry.row.value === false && findNamed(menu, "Speeds") == null &&
+                        findNamed(menu, "Extras") == null && findNamed(menu, "General") == null,
+                        "disabling the master transitively hides settings, negated children and actions, keeping selection on the master");
+                    key(Keyboard.RIGHT);
+                    break;
+                case 408:
+                    require(list.entryCount == 16 && list.selectedIndex == 1 && list.scrollPosition == 0 &&
+                        list.selectedEntry.row.key == "visEnabled" && list.selectedEntry.row.value === true &&
+                        indexOf("visWalk") >= 0 && visDefinitionReads == 1,
+                        "re-enabling master restores saved descendants with header visible and no full definition reload");
+                    userEvent("Cancel");
+                    findNamed(menu, "Speeds").dispatchEvent(new MouseEvent(MouseEvent.CLICK));
+                    break;
+                case 409:
+                    require(list.entryCount == 4 && indexOf("visWalk") == 1 && indexOf("visApply") == 3,
+                        "the Speeds sidebar section contains both groups and their headings");
+                    pushVisibilityExternalUpdate(visInputs[visInput].key, visInputs[visInput].blocked);
+                    break;
+                case 410:
+                    require(list.entryCount == 1 && indexOf("visApply") == 0 && indexOf("visWalk") < 0 &&
+                        Object(findNamed(menu, "navigation")).selected.tab == "Speeds",
+                        visInputs[visInput].key + " hides the first group while the folded Speeds section stays open");
+                    pushVisibilityExternalUpdate(visInputs[visInput].key, visInputs[visInput].allowed);
+                    break;
+                case 411:
+                    require(list.entryCount == 4 && indexOf("visWalk") == 1 && indexOf("visApply") == 3 &&
+                        Object(findNamed(menu, "navigation")).selected.tab == "Speeds",
+                        "restoring " + visInputs[visInput].key + " reveals the first group in the same section");
+                    if (++visInput < visInputs.length) {
+                        pushVisibilityExternalUpdate(visInputs[visInput].key, visInputs[visInput].blocked);
+                        step = 410;
+                    } else pushVisibilityExternalUpdate("visMode", "matched");
+                    break;
+                case 412:
+                    require(list.entryCount == 3 && indexOf("visEnabled") == 0 && findNamed(menu, "Speeds") == null,
+                        "external change hiding the entire open sidebar section falls back to the mod page");
+                    require(visDefinitionReads == 1 && visMaster.reads == visDefinitionReads + visUpdateReads,
+                        "shared prerequisite evaluated once per snapshot across hidden, visible and rebuilt rows");
+                    restoreVisibilityFixture();
                     findNamed(menu,"mods").dispatchEvent(new MouseEvent(MouseEvent.CLICK)); step = 332; break;
                 case 332:
                     userEvent("Right"); list.selectedIndex = 0; step = 79; break;
@@ -1694,6 +1795,43 @@ package
             saved = {page:"bindings", section:""};
             instance = reopen();
             require(current.page == "bindings" && findNamed(instance,"keybindingsPage").visible, "reopening Keybindings starts its page");
+            instance.parent.removeChild(instance);
+            // Older builds stored the first group's ID. Only the second Speeds group is now visible.
+            for each (var row:Object in visRows) {
+                if (row.key == "visMode") row.value = "custom";
+                if (row.key == "visLevel") row.value = "0";
+            }
+            bridge.getRows = function():Array { return visRows; };
+            saved = {page:"mod/vis-fixture", section:"Speeds - Custom"};
+            instance = reopen();
+            require(current.page == saved.page && current.section == "Speeds" &&
+                Object(findNamed(instance, "navigation")).selected.tab == "Speeds",
+                "reopening a saved group restores its folded section when the first group is hidden");
+            instance.parent.removeChild(instance);
+            saved = {page:"mod/dense", section:""};
+            checkDenseVisibility(bridge, reopen);
+        }
+        private function checkDenseVisibility(bridge:Object, reopen:Function):void
+        {
+            // Each enabled setting requires every earlier setting. Count predicate reads instead of timing Ruffle.
+            var rows:Array = [], probes:Array = [];
+            for (var i:int = 0; i < 24; ++i) {
+                var row:Object = {mod:"dense", modTitle:"Dense", group:"Flags", groupTitle:"Flags",
+                    key:"flag" + i, title:"Flag " + i, type:"bool", value:true, defaultValue:true, editable:true};
+                if (i) row.visibleWhen = [];
+                for each (var parent:Object in rows) {
+                    var probe:VisibilityProbe = new VisibilityProbe({key:parent.key, values:[true]});
+                    probes.push(probe);
+                    row.visibleWhen.push(probe);
+                }
+                rows.push(row);
+            }
+            bridge.getRows = function():Array { return rows; };
+            var instance:MovieClip = reopen();
+            var once:Boolean = true;
+            for each (probe in probes) if (probe.reads != 1) once = false;
+            require(Object(findNamed(instance, "navigation")).selected.count == 24 && probes.length == 276 && once,
+                "24 mutually overlapping settings display with exactly one read of each of 276 conditions");
             instance.parent.removeChild(instance);
         }
         private function animationModCount():String
@@ -1794,6 +1932,18 @@ package
                 Object(findNamed(menu, "previewOverlay")).previewState == "loaded";
             if (step == 382) return list.selectedEntry && list.selectedEntry.row.key == "rtMissing" &&
                 Object(findNamed(menu, "settingsDetails")).previewState == "error";
+            if (step == 399) return findNamed(menu, "mod/vis-fixture") != null;
+            if (step == 400) return indexOf("visEnabled") >= 0 && indexOf("visWalk") < 0;
+            if (step == 401) return indexOf("visForward") >= 0;
+            if (step == 402 || step == 412) return list.entryCount == 3 && indexOf("visEnabled") == 0;
+            if (step == 403) return !navFocused() && !list.disableInput;
+            if (step == 404) return !navFocused() && list.selectedEntry && list.selectedEntry.row.key == "visMode";
+            if (step == 405) return indexOf("visExtra") >= 0 && indexOf("visNotVanilla") < 0;
+            if (step == 406) return indexOf("visWalk") >= 0 && indexOf("visApply") >= 0;
+            if (step == 407) return list.entryCount == 1 && list.selectedEntry && list.selectedEntry.row.value === false;
+            if (step == 408) return list.entryCount == 16 && list.selectedEntry && list.selectedEntry.row.value === true;
+            if (step == 409 || step == 411) return indexOf("visWalk") >= 0 && indexOf("visEnabled") < 0;
+            if (step == 410) return indexOf("visWalk") < 0;
             if (step == 332) return list.entryCount == 3 && list.selectedEntry && list.selectedEntry.row.mod == "design-preview" &&
                 list.selectedEntry.row.summary == "13 SETTINGS  |  2 ACTIONS  |  1 EXTENSION";
             return true;
@@ -2001,6 +2151,58 @@ package
             var bridge:Object = Object(menu).BGSCodeObj;
             for (var field:String in previewBridge) bridge[field] = previewBridge[field];
             previewFixtureRows = null; previewBridge = null;
+        }
+        private function startVisibilityFixture():void
+        {
+            var bridge:Object = Object(menu).BGSCodeObj;
+            visBridge = {getRows:bridge.getRows, revision:bridge.revision, getValueUpdates:bridge.getValueUpdates,
+                setBool:bridge.setBool, setEnum:bridge.setEnum};
+            // Count reads of the actual exported prerequisite shared by the forward reference and its siblings.
+            for each (var row:Object in visRows) {
+                if (row.key == "visMode") {
+                    visMaster = new VisibilityProbe(row.visibleWhen[0]);
+                    row.visibleWhen[0] = visMaster;
+                }
+            }
+            require(visMaster != null, "native visibility fixture reached the menu preview");
+            visUpdates = [];
+            bridge.getRows = function(scope:String = ""):Array {
+                ++visDefinitionReads;
+                var copies:Array = visBridge.getRows();
+                for each (var source:Object in visRows) {
+                    var copy:Object = {};
+                    for (var field:String in source) copy[field] = source[field];
+                    copies.push(copy);
+                }
+                return copies;
+            };
+            bridge.revision = function():String { return "0:" + visUpdates.length + ":0:0:0:1"; };
+            bridge.getValueUpdates = function(since:String):Array {
+                ++visUpdateReads;
+                return visUpdates.slice(int(since));
+            };
+            bridge.setBool = bridge.setEnum = function(mod:String, key:String, value:*):Object {
+                if (mod != "vis-fixture") throw new Error("Unexpected write to " + mod);
+                pushVisibilityExternalUpdate(key, value);
+                return {ok:true, error:""};
+            };
+        }
+        private function pushVisibilityExternalUpdate(key:String, value:*):void
+        {
+            for each (var row:Object in visRows) {
+                if (row.key == key) {
+                    row.value = value;
+                    visUpdates.push({mod:row.mod, key:key, value:value});
+                    return;
+                }
+            }
+            throw new Error("Unknown visibility fixture setting: " + key);
+        }
+        private function restoreVisibilityFixture():void
+        {
+            var bridge:Object = Object(menu).BGSCodeObj;
+            for (var field:String in visBridge) bridge[field] = visBridge[field];
+            visUpdates = null; visBridge = null;
         }
         private function checkLocalization():void
         {
@@ -2266,4 +2468,21 @@ package
             png.writeUnsignedInt(crc ^ 0xFFFFFFFF);
         }
     }
+}
+
+// Preview-only observation of a condition read by the production movie.
+final class VisibilityProbe
+{
+    public var reads:int;
+    public var key:String;
+    public var negate:Boolean;
+    private var expected:Array;
+
+    public function VisibilityProbe(condition:Object)
+    {
+        key = condition.key;
+        negate = Boolean(condition.negate);
+        expected = condition.values;
+    }
+    public function get values():Array { ++reads; return expected; }
 }

@@ -255,6 +255,57 @@ class PreviewRowsTests(unittest.TestCase):
         rows = json.loads(result.stdout)["rows"]
         self.assertEqual([row["mod"] for row in rows], ["other"])
 
+    def test_visible_when_row_export(self):
+        result = self.export({
+            "groups": {
+                "General": [
+                    {"key": "enabled", "type": "bool", "default": True},
+                    {"key": "mode", "type": "enum", "default": "matched",
+                     "options": ["matched", "vanilla", "custom"],
+                     "visibleWhen": {"enabled": True}},
+                    {"key": "bigInt", "type": "int", "default": 9223372036854775807},
+                    {"key": "bind", "type": "key", "default": "F4"},
+                ],
+                "Speeds": [
+                    {"key": "walk", "type": "float", "default": 1.69, "min": 1.0, "max": 3.0,
+                     "visibleWhen": {
+                         "mode": ["custom", "matched"],
+                         "bigInt": {"not": 9223372036854775807},
+                         "bind": "F4",
+                     }},
+                    {"type": "action", "id": "resetSpeeds", "label": "Reset speeds",
+                     "visibleWhen": {"mode": "custom"}},
+                ],
+            }
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = {row["key"]: row for row in json.loads(result.stdout)["rows"]}
+        self.assertNotIn("visibleWhen", rows["enabled"])
+        self.assertEqual(rows["mode"]["visibleWhen"], [{"key": "enabled", "values": [True]}])
+        self.assertEqual(rows["walk"]["visibleWhen"], [
+            {"key": "mode", "values": ["custom", "matched"]},
+            {"key": "bigInt", "values": ["9223372036854775807"], "negate": True},
+            {"key": "bind", "values": [0x73]},
+        ])
+        self.assertEqual(rows["resetSpeeds"]["visibleWhen"], [{"key": "mode", "values": ["custom"]}])
+
+        cycle = self.export({
+            "groups": {"General": [
+                {"key": "a", "type": "bool", "default": True, "visibleWhen": {"b": True}},
+                {"key": "b", "type": "bool", "default": True, "visibleWhen": {"a": True}},
+            ]}
+        })
+        self.assertNotEqual(cycle.returncode, 0)
+        self.assertIn("dependency cycle", cycle.stderr)
+        unbound_rejected = self.export({
+            "groups": {"General": [
+                {"key": "reqKey", "type": "key", "default": "F4", "allowUnbound": False},
+                {"key": "child", "type": "bool", "default": True, "visibleWhen": {"reqKey": "UNBOUND"}},
+            ]}
+        })
+        self.assertNotEqual(unbound_rejected.returncode, 0)
+        self.assertIn("visibleWhen value is invalid", unbound_rejected.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
