@@ -154,7 +154,7 @@ int TestDependencyVersions()
     const auto stampedIssues = [&](const char* ui, const char* animation, const ModSchema* manifest) {
         std::vector<const ModSchema*> schemas{ &stack.front().schema };
         if (manifest) schemas.push_back(manifest);
-        std::vector<LoadedPlugin> plugins{ { "osfsettings", "OSF Settings", 18326, version("1.3.1"), std::nullopt } };
+        std::vector<LoadedPlugin> plugins{ { "osfsettings", "OSF Settings", 18326, version("1.4.0"), std::nullopt } };
         if (ui) plugins.push_back({ "osfui", "OSF UI", 17711, version(ui), version("2.1.1") });
         if (animation) plugins.push_back({ "osf.animation.engine", "OSF Animation", 17457, version(animation), version("2.1.0") });
         const auto storage = StampLoadedPlugins(schemas, plugins);

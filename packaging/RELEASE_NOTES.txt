@@ -1,24 +1,29 @@
-OSF Settings 1.3.1
+OSF Settings 1.4.0
 
-- Fixed script registrations carrying over into a new universe. Entering the
-  Unity rebuilds the game's script engine without a normal load, so hotkeys,
-  setting-change notifications and action handlers registered by Papyrus
-  scripts, and any enabled contextual hotkeys, could stay attached to the
-  previous universe. They are now cleared when the script engine is rebuilt,
-  the same as when loading a save or returning to the main menu.
-- Contextual hotkeys now stay available when another SFSE plugin hooks the
-  same input call. Previously OSF Settings declined to install there and
-  logged "Contextual hotkey translation is unavailable".
-- Fixed launcher buttons on mod pages that also have hotkeys. Clicking a button
-  could do nothing, and moving the mouse off a hotkey row could take focus away
-  from the buttons or the sidebar.
-- Mod Issues now recommends updating OSF UI older than 2.1.1 and OSF Animation
-  (or OSF Animation Browser) older than 2.1.0.
+- Added conditional visibility and enablement for mod settings, action buttons
+  and sections. Mods can hide controls or whole groups that do not apply and
+  keep prerequisite-gated controls visible but disabled, with an explanation
+  in the details panel. Sections update live as settings change across mods
+  and runtime providers, and empty sections collapse automatically.
+- Opening OSF Settings with F10 during gameplay now pauses and blocks input
+  without triggering Starfield's top-modal transition that could stall gameplay
+  when closing the menu. Opening Mod Settings from Pause keeps the modal layout
+  so Pause letterboxing stays behind Settings.
+- Added an opt-in for regular callback hotkeys to fire during conversations
+  while the game is unpaused. Dialogue navigation keys still take precedence,
+  and text input, paused menus, cutscenes and hotkey blocks continue to
+  suppress the action.
 
-For mod authors: there are no API or schema changes. Schemas, C++ plugins and
-Papyrus scripts written for 1.3.0 remain compatible. Register again after the
-Unity as you already do after each load, and re-enable a contextual hotkey
-when its context next applies; see docs/SETTINGS.md and docs/KEYBINDINGS.md.
+For mod authors: schemas still use schemaVersion 1 and there are no C++ or
+Papyrus ABI changes; mods written for 1.3.x remain compatible. Use visibleWhen,
+enabledWhen, disabledHint (localizable) and groupVisibleWhen for conditional
+controls, including not, numeric comparisons (gt/gte/lt/lte), anyOf branches
+and cross-mod predicates. Set "allowInDialogue": true on regular callback
+hotkeys that should run during DialogueMenu or ShipDialogueMenu. Older OSF
+Settings releases ignore these fields, so declare "osfsettings": "1.4.0" in
+dependencies when relying on them. See sdk/osf-settings.schema.json,
+docs/SETTINGS.md, docs/KEYBINDINGS.md, docs/LOCALIZATION.md and
+docs/PROVIDERS.md.
 
 Upgrade by replacing the previous OSF Settings installation. Keep existing
 settings and Starfield Controls files. Restart Starfield after updating.

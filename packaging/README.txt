@@ -1,4 +1,4 @@
-OSF Settings 1.3.1 - Native MCM and Keybindings
+OSF Settings 1.4.0 - Native MCM and Keybindings
 
 Requirements: Starfield 1.16.244.0 (Steam), matching SFSE, and Address Library
 for SFSE Plugins with the 1.16.244.0 database (v21). OSF UI and WebView2 are
@@ -47,8 +47,10 @@ unchanged. Profiles are stored in the profiles folder next to your settings.
 
 Add-ons can contribute controls to another mod's page; the details identify
 their source. Optional integrations can hide their controls while their host
-is absent, keeping saved values. A mod's interface launchers also appear on
-its settings page above the settings groups.
+is absent, keeping saved values. Mods can also hide or disable controls based
+on other settings; disabled rows stay selectable and explain what is needed to
+enable them. A mod's interface launchers also appear on its settings page above
+the settings groups.
 
 The Starfield entry contains Gameplay Options from the base game and official
 content, using the game's own values and saves. Third-party Gameplay Options
