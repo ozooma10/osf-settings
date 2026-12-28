@@ -79,6 +79,9 @@ test_target("osfsettings-action-tests", "actions", true)
 test_target("osfsettings-issues-tests", "diagnostics")
     add_files("mod_issue_tests.cpp", "diagnostics_service_tests.cpp")
 
+test_target("osfsettings-log-tests", "diagnostics", true)
+    add_files("log_file_tests.cpp", "../src/Core/Log.cpp")
+
 test_target("osfsettings-registration-tests", "input", true)
     add_files("hotkey_registration_tests.cpp", "../src/Input/HotkeyBindingMigration.cpp")
 

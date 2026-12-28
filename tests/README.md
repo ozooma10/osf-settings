@@ -19,7 +19,7 @@ xmake test -j4 'osfsettings-launcher-tests/*'
 | `tests/input` | Keys, registration, saved binding migration, input routing, lifecycle, binding editor/menu/snapshots, blocks, callbacks |
 | `tests/launcher` | Launcher registry and recency |
 | `tests/actions` | Action registration, dispatch and completion |
-| `tests/diagnostics` | Issues, diagnostics service and API |
+| `tests/diagnostics` | Issues, diagnostics service and API, and log files held open by another process |
 | `tests/papyrus` | Papyrus values, actions and subscriptions |
 
 Keep build outputs warm and use `-j4`: unlimited parallel test builds run the

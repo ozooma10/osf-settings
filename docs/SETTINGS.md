@@ -32,7 +32,7 @@ Player values are saved separately for each mod in `<Documents>/My Games/Starfie
 
 Ship just the schema file; OSF Settings manages your mod's values file.
 
-A schema that fails to load is shown as an error in the menu's **Mod Issues** tab, and the details are written to `OSF Settings.log` under `Documents/My Games/Starfield/SFSE/Logs`.
+A schema that fails to load is shown as an error in the menu's **Mod Issues** tab, and the details are written to `OSF Settings.log` under `Documents/My Games/Starfield/SFSE/Logs`. If another process holds that file open, the log goes to `OSF Settings (2).log` or `OSF Settings (3).log` instead.
 
 Display text can be translated with separate [localization catalogs](LOCALIZATION.md) without modifying the schema. IDs and stored values remain unchanged.
 
