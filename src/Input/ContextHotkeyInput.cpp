@@ -3,9 +3,12 @@
 #include "HotkeyInputState.h"
 #include "NativeHotkeys.h"
 #include "Harness/TestHarness.h"
+#include "RE/B/BSFixedString.h"
+#include "RE/B/BSInputEnableManager.h"
 #include "RE/C/ControlMap.h"
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
+#include "REX/TScopeExit.h"
 
 #include <cstdint>
 #include <cstring>
@@ -45,21 +48,46 @@ namespace OSFSettings::HotkeyInput
             return reason;
         }
 
-        bool ShouldEnableDialogueButton(const RE::ButtonEvent& button, bool (*checkDialogue)())
+        // Regular callbacks share Movement with vanilla controls. Check the actual blockers,
+        // since reason 4 alone cannot distinguish a scene from another mod or a cutscene.
+        bool OnlySceneBlocksMovement()
+        {
+            auto* manager = RE::BSInputEnableManager::GetSingleton();
+            // Translation already holds the input queue lock. Never wait for a layer update here.
+            if (!manager || !manager->m_layerLock.TryLock()) return false;
+            const REX::TScopeExit unlock([manager] { manager->m_layerLock.Unlock(); });
+            const auto count = manager->m_layerCount;
+            if (!manager->m_layerEventFlags || !manager->m_layerNames ||
+                count != manager->m_layerNameCount || count != manager->m_layerPoolCount) return false;
+
+            constexpr auto movement = static_cast<std::uint32_t>(RE::USER_EVENT_FLAG::Movement);
+            bool found = false;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                if ((manager->m_layerEventFlags[i] & movement) == movement) continue;
+                if (found || manager->m_layerNames[i] != "OSF player input lock") return false;
+                found = true;
+            }
+            return found;
+        }
+
+        bool ShouldEnableCallbackButton(const RE::ButtonEvent& button)
         {
             if (button.deviceType != RE::InputEvent::DeviceType::kKeyboard &&
                 button.deviceType != RE::InputEvent::DeviceType::kGamepad) {
                 return false;
             }
             if (DisabledReason(button) != kDisabledByUserEvents) return false;
-            const auto* name = button.strUserEvent.c_str();
-            if (!name || !*name) return false;
-            const auto* action = NativeHotkeys::FindAction(name);
-            if (!action || !action->allowInDialogue || action->contextual || action->menu) return false;
+            const auto* action = NativeHotkeys::FindAction(button.strUserEvent);
+            if (!action || action->contextual || action->menu) return false;
+            const bool press = button.value > 0 && button.heldDownSecs == 0;
+            if (!press && !action->allowInDialogue) return false;
             if (!action->IsVisible()) return false;
             auto& input = HotkeyInputState::Get();
             if (input.Blocked() || !input.HasListener(action->event)) return false;
-            return checkDialogue && checkDialogue();
+            const bool scenePress = press && OnlySceneBlocksMovement();
+            if (!scenePress && !action->allowInDialogue) return false;
+            if (!GameplayInputAllowed()) return false;
+            return DialogueMenuOpen() ? action->allowInDialogue : scenePress;
         }
 
         void Translate(RE::ControlMap* map, RE::InputEvent* event)
@@ -86,9 +114,7 @@ namespace OSFSettings::HotkeyInput
                 }
             }
 
-            // HasDialogueActions is a lock-free check, so input costs nothing when no mod opts in.
-            if (NativeHotkeys::HasDialogueActions() &&
-                ShouldEnableDialogueButton(*button, &DialogueInputAllowed)) {
+            if (ShouldEnableCallbackButton(*button)) {
                 button->disabled = false;
             }
         }

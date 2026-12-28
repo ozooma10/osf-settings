@@ -401,23 +401,23 @@ int main()
             alignas(RE::UI) std::byte uiStorage[sizeof(RE::UI)]{};
             auto* fakeUI = reinterpret_cast<RE::UI*>(uiStorage);
             ui = nullptr;
-            check(!HotkeyInput::GameplayInputAllowed() && !HotkeyInput::DialogueInputAllowed(),
+            check(!HotkeyInput::GameplayInputAllowed() && !HotkeyInput::DialogueMenuOpen(),
                 "null UI denies both gameplay and dialogue hotkeys");
             ui = fakeUI;
             openMenus.clear();
             fakeUI->pauseRequestCount = 0;
-            check(HotkeyInput::GameplayInputAllowed() && !HotkeyInput::DialogueInputAllowed(),
+            check(HotkeyInput::GameplayInputAllowed() && !HotkeyInput::DialogueMenuOpen(),
                 "ordinary gameplay without a dialogue menu denies dialogue-only re-enabling");
             openMenus = { "DialogueMenu" };
-            check(HotkeyInput::DialogueInputAllowed(), "DialogueMenu permits dialogue hotkeys while unpaused");
+            check(HotkeyInput::DialogueMenuOpen(), "DialogueMenu is recognized");
             openMenus = { "ShipDialogueMenu" };
-            check(HotkeyInput::DialogueInputAllowed(), "ShipDialogueMenu permits dialogue hotkeys while unpaused");
+            check(HotkeyInput::DialogueMenuOpen(), "ShipDialogueMenu is recognized");
             fakeUI->pauseRequestCount = 1;
-            check(!HotkeyInput::DialogueInputAllowed(), "pausing menus opened over dialogue deny dialogue hotkeys");
+            check(!HotkeyInput::GameplayInputAllowed(), "pausing menus opened over dialogue deny hotkeys");
             fakeUI->pauseRequestCount = 0;
             for (const char* blocker : { "MainMenu", "LoadingMenu", "Console", "PauseMenu", "OSFSettingsMenu" }) {
                 openMenus = { "DialogueMenu", blocker };
-                check(!HotkeyInput::DialogueInputAllowed(), "blocking overlay menus deny dialogue hotkeys");
+                check(!HotkeyInput::GameplayInputAllowed(), "blocking overlay menus deny hotkeys");
             }
             openMenus.clear();
             ui = nullptr;

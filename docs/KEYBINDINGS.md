@@ -85,6 +85,10 @@ OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)
 
 Activation starts off and clears on world replacement. Re-establish the applicable context after loading.
 
+## During OSF Animation scenes
+
+Regular callback hotkeys still work when OSF Animation's player input lock is the only layer blocking movement, on any camera. The player stays locked. An active contextual binding on the same key still takes priority. Other movement locks, paused menus and hotkey blocks still apply. Dialogue still requires `allowInDialogue`.
+
 ## Block hotkeys while capturing input
 
 For a custom view that captures input, acquire a block before granting focus:

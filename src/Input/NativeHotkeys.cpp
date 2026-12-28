@@ -8,7 +8,6 @@
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
 
-#include <atomic>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -40,7 +39,6 @@ namespace OSFSettings::NativeHotkeys
         std::string g_hotkeyDefinitions;
         std::map<std::string, Action, std::less<>> g_actions;
         std::vector<std::string> g_registeredActions;
-        std::atomic_bool g_hasDialogueActions{};
 
         bool ExtensionVisible(std::string_view mod)
         {
@@ -103,9 +101,6 @@ namespace OSFSettings::NativeHotkeys
                     true, false, true, static_cast<std::uint32_t>(mask), 0u, false);
                 g_actions.emplace(event, Action{ event, schema.id, hotkey.id, hotkey.menu,
                     schema.extendsOptional ? &ExtensionVisible : nullptr, false, hotkey.allowInDialogue });
-                if (hotkey.allowInDialogue) {
-                    g_hasDialogueActions.store(true, std::memory_order_relaxed);
-                }
                 g_registeredActions.push_back(event);
                 if (!hotkey.menu) {
                     target = HotkeyInputState::Target::Callback;
@@ -120,7 +115,6 @@ namespace OSFSettings::NativeHotkeys
                 parseHook.reset();
                 g_actions.clear();
                 g_registeredActions.clear();
-                g_hasDialogueActions.store(false, std::memory_order_relaxed);
                 return false;
             }
             REX::INFO("Hotkeys: native defaults hook installed");
@@ -142,8 +136,4 @@ namespace OSFSettings::NativeHotkeys
         return found != g_actions.end() ? &found->second : nullptr;
     }
 
-    bool HasDialogueActions() noexcept
-    {
-        return g_hasDialogueActions.load(std::memory_order_relaxed);
-    }
 }

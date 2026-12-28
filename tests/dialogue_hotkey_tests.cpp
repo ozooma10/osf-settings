@@ -1,5 +1,5 @@
 #include "SFSE/Impl/PCH.h"
-// Exercise the production translation hook and dialogue re-enable gate against an executable CALL5 stub.
+// Exercise the production translation hook against an executable CALL5 stub.
 #include "../src/Input/ContextHotkeyInput.cpp"
 #include "Settings/SettingsService.h"
 #include "RE/B/BSInputDeviceManager.h"
@@ -18,6 +18,8 @@
 #include <stdexcept>
 #include <string>
 
+RE::BSInputEnableManager::~BSInputEnableManager() = default;
+
 namespace
 {
     using namespace OSFSettings;
@@ -25,9 +27,25 @@ namespace
 
     std::byte* appendCode{};
     RE::BSInputDeviceManager* inputManager{};
-    bool hasDialogueActions{};
+    struct LayerManager final : RE::BSInputEnableManager {};
+    RE::BSInputEnableManager* layerManager{};
+    bool layerBusy{};
+    bool layerHeld{};
+
+    bool TryLayerLock(RE::BSSpinLock* lock)
+    {
+        if (lock != &layerManager->m_layerLock || layerHeld) throw std::runtime_error("unexpected layer lock");
+        layerHeld = !layerBusy;
+        return layerHeld;
+    }
+
+    void ReleaseLayerLock(RE::BSSpinLock** lock)
+    {
+        if (*lock != &layerManager->m_layerLock || !layerHeld) throw std::runtime_error("unexpected layer unlock");
+        layerHeld = false;
+    }
     bool gameplayAllowed{ true };
-    bool dialogueAllowed{ false };
+    bool dialogueOpen{ false };
     bool optionalVisible{ false };
     unsigned gameplayChecks{};
     unsigned dialogueChecks{};
@@ -112,10 +130,10 @@ namespace OSFSettings::HotkeyInput
         return gameplayAllowed;
     }
 
-    bool DialogueInputAllowed()
+    bool DialogueMenuOpen()
     {
         ++dialogueChecks;
-        return dialogueAllowed;
+        return dialogueOpen;
     }
 }
 
@@ -125,11 +143,6 @@ namespace OSFSettings::NativeHotkeys
     {
         const auto found = actions.find(action);
         return found != actions.end() ? &found->second : nullptr;
-    }
-
-    bool HasDialogueActions() noexcept
-    {
-        return hasDialogueActions;
     }
 }
 
@@ -147,6 +160,12 @@ namespace REL
             address = reinterpret_cast<std::uintptr_t>(&ReleaseStringEntry);
         } else if (id == RE::ID::BSInputDeviceManager::Singleton.id()) {
             address = reinterpret_cast<std::uintptr_t>(&inputManager);
+        } else if (id == RE::ID::BSInputEnableManager::Singleton.id()) {
+            address = reinterpret_cast<std::uintptr_t>(&layerManager);
+        } else if (id == RE::ID::BSSpinLock::TryLock.id()) {
+            address = reinterpret_cast<std::uintptr_t>(&TryLayerLock);
+        } else if (id == RE::ID::BSSpinLock::Unlock.id()) {
+            address = reinterpret_cast<std::uintptr_t>(&ReleaseLayerLock);
         } else if (id == RE::ID::BSWin32KeyboardDevice::KeyNameTable.id()) {
             address = reinterpret_cast<std::uintptr_t>(L"Space\t20\nH\t48\n");
         } else {
@@ -215,20 +234,11 @@ int main()
             return std::pair{ std::string(ev.strUserEvent.c_str()), ReadDisabledByte(ev) };
         };
 
-        // Fast path when no mod opted into dialogue hotkeys.
-        hasDialogueActions = false;
-        dialogueAllowed = true;
+        // Listener required before enabling.
+        dialogueOpen = true;
         {
             const auto [name, reason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/toggle", 4);
             check(originalCalls == 1 && name == "suit/toggle" && reason == 4 && dialogueChecks == 0,
-                "disabled fast path skips dialogue checks when no mod opted in");
-        }
-
-        // Listener required before enabling.
-        hasDialogueActions = true;
-        {
-            const auto [name, reason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/toggle", 4);
-            check(name == "suit/toggle" && reason == 4 && dialogueChecks == 0,
                 "dialogue hotkey without any registered listener stays disabled");
         }
 
@@ -242,7 +252,7 @@ int main()
             "callbacks register cleanly");
 
         // Enabled in dialogue for keyboard (press, repeat, release) and gamepad.
-        dialogueAllowed = true;
+        dialogueOpen = true;
         {
             const auto [downName, downReason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/toggle", 4, 1.0F, 0.0F);
             const auto [heldName, heldReason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/toggle", 4, 1.0F, 0.25F);
@@ -284,16 +294,59 @@ int main()
                 "ordinary, vanilla, menu and contextual actions are not re-enabled");
         }
 
-        // Outside dialogue (cutscenes, PlayerInputLockService, paused menus, overlays): stays disabled.
-        dialogueAllowed = false;
+        // No input manager to identify the lock.
+        dialogueOpen = false;
         {
             const auto [name, reason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/toggle", 4);
             check(name == "suit/toggle" && reason == 4 && dialogueChecks == 1,
-                "outside dialogue, Movement suppression remains in force");
+                "outside dialogue, unknown Movement suppression remains in force");
         }
 
+        LayerManager layers{};
+        layerManager = &layers;
+        RE::BSFixedString names[]{ RE::BSFixedString("OSF player input lock"), RE::BSFixedString("Other") };
+        constexpr auto enabled = ~std::uint64_t{};
+        constexpr auto locked = enabled & ~static_cast<std::uint64_t>(RE::USER_EVENT_FLAG::Movement);
+        std::uint64_t flags[]{ locked, enabled };
+        layers.m_layerNames = names;
+        layers.m_layerEventFlags = flags;
+        layers.m_layerCount = layers.m_layerNameCount = layers.m_layerPoolCount = 2;
+        const auto sceneKey = [&](const char* event = "suit/normal", std::uint8_t reason = 4) {
+            return dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, event, reason).second;
+        };
+        check(sceneKey() == 0 && dispatch(RE::InputEvent::DeviceType::kGamepad, 0x1000, "suit/normal", 4).second == 0 &&
+            flags[0] == locked && !layerHeld, "a scene lock lets regular keyboard and controller callbacks through without unlocking movement");
+        check(sceneKey("Forward") == 4 && sceneKey("Jump") == 4 && sceneKey("suit/menu") == 4 &&
+            sceneKey("suit/ctx") == 4 && sceneKey("suit/normal", 3) == 3 && sceneKey("suit/normal", 5) == 5,
+            "vanilla, menu, inactive context, text and stopped context events stay blocked");
+        check(dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/normal", 4, 1, 0.2F).second == 4,
+            "a held key does not start a scene callback");
+        flags[1] &= ~static_cast<std::uint64_t>(RE::USER_EVENT_FLAG::Walking);
+        check(sceneKey() == 4, "even a partial Movement restriction from another layer wins");
+        flags[0] = enabled;
+        check(sceneKey() == 4, "an inactive scene layer cannot excuse another lock");
+        flags[1] = enabled;
+        check(sceneKey() == 4, "no active lock is not a scene lock");
+        flags[0] = locked;
+        layerBusy = true;
+        check(sceneKey() == 4 && !layerHeld, "layer contention fails closed");
+        layerBusy = false;
+        gameplayAllowed = false;
+        check(sceneKey() == 4, "paused gameplay suppresses scene callbacks");
+        dialogueOpen = true;
+        check(sceneKey("suit/toggle") == 4, "pausing over dialogue also blocks opt-in actions");
+        gameplayAllowed = true;
+        check(sceneKey() == 4 && sceneKey("suit/toggle") == 0, "dialogue still requires opt-in during a scene");
+        dialogueOpen = false;
+        const auto sceneBlock = input.AcquireBlock();
+        check(sceneKey() == 4 && input.ReleaseBlock(sceneBlock) && sceneKey() == 0, "hotkey blocks still apply during scenes");
+        const auto [translated, disabled] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/normal", 4);
+        check(!disabled && input.ProcessButton(0x48, actions.at(translated), 1, 0, 0, 0) && calls == 1,
+            "the translated press reaches the registered mod callback once");
+        layerManager = nullptr;
+
         // Optional extension visibility gate.
-        dialogueAllowed = true;
+        dialogueOpen = true;
         dialogueChecks = 0;
         optionalVisible = false;
         {
@@ -339,7 +392,7 @@ int main()
         check(contexts.SetEnabled("suit", "advance", true) == SettingsError::None && contexts.HasInput(),
             "contextual hotkey enables");
         gameplayAllowed = true;
-        dialogueAllowed = true;
+        dialogueOpen = true;
         {
             // Different key (H = 0x48) falls through ContextHotkeys to the dialogue hotkey.
             const auto [name, reason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/toggle", 4);
@@ -350,6 +403,13 @@ int main()
             check(ctxName == "suit/advance" && ctxReason == 0,
                 "an active contextual hotkey on the same key takes precedence over a dialogue hotkey");
         }
+        contexts.ResetHeld();
+        dialogueOpen = false;
+        layerManager = &layers;
+        const auto [sceneName, sceneReason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x20, "suit/normal", 4);
+        check(sceneName == "suit/advance" && sceneReason == 0,
+            "a contextual binding wins over the regular callback during a scene");
+        layerManager = nullptr;
         contexts.ResetHeld();
         contexts.ResetWorld();
 

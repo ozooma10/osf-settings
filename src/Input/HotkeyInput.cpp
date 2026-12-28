@@ -33,9 +33,8 @@ namespace OSFSettings::HotkeyInput
         return std::ranges::none_of(*menus, [&](const RE::BSFixedString& menu) { return ui->IsMenuOpen(menu); });
     }
 
-    bool DialogueInputAllowed()
+    bool DialogueMenuOpen()
     {
-        if (!GameplayInputAllowed()) return false;
         const auto* ui = RE::UI::GetSingleton();
         if (!ui) return false;
         // Interned menu names outlive the engine's string pool at shutdown.

@@ -141,7 +141,6 @@ int main()
         const char vanilla[] = "// MainGameplay\r\nJump\t0x20\t0xff\t0xff\t1\t0\t0\t0x401\t0\t0\r\n\r\n"
             "// ConsoleOpening\r\nConsole\t0xc0\t0xff\t0xff\t0\t0\t0\t0\t0\t0\r\n";
         check(OSFSettings::NativeHotkeys::Install(), "empty declarations need no hook");
-        check(!OSFSettings::NativeHotkeys::HasDialogueActions(), "empty declarations report no dialogue hotkeys");
         load(&first, vanilla);
         check(parsedTexts.size() == 1 && parsedTexts.back() == vanilla, "empty declarations preserve vanilla input");
 
@@ -196,7 +195,6 @@ int main()
             otherMenu && otherMenu->menu == "OtherMenu" && !otherMenu->allowInDialogue &&
             callback && !callback->menu && callback->allowInDialogue && callback->event == "examplemods/unbound" &&
             callback->mod == "examplemods" && callback->id == "unbound" &&
-            OSFSettings::NativeHotkeys::HasDialogueActions() &&
             !FindAction("examplemods/invalid") && !FindAction("examplemods/badCallback") && !FindAction("Pause"),
             "valid native actions retain callback identity, dialogue opt-in or menu target, excluding invalid defaults");
         auto& input = OSFSettings::HotkeyInputState::Get();
