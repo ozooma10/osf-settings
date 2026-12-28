@@ -2,7 +2,7 @@
   "title": "My dependent mod",
   "version": "1.0.0",
   "dependencies": {
-    "osfsettings": "1.4.0",
+    "osfsettings": "1.4.1",
     "osfui": { "version": "2.1.1", "nexusModId": 17711 },
     "osf.animation.engine": "2.1.0",
     "sample-pack": "1.2.0"

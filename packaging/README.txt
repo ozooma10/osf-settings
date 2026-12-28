@@ -1,4 +1,4 @@
-OSF Settings 1.4.0 - Native MCM and Keybindings
+OSF Settings 1.4.1 - Native MCM and Keybindings
 
 Requirements: Starfield 1.16.244.0 (Steam), matching SFSE, and Address Library
 for SFSE Plugins with the 1.16.244.0 database (v21). OSF UI and WebView2 are
@@ -9,6 +9,9 @@ directory: SFSE, Interface and Scripts belong directly under Data.
 Launch through SFSE, load a save, then choose MOD SETTINGS in Pause.
 The opening key defaults to F10. Rebind it in the KEYBINDINGS tab; saved custom
 bindings take precedence over the default.
+Regular mod hotkeys now work when a scene locks movement. Paused menus,
+text entry and explicit hotkey blocks still suppress them. Mods must opt in
+to receiving hotkeys during dialogue.
 Mod Settings opens on Home by default. Enable Remember last page under
 OSF Settings > General to return to your last page and section.
 On the KEYBINDINGS page, choose All Mods in the source filter to see bindings
@@ -87,6 +90,8 @@ Address Library is installed. Check for conflicting older copies of the DLL
 or menu SWFs. Mod pages require schemas and an integration supplied by the mod.
 For a report, include the game/SFSE/mod versions, reproduction steps and the
 OSF Settings/SFSE logs under Documents/My Games/Starfield/SFSE/Logs.
+If another program has OSF Settings.log open, check OSF Settings (2).log
+or OSF Settings (3).log for the latest session.
 
 Source and mod author guide:
 https://github.com/ozooma10/osf-settings

@@ -1,30 +1,15 @@
-OSF Settings 1.4.0
+OSF Settings 1.4.1
 
-- Added conditional visibility and enablement for mod settings, action buttons
-  and sections. Mods can hide controls or whole groups that do not apply and
-  keep prerequisite-gated controls visible but disabled, with an explanation
-  in the details panel. Sections update live as settings change across mods
-  and runtime providers, and empty sections collapse automatically.
-- Opening OSF Settings with F10 during gameplay now pauses and blocks input
-  without triggering Starfield's top-modal transition that could stall gameplay
-  when closing the menu. Opening Mod Settings from Pause keeps the modal layout
-  so Pause letterboxing stays behind Settings.
-- Added an opt-in for regular callback hotkeys to fire during conversations
-  while the game is unpaused. Dialogue navigation keys still take precedence,
-  and text input, paused menus, cutscenes and hotkey blocks continue to
-  suppress the action.
+- Fixed mod hotkeys that stopped working when a scene locked player
+  movement in third person or vanity camera. Movement stays locked and
+  active scene controls still take priority.
+- Fixed a startup failure when another program had the Settings log open.
+  Settings can now use a numbered log file instead.
 
-For mod authors: schemas still use schemaVersion 1 and there are no C++ or
-Papyrus ABI changes; mods written for 1.3.x remain compatible. Use visibleWhen,
-enabledWhen, disabledHint (localizable) and groupVisibleWhen for conditional
-controls, including not, numeric comparisons (gt/gte/lt/lte), anyOf branches
-and cross-mod predicates. Set "allowInDialogue": true on regular callback
-hotkeys that should run during DialogueMenu or ShipDialogueMenu. Older OSF
-Settings releases ignore these fields, so declare "osfsettings": "1.4.0" in
-dependencies when relying on them. See sdk/osf-settings.schema.json,
-docs/SETTINGS.md, docs/KEYBINDINGS.md, docs/LOCALIZATION.md and
-docs/PROVIDERS.md.
+Replace the previous OSF Settings installation and restart Starfield.
+Keep your existing settings and keybindings. No mod updates or rebinding
+are required.
 
-Upgrade by replacing the previous OSF Settings installation. Keep existing
-settings and Starfield Controls files. Restart Starfield after updating.
-OSF UI is not required. See README.txt for requirements and known limitations.
+For mod authors, disabling movement alone now leaves regular hotkeys active.
+Use a hotkey block when a view needs exclusive input. Dialogue still requires
+allowInDialogue. The native API, Papyrus API and schema version are unchanged.
