@@ -210,6 +210,7 @@ namespace OSFSettings::Papyrus
 
         void ClearSession()
         {
+            HotkeyInputState::Get().ResetLayers();
             ContextHotkeys::Get().ResetWorld();
             Listeners().Clear();
             ActionHandlers().ClearSession();

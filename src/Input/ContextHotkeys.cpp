@@ -44,7 +44,7 @@ namespace OSFSettings
         auto& service = SettingsService::Get();
         if (!service.IsReady()) return SettingsError::NotReady;
         // The translation hook installs at plugin load, before the service is ready, or not at all.
-        if (!m_routing.load()) return SettingsError::Unavailable;
+        if (!RoutingAvailable()) return SettingsError::Unavailable;
         const auto folded = FoldAscii(id);
         // The codes are read with the definition, so a new context is bound before the next refresh.
         const auto binding = service.Inspect(mod, [&](const ModSettings* record) -> std::optional<std::pair<std::string, Active>> {

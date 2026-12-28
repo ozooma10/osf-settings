@@ -328,4 +328,20 @@ namespace OSFSettings::API
     {
         return m_input.ReleaseBlock(block) ? Status::Ok : Status::UnknownHotkeyBlock;
     }
+
+    Status SettingsApi::AllowHotkeysForInputLayer(std::uint32_t layerID, HotkeyLayer* out) noexcept
+    {
+        if (!out) return Status::InvalidArgument;
+        if (!ContextHotkeys::Get().RoutingAvailable()) return Status::Unavailable;
+        try {
+            return ToStatus(m_input.AllowLayer(layerID, *out));
+        } catch (...) {
+            return Status::InternalError;
+        }
+    }
+
+    Status SettingsApi::ReleaseHotkeyLayer(HotkeyLayer token) noexcept
+    {
+        return m_input.ReleaseLayer(token) ? Status::Ok : Status::UnknownHotkeyLayer;
+    }
 }

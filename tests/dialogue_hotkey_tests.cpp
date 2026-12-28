@@ -1,8 +1,10 @@
 #include "SFSE/Impl/PCH.h"
 // Exercise the production translation hook against an executable CALL5 stub.
 #include "../src/Input/ContextHotkeyInput.cpp"
+#include "../sdk/OSFSettings.h"
 #include "Settings/SettingsService.h"
 #include "RE/B/BSInputDeviceManager.h"
+#include "RE/B/BSInputEnableManager.h"
 #include "REL/ASM.h"
 #include "REL/Trampoline.h"
 
@@ -19,6 +21,7 @@
 #include <string>
 
 RE::BSInputEnableManager::~BSInputEnableManager() = default;
+extern "C" void* OSFSettings_RequestAPI(std::uint32_t, std::uint32_t*) noexcept;
 
 namespace
 {
@@ -37,6 +40,11 @@ namespace
         if (lock != &layerManager->m_layerLock || layerHeld) throw std::runtime_error("unexpected layer lock");
         layerHeld = !layerBusy;
         return layerHeld;
+    }
+
+    void AcquireLayerLock(RE::BSSpinLock* lock)
+    {
+        if (!TryLayerLock(lock)) throw std::runtime_error("layer update during translation");
     }
 
     void ReleaseLayerLock(RE::BSSpinLock** lock)
@@ -162,6 +170,8 @@ namespace REL
             address = reinterpret_cast<std::uintptr_t>(&inputManager);
         } else if (id == RE::ID::BSInputEnableManager::Singleton.id()) {
             address = reinterpret_cast<std::uintptr_t>(&layerManager);
+        } else if (id == RE::ID::BSSpinLock::Lock.id()) {
+            address = reinterpret_cast<std::uintptr_t>(&AcquireLayerLock);
         } else if (id == RE::ID::BSSpinLock::TryLock.id()) {
             address = reinterpret_cast<std::uintptr_t>(&TryLayerLock);
         } else if (id == RE::ID::BSSpinLock::Unlock.id()) {
@@ -197,6 +207,13 @@ int main()
         const auto append = reinterpret_cast<AppendFn>(appendCode);
         HookFixture fixture;
 
+        API::Client client;
+        API::HotkeyLayer token{};
+        using API::Status;
+        std::uint32_t version{};
+        auto* api = static_cast<API::ISettings*>(OSFSettings_RequestAPI(API::kBaseVersion, &version));
+        check(client.Attach(api, version) &&
+            client.AllowHotkeysForInputLayer(0, &token) == Status::Unavailable, "layer opt-in requires routing");
         check(HotkeyInput::InstallContextTranslation(), "translation hook installs at AppendEvent + 0xA0");
 
         const auto checkVisible = +[](std::string_view) { return optionalVisible; };
@@ -295,6 +312,8 @@ int main()
         }
 
         // No input manager to identify the lock.
+        check(client.AllowHotkeysForInputLayer(0, &token) == Status::NotReady && !token,
+            "missing input manager cannot grant permission");
         dialogueOpen = false;
         {
             const auto [name, reason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/toggle", 4);
@@ -304,18 +323,24 @@ int main()
 
         LayerManager layers{};
         layerManager = &layers;
-        RE::BSFixedString names[]{ RE::BSFixedString("OSF player input lock"), RE::BSFixedString("Other") };
         constexpr auto enabled = ~std::uint64_t{};
         constexpr auto locked = enabled & ~static_cast<std::uint64_t>(RE::USER_EVENT_FLAG::Movement);
         std::uint64_t flags[]{ locked, enabled };
-        layers.m_layerNames = names;
         layers.m_layerEventFlags = flags;
-        layers.m_layerCount = layers.m_layerNameCount = layers.m_layerPoolCount = 2;
+        layers.m_layerCount = layers.m_layerPoolCount = 2;
         const auto sceneKey = [&](const char* event = "suit/normal", std::uint8_t reason = 4) {
             return dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, event, reason).second;
         };
-        check(sceneKey() == 0 && dispatch(RE::InputEvent::DeviceType::kGamepad, 0x1000, "suit/normal", 4).second == 0 &&
-            flags[0] == locked && !layerHeld, "a scene lock lets regular keyboard and controller callbacks through without unlocking movement");
+        check(sceneKey() == 4 && client.AllowHotkeysForInputLayer(0, nullptr) == Status::InvalidArgument &&
+            client.AllowHotkeysForInputLayer(2, &token) == Status::InvalidArgument &&
+            client.AllowHotkeysForInputLayer(1, &token) == Status::InvalidArgument && !token,
+            "a layer must exist, block movement and supply a token destination");
+        check(client.AllowHotkeysForInputLayer(0, &token) == Status::Ok && token &&
+            sceneKey() == 0 && dispatch(RE::InputEvent::DeviceType::kGamepad, 0x1000, "suit/normal", 4).second == 0 &&
+            flags[0] == locked && !layerHeld, "opt-in passes keyboard and controller callbacks without unlocking movement");
+        API::HotkeyLayer second{};
+        check(client.AllowHotkeysForInputLayer(0, &second) == Status::AlreadyRegistered && !second,
+            "a duplicate cannot replace the owner's token");
         check(sceneKey("Forward") == 4 && sceneKey("Jump") == 4 && sceneKey("suit/menu") == 4 &&
             sceneKey("suit/ctx") == 4 && sceneKey("suit/normal", 3) == 3 && sceneKey("suit/normal", 5) == 5,
             "vanilla, menu, inactive context, text and stopped context events stay blocked");
@@ -323,6 +348,9 @@ int main()
             "a held key does not start a scene callback");
         flags[1] &= ~static_cast<std::uint64_t>(RE::USER_EVENT_FLAG::Walking);
         check(sceneKey() == 4, "even a partial Movement restriction from another layer wins");
+        check(client.AllowHotkeysForInputLayer(1, &second) == Status::Ok && sceneKey() == 0 &&
+            client.ReleaseHotkeyLayer(second) == Status::Ok && sceneKey() == 4,
+            "all active blockers must independently opt in");
         flags[0] = enabled;
         check(sceneKey() == 4, "an inactive scene layer cannot excuse another lock");
         flags[1] = enabled;
@@ -331,6 +359,9 @@ int main()
         layerBusy = true;
         check(sceneKey() == 4 && !layerHeld, "layer contention fails closed");
         layerBusy = false;
+        layers.m_layerPoolCount = 1;
+        check(sceneKey() == 4 && !layerHeld, "inconsistent layer counts cannot authorize a press");
+        layers.m_layerPoolCount = 2;
         gameplayAllowed = false;
         check(sceneKey() == 4, "paused gameplay suppresses scene callbacks");
         dialogueOpen = true;
@@ -343,6 +374,14 @@ int main()
         const auto [translated, disabled] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x48, "suit/normal", 4);
         check(!disabled && input.ProcessButton(0x48, actions.at(translated), 1, 0, 0, 0) && calls == 1,
             "the translated press reaches the registered mod callback once");
+        check(client.ReleaseHotkeyLayer(token) == Status::Ok && sceneKey() == 4 &&
+            client.AllowHotkeysForInputLayer(0, &second) == Status::Ok && second != token &&
+            client.ReleaseHotkeyLayer(token) == Status::UnknownHotkeyLayer && sceneKey() == 0,
+            "reusing a layer ID cannot transfer or revoke a later permission");
+        input.ResetLayers();
+        check(sceneKey() == 4 && client.AllowHotkeysForInputLayer(0, &token) == Status::Ok &&
+            client.ReleaseHotkeyLayer(second) == Status::UnknownHotkeyLayer && sceneKey() == 0,
+            "world replacement expires permissions and stale releases cannot affect the new world");
         layerManager = nullptr;
 
         // Optional extension visibility gate.
@@ -409,6 +448,7 @@ int main()
         const auto [sceneName, sceneReason] = dispatch(RE::InputEvent::DeviceType::kKeyboard, 0x20, "suit/normal", 4);
         check(sceneName == "suit/advance" && sceneReason == 0,
             "a contextual binding wins over the regular callback during a scene");
+        check(client.ReleaseHotkeyLayer(token) == Status::Ok, "release succeeds after contextual input");
         layerManager = nullptr;
         contexts.ResetHeld();
         contexts.ResetWorld();

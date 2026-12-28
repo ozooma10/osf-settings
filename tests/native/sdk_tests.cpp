@@ -20,7 +20,7 @@ namespace
         static_assert(!Supports(kBaseVersion, 0x00010001u));
         static_assert(!Supports(0x00020000u, kBaseVersion));
 
-        struct Provider final : ISettings
+        struct Provider final : ISettings12
         {
             bool ready{};
             std::string language{ "en" };
@@ -73,6 +73,18 @@ namespace
             Status CompleteAction(Invocation, bool, const char*) noexcept override { return Status::NotReady; }
             int contextCalls{};
             Status SetContextHotkeyEnabled(const char*, const char*, bool) noexcept override { ++contextCalls; return Status::Ok; }
+            int layerCalls{};
+            Status AllowHotkeysForInputLayer(std::uint32_t id, HotkeyLayer* out) noexcept override
+            {
+                ++layerCalls;
+                *out = id + 1;
+                return Status::Ok;
+            }
+            Status ReleaseHotkeyLayer(HotkeyLayer token) noexcept override
+            {
+                ++layerCalls;
+                return token == 42 ? Status::Ok : Status::UnknownHotkeyLayer;
+            }
             Status GetLanguage(char* out, std::uint32_t capacity, std::uint32_t* required) noexcept override
             {
                 if (!ready) return Status::NotReady;
@@ -101,13 +113,27 @@ namespace
             "detached SDK string reads preserve the caller's string");
 
         Check(client.SetContextHotkeyEnabled("learning", "advance", true) == Status::NotReady, "a detached client has no contexts");
+        HotkeyLayer token{};
+        Check(client.AllowHotkeysForInputLayer(41, &token) == Status::NotReady &&
+            client.ReleaseHotkeyLayer(42) == Status::NotReady, "a detached client has no layer routing");
         Check(client.Attach(&provider, kBaseVersion) && client.SetContextHotkeyEnabled("learning", "advance", true) == Status::Unavailable &&
             provider.contextCalls == 0, "a 1.0 service lacks the context slot, so the client never calls it");
+        Check(client.AllowHotkeysForInputLayer(41, &token) == Status::Unavailable &&
+            client.ReleaseHotkeyLayer(42) == Status::Unavailable && !token && !provider.layerCalls,
+            "a 1.0 service never receives a layer call");
         Check(client.Attach(&provider, 0x00010001u) && client && client.Raw() == &provider &&
             client.Version() == 0x00010001u && client.Has(kBaseVersion) && !client.Has(0x00010002u) && !client.IsReady(),
             "SDK attachment accepts a newer compatible minor independently of readiness");
         Check(client.Has(kContextHotkeysVersion) && client.SetContextHotkeyEnabled("learning", "advance", true) == Status::Ok &&
             provider.contextCalls == 1, "a 1.1 service receives context changes");
+        Check(client.AllowHotkeysForInputLayer(41, &token) == Status::Unavailable &&
+            client.ReleaseHotkeyLayer(42) == Status::Unavailable && !token && !provider.layerCalls,
+            "a 1.1 service never receives a layer call");
+        Check(client.Attach(&provider) && !client.Has(kHotkeyLayersVersion),
+            "attaching without negotiation never assumes the 1.2 slots exist");
+        Check(client.Attach(&provider, kHotkeyLayersVersion) && client.AllowHotkeysForInputLayer(41, &token) == Status::Ok &&
+            token == 42 && client.ReleaseHotkeyLayer(token) == Status::Ok && provider.layerCalls == 2,
+            "a 1.2 service receives layer IDs and release tokens");
         Check(client.GetBool("learning", "notifications", &enabled) == Status::NotReady && !enabled,
             "an attached SDK client preserves provider readiness failures");
         Check(client.GetEnum("learning", "mode", mode) == Status::NotReady && mode == "unchanged",

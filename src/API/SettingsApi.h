@@ -10,7 +10,7 @@ namespace OSFSettings::API
     // Shared by every service that reports settings errors through the ABI.
     Status ToStatus(SettingsError error) noexcept;
 
-    class SettingsApi final : public ISettings
+    class SettingsApi final : public ISettings12
     {
     public:
         static SettingsApi& Get();
@@ -42,6 +42,8 @@ namespace OSFSettings::API
         Status CompleteAction(Invocation invocation, bool succeeded, const char* message) noexcept override;
         Status GetLanguage(char* out, std::uint32_t capacity, std::uint32_t* required) noexcept override;
         Status SetContextHotkeyEnabled(const char* mod, const char* id, bool enabled) noexcept override;
+        Status AllowHotkeysForInputLayer(std::uint32_t layerID, HotkeyLayer* out) noexcept override;
+        Status ReleaseHotkeyLayer(HotkeyLayer token) noexcept override;
 
     private:
         template <class T> Status Read(const char* mod, const char* key, T* out) noexcept;

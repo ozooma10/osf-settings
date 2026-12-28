@@ -4,11 +4,9 @@
 #include "NativeHotkeys.h"
 #include "Harness/TestHarness.h"
 #include "RE/B/BSFixedString.h"
-#include "RE/B/BSInputEnableManager.h"
 #include "RE/C/ControlMap.h"
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
-#include "REX/TScopeExit.h"
 
 #include <cstdint>
 #include <cstring>
@@ -48,28 +46,6 @@ namespace OSFSettings::HotkeyInput
             return reason;
         }
 
-        // Regular callbacks share Movement with vanilla controls. Check the actual blockers,
-        // since reason 4 alone cannot distinguish a scene from another mod or a cutscene.
-        bool OnlySceneBlocksMovement()
-        {
-            auto* manager = RE::BSInputEnableManager::GetSingleton();
-            // Translation already holds the input queue lock. Never wait for a layer update here.
-            if (!manager || !manager->m_layerLock.TryLock()) return false;
-            const REX::TScopeExit unlock([manager] { manager->m_layerLock.Unlock(); });
-            const auto count = manager->m_layerCount;
-            if (!manager->m_layerEventFlags || !manager->m_layerNames ||
-                count != manager->m_layerNameCount || count != manager->m_layerPoolCount) return false;
-
-            constexpr auto movement = static_cast<std::uint32_t>(RE::USER_EVENT_FLAG::Movement);
-            bool found = false;
-            for (std::uint32_t i = 0; i < count; ++i) {
-                if ((manager->m_layerEventFlags[i] & movement) == movement) continue;
-                if (found || manager->m_layerNames[i] != "OSF player input lock") return false;
-                found = true;
-            }
-            return found;
-        }
-
         bool ShouldEnableCallbackButton(const RE::ButtonEvent& button)
         {
             if (button.deviceType != RE::InputEvent::DeviceType::kKeyboard &&
@@ -84,10 +60,10 @@ namespace OSFSettings::HotkeyInput
             if (!action->IsVisible()) return false;
             auto& input = HotkeyInputState::Get();
             if (input.Blocked() || !input.HasListener(action->event)) return false;
-            const bool scenePress = press && OnlySceneBlocksMovement();
-            if (!scenePress && !action->allowInDialogue) return false;
+            const bool allowedPress = press && input.MovementLocksAllowHotkeys();
+            if (!allowedPress && !action->allowInDialogue) return false;
             if (!GameplayInputAllowed()) return false;
-            return DialogueMenuOpen() ? action->allowInDialogue : scenePress;
+            return DialogueMenuOpen() ? action->allowInDialogue : allowedPress;
         }
 
         void Translate(RE::ControlMap* map, RE::InputEvent* event)

@@ -83,6 +83,9 @@ int TestSettingsService()
     auto* exported = static_cast<API::ISettings*>(OSFSettings_RequestAPI(API::kBaseVersion, &version));
     check(exported && version == API::kVersion && !exported->IsReady() &&
         OSFSettings_RequestAPI(API::kBaseVersion, nullptr) == exported, "export returns the same interface before readiness");
+    check(OSFSettings_RequestAPI(API::kContextHotkeysVersion, &version) == exported && version == API::kHotkeyLayersVersion &&
+        OSFSettings_RequestAPI(API::kHotkeyLayersVersion, nullptr) == exported,
+        "both 1.1 and 1.2 clients negotiate the extended service");
 
     SettingsService backend;
     HotkeyInputState hotkeys;

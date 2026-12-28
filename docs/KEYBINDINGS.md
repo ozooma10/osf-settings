@@ -85,9 +85,27 @@ OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)
 
 Activation starts off and clears on world replacement. Re-establish the applicable context after loading.
 
-## During OSF Animation scenes
+## Keep mod hotkeys active while locking movement
 
-Regular callback hotkeys still work when OSF Animation's player input lock is the only layer blocking movement, on any camera. The player stays locked. An active contextual binding on the same key still takes priority. Other movement locks, paused menus and hotkey blocks still apply. Dialogue still requires `allowInDialogue`.
+OSF Settings maps regular callback hotkeys to Starfield's Movement group. To keep those callbacks working during a movement lock, register the layer you own on the game thread after disabling movement (Settings ABI 1.2).
+
+```cpp
+OSFSettings::API::HotkeyLayer token{}; // Store alongside your layer.
+auto status = settings.AllowHotkeysForInputLayer(layer->GetLayerID(), &token);
+```
+
+Every layer blocking movement must opt in. This lets fresh keyboard and controller presses reach regular callbacks across cameras while movement stays locked. Active contextual bindings take priority. Paused menus, hotkey blocks and dialogue restrictions still apply.
+
+Before restoring movement or freeing the layer, release its token so the next owner of that layer ID starts with normal restrictions.
+
+```cpp
+if (token) {
+    settings.ReleaseHotkeyLayer(token);
+    token = 0;
+}
+```
+
+Loading a world expires all tokens. Register again when reapplying a lock. Older services return `Unavailable` through the SDK and keep their normal restrictions.
 
 ## Block hotkeys while capturing input
 

@@ -38,6 +38,11 @@ namespace OSFSettings
         bool Blocked() const { return m_blocked.load(); }
         bool HasListener(std::string_view event);
 
+        SettingsError AllowLayer(std::uint32_t layerID, std::uint64_t& token);
+        bool ReleaseLayer(std::uint64_t token);
+        void ResetLayers();
+        bool MovementLocksAllowHotkeys();
+
         // The native handler resolves the action before passing it here.
         bool ProcessButton(std::uint32_t key, const NativeHotkeys::Action& action, float value, float heldSeconds,
             std::uint32_t device = 0, std::uint32_t instance = 0);
@@ -73,6 +78,8 @@ namespace OSFSettings
         std::set<Block> m_blocks;
         std::atomic_bool m_blocked{};
         Block m_nextBlock{ 1 };
+        std::map<std::uint32_t, std::uint64_t> m_allowedLayers;
+        std::uint64_t m_nextLayerToken{ 1 };
         // Native device type, device instance, and device-local button code.
         std::map<std::array<std::uint32_t, 3>, std::string> m_pressed;
     };
