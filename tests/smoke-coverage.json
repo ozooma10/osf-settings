@@ -1,4 +1,5 @@
 [
+  {"id":"logging", "feature":"Log rotation, fallback when files are held open and recovery on the next launch", "native":["log"], "preview":[], "runtime":[]},
   {"id":"dependencies", "feature":"Declared minimum versions, missing providers, failed schemas and dependency issue presentation", "native":["schema","providers","service"], "preview":["normal","large"], "runtime":[]},
   {"id":"shared-pages", "feature":"Extension resolution, grouped headings, contributed launcher dispatch and row ownership", "native":["schema"], "preview":["normal","large"], "runtime":[]},
   {"id":"schema", "feature":"Schema types, order, limits, versions and default inheritance", "native":["schema","store"], "preview":[], "runtime":["smoke-normal","smoke-large"]},
