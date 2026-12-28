@@ -18,7 +18,7 @@ Players rebind these actions in OSF Settings or vanilla Controls. Starfield save
 - Hotkeys appear in authored order within their group. Omit `hotkeys` or use `{}` when there are none.
 - Omit `default` to start unbound. Defaults are keyboard key names, matched without case sensitivity.
 - Optional `group` names an existing schema group. Otherwise the hotkey follows the first group's settings, or appears in General when `groups` is empty.
-- Optional `"allowInDialogue": true` keeps a regular callback hotkey active during conversations (`DialogueMenu` and `ShipDialogueMenu`) while the game is not paused. Dialogue navigation keys still take precedence, and other disabled states (such as text input, paused menus, cutscenes, or hotkey blocks) still suppress the action. This field does not apply to `menu` or `context` hotkeys.
+- Optional `"allowInDialogue": true` keeps a regular callback hotkey active during conversations (`DialogueMenu` and `ShipDialogueMenu`) while the game is not paused. Dialogue navigation keys still take precedence. Text input, paused menus and hotkey blocks still suppress the action. This field does not apply to `menu` or `context` hotkeys.
 
 To migrate an existing array, move each declaration's `id` to its object key and remove the inner `id` field. The array form is no longer accepted.
 
@@ -85,27 +85,11 @@ OSFSettings.SetContextHotkeyEnabled("yourMod", "advance", true)
 
 Activation starts off and clears on world replacement. Re-establish the applicable context after loading.
 
-## Keep mod hotkeys active while locking movement
+## Movement locks
 
-OSF Settings maps regular callback hotkeys to Starfield's Movement group. To keep those callbacks working during a movement lock, register the layer you own on the game thread after disabling movement (Settings ABI 1.2).
+Regular callback hotkeys use the same input group as Pause (`0x08`). Disabling movement alone leaves them available in third person, vanity and free camera. Mods that lock movement need no extra registration.
 
-```cpp
-OSFSettings::API::HotkeyLayer token{}; // Store alongside your layer.
-auto status = settings.AllowHotkeysForInputLayer(layer->GetLayerID(), &token);
-```
-
-Every layer blocking movement must opt in. This lets fresh keyboard and controller presses reach regular callbacks across cameras while movement stays locked. Active contextual bindings take priority. Paused menus, hotkey blocks and dialogue restrictions still apply.
-
-Before restoring movement or freeing the layer, release its token so the next owner of that layer ID starts with normal restrictions.
-
-```cpp
-if (token) {
-    settings.ReleaseHotkeyLayer(token);
-    token = 0;
-}
-```
-
-Loading a world expires all tokens. Register again when reapplying a lock. Older services return `Unavailable` through the SDK and keep their normal restrictions.
+Active contextual bindings take priority. Paused menus, text entry, dialogue restrictions and explicit hotkey blocks still apply. Use a hotkey block if your view needs exclusive input.
 
 ## Block hotkeys while capturing input
 

@@ -10,12 +10,11 @@
 namespace OSFSettings::API
 {
     // Packed major.minor ABI versions, independent of the plugin release version.
-    // Existing slots, signatures and status values are frozen. Additions require a minor bump.
-    inline constexpr std::uint32_t kVersion = 0x00010002u;
+    // The initial contract stays at 1.0 until launch. After launch, existing slots, signatures and status values are frozen; additions require a minor bump.
+    inline constexpr std::uint32_t kVersion = 0x00010001u;
     inline constexpr std::uint32_t kBaseVersion = 0x00010000u;
     // 1.1 adds SetContextHotkeyEnabled and Status::Unavailable.
     inline constexpr std::uint32_t kContextHotkeysVersion = 0x00010001u;
-    inline constexpr std::uint32_t kHotkeyLayersVersion = 0x00010002u;
     inline constexpr wchar_t kModuleName[] = L"OSFSettings.dll";
     inline constexpr char kRequestExportName[] = "OSFSettings_RequestAPI";
     inline constexpr std::uint32_t kUnboundKey = 0xFF; // Allowed only when the schema permits unbinding.
@@ -58,13 +57,11 @@ namespace OSFSettings::API
         UnknownInvocation = 15,
         UnknownLauncher = 16,
         UnknownLaunchRequest = 17,
-        Unavailable = 18, // This installation cannot provide the feature. Retrying will not help.
-        UnknownHotkeyLayer = 19
+        Unavailable = 18 // This installation cannot provide the feature; retrying will not help.
     };
 
     using Subscription = std::uint64_t; // Zero is never a valid subscription.
     using HotkeyBlock = std::uint64_t; // Each owner releases its own nonzero token.
-    using HotkeyLayer = std::uint64_t;
     using Invocation = std::uint64_t;
 
     // Reread current settings. key == nullptr requests a full refresh, including the initial notification.
@@ -145,18 +142,6 @@ namespace OSFSettings::API
         ~ISettings() = default;
     };
 
-    // ABI 1.2. On the game thread, opt in after disabling Movement on a layer you own.
-    // Release the returned token before restoring or freeing that layer. World replacement
-    // expires all tokens. Every layer blocking Movement must opt in for callbacks to pass.
-    struct ISettings12 : ISettings
-    {
-        virtual Status AllowHotkeysForInputLayer(std::uint32_t layerID, HotkeyLayer* out) noexcept = 0;
-        virtual Status ReleaseHotkeyLayer(HotkeyLayer token) noexcept = 0;
-
-    protected:
-        ~ISettings12() = default;
-    };
-
     inline ISettings* RequestInterface(std::uint32_t version = kBaseVersion, std::uint32_t* outVersion = nullptr) noexcept
     {
         return static_cast<ISettings*>(RequestExport(kRequestExportName, version, outVersion));
@@ -173,9 +158,8 @@ namespace OSFSettings::API
             return Attach(api, actual);
         }
 
-        // Pass the negotiated version to use extensions. An unversioned ISettings*
-        // retains the 1.1 contract. Null or an incompatible version detaches.
-        bool Attach(ISettings* api, std::uint32_t version = kContextHotkeysVersion) noexcept
+        // Borrows the interface; nullptr or an incompatible version detaches.
+        bool Attach(ISettings* api, std::uint32_t version = kVersion) noexcept
         {
             m_api = api && Supports(version, kBaseVersion) ? api : nullptr;
             m_version = m_api ? version : 0;
@@ -281,18 +265,6 @@ namespace OSFSettings::API
         Status ReleaseHotkeyBlock(HotkeyBlock block) const noexcept
         {
             return m_api ? m_api->ReleaseHotkeyBlock(block) : Status::NotReady;
-        }
-        Status AllowHotkeysForInputLayer(std::uint32_t layerID, HotkeyLayer* out) const noexcept
-        {
-            if (!m_api) return Status::NotReady;
-            if (!Has(kHotkeyLayersVersion)) return Status::Unavailable;
-            return static_cast<ISettings12*>(m_api)->AllowHotkeysForInputLayer(layerID, out);
-        }
-        Status ReleaseHotkeyLayer(HotkeyLayer token) const noexcept
-        {
-            if (!m_api) return Status::NotReady;
-            if (!Has(kHotkeyLayersVersion)) return Status::Unavailable;
-            return static_cast<ISettings12*>(m_api)->ReleaseHotkeyLayer(token);
         }
 
         Status RegisterHotkey(const char* mod, const char* id, HotkeyFn callback, void* context) const noexcept

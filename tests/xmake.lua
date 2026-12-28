@@ -17,8 +17,7 @@ target("osfsettings-test-services")
     add_deps("osfsettings-test-core", "commonlibsf", { public = true })
     add_files("../src/Settings/SettingsService.cpp", "../src/Settings/ProfileStore.cpp", "../src/API/*.cpp", "../src/Actions/*.cpp",
         "../src/Launcher/LauncherService.cpp", "../src/Input/KeyNames.cpp", "../src/Input/KeyCapture.cpp",
-        "../src/Input/HotkeyInputState.cpp", "../src/Input/HotkeyLayers.cpp", "../src/Input/KeyActions.cpp",
-        "../src/Input/ContextHotkeys.cpp", "../src/Input/BSInputEventUserStandalone.cpp",
+        "../src/Input/HotkeyInputState.cpp", "../src/Input/KeyActions.cpp", "../src/Input/ContextHotkeys.cpp", "../src/Input/BSInputEventUserStandalone.cpp",
         "../src/Papyrus/Actions.cpp", "../src/Papyrus/Values.cpp", "../src/Papyrus/Subscriptions.cpp",
         "../src/Papyrus/Issues.cpp", "../src/Core/Compatibility.cpp")
     -- Use CommonLib's foundation once, instead of RE/Starfield.h per fixture.

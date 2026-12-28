@@ -82,6 +82,9 @@ namespace OSFSettings::HotkeyInput
                         MouseVirtualKey(static_cast<std::uint32_t>(button->idCode)) : static_cast<std::uint32_t>(button->idCode), GameplayInputAllowed);
                 }
                 if (!action || (button->deviceType == RE::InputEvent::DeviceType::kMouse && !action->contextual)) return;
+                // The Pause mask can remain enabled in dialogue. Enforce the callback's own policy at delivery.
+                if (!action->menu && !action->contextual && button->value > 0 && button->heldDownSecs == 0 &&
+                    (!GameplayInputAllowed() || (!action->allowInDialogue && DialogueMenuOpen()))) return;
                 const auto key = static_cast<std::uint32_t>(button->idCode);
                 if (!HotkeyInputState::Get().ProcessButton(key, *action, button->value, button->heldDownSecs, static_cast<std::uint32_t>(button->deviceType), button->deviceID)) return;
                 if (action->menu) {

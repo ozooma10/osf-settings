@@ -78,7 +78,7 @@ namespace RE
         std::uint32_t controlMask, std::uint32_t groupMask, bool required)
     {
         formattedRows.push_back({ event, keyboard, std::string_view(mouse) == "0xff" && std::string_view(gamepad) == "0xff" && keyboardVisible &&
-            !mouseVisible && gamepadVisible && controlMask == (std::string_view(event).ends_with("/openMenu") ? 0x08u : 0x401u) && groupMask == 0 && !required });
+            !mouseVisible && gamepadVisible && controlMask == 0x08u && groupMask == 0 && !required });
         return std::format("{}\t{}\t0xff\t0xff\t1\t0\t1\t{:#x}\t0\t0\n", event, keyboard, controlMask);
     }
 }
@@ -141,6 +141,7 @@ int main()
         const char vanilla[] = "// MainGameplay\r\nJump\t0x20\t0xff\t0xff\t1\t0\t0\t0x401\t0\t0\r\n\r\n"
             "// ConsoleOpening\r\nConsole\t0xc0\t0xff\t0xff\t0\t0\t0\t0\t0\t0\r\n";
         check(OSFSettings::NativeHotkeys::Install(), "empty declarations need no hook");
+        check(!OSFSettings::NativeHotkeys::HasDialogueActions(), "empty declarations report no dialogue hotkeys");
         load(&first, vanilla);
         check(parsedTexts.size() == 1 && parsedTexts.back() == vanilla, "empty declarations preserve vanilla input");
 
@@ -186,7 +187,7 @@ int main()
                 "invalid, unregistered and vanilla actions pass through unchanged");
         }
         check(std::ranges::all_of(formattedRows, [](const Row& row) { return row.nativeFlags; }),
-            "menu targets use the menu mask; callback actions retain their gameplay flags");
+            "menu actions and callbacks share the Pause mask, independent of movement");
         using OSFSettings::NativeHotkeys::FindAction;
         const auto* menu = FindAction("examplemods/openMenu");
         const auto* otherMenu = FindAction("anothermod/openMenu");
@@ -195,6 +196,7 @@ int main()
             otherMenu && otherMenu->menu == "OtherMenu" && !otherMenu->allowInDialogue &&
             callback && !callback->menu && callback->allowInDialogue && callback->event == "examplemods/unbound" &&
             callback->mod == "examplemods" && callback->id == "unbound" &&
+            OSFSettings::NativeHotkeys::HasDialogueActions() &&
             !FindAction("examplemods/invalid") && !FindAction("examplemods/badCallback") && !FindAction("Pause"),
             "valid native actions retain callback identity, dialogue opt-in or menu target, excluding invalid defaults");
         auto& input = OSFSettings::HotkeyInputState::Get();

@@ -22,7 +22,7 @@ namespace
     std::vector<std::string_view> events;
     RE::UIMessageQueue queueStorage;
     RE::UIMessageQueue* queue = &queueStorage;
-    RE::UI* ui{}; // This fixture exercises native actions without a gameplay UI by default.
+    RE::UI* ui{};
     std::set<std::string> openMenus;
     std::vector<std::pair<std::string, RE::UI_MESSAGE_TYPE>> messages;
     class Event final : public RE::ButtonEvent
@@ -145,9 +145,11 @@ namespace OSFSettings::NativeHotkeys
         static const Action settings{ "osfsettings/openMenu", "osfsettings", "openMenu", "OSFSettingsMenu" };
         static const Action other{ "anothermod/openMenu", "anothermod", "openMenu", "OtherMenu" };
         static const Action callback{ "anothermod/toggleFeature", "anothermod", "toggleFeature", std::nullopt };
+        static const Action dialogue{ "anothermod/talk", "anothermod", "talk", std::nullopt, nullptr, false, true };
         if (action == "osfsettings/openMenu") return &settings;
         if (action == "anothermod/openMenu") return &other;
         if (action == "anothermod/toggleFeature") return &callback;
+        if (action == "anothermod/talk") return &dialogue;
         return nullptr;
     }
 }
@@ -243,7 +245,7 @@ int main()
             using Target = HotkeyInputState::Target;
             input.Initialize({
                 { "osfsettings", {{ "openMenu", Target::Menu }} },
-                { "anothermod", {{ "openMenu", Target::Menu }, { "toggleFeature", Target::Callback }} }
+                { "anothermod", {{ "openMenu", Target::Menu }, { "toggleFeature", Target::Callback }, { "talk", Target::Callback }} }
             });
             Event settings("osfsettings/openMenu"), otherMenu("anothermod/openMenu"), pause("Pause");
             check(handler->ShouldHandleEvent(&settings) && handler->ShouldHandleEvent(&otherMenu) &&
@@ -336,6 +338,8 @@ int main()
             check(messages.size() == 3 && settings.status == RE::InputEvent::Status::kStop,
                 "a fresh press after focus restoration opens the menu normally");
 
+            alignas(RE::UI) std::byte gameplayUI[sizeof(RE::UI)]{};
+            ui = reinterpret_cast<RE::UI*>(gameplayUI);
             Event callback("anothermod/toggleFeature");
             const auto callbackButton = [&](float value, float held) {
                 callback.value = value;
@@ -346,9 +350,11 @@ int main()
             callbackButton(1, 0);
             check(handler->ShouldHandleEvent(&callback) && callback.status == RE::InputEvent::Status::kUnhandled, "declarations without registered callbacks remain unconsumed");
             unsigned calls{};
-            check(input.Register("anothermod", "toggleFeature", +[](const char*, const char*, void* context) noexcept {
+            const auto onPress = +[](const char*, const char*, void* context) noexcept {
                 ++*static_cast<unsigned*>(context);
-            }, &calls) == SettingsError::None, "register a native callback fixture");
+            };
+            check(input.Register("anothermod", "toggleFeature", onPress, &calls) == SettingsError::None,
+                "register a native callback fixture");
             callback.disabled = true;
             callbackButton(1, 0);
             check(!handler->ShouldHandleEvent(&callback) && calls == 0, "disabled callback actions are filtered");
@@ -390,6 +396,25 @@ int main()
             callbackButton(1, 0);
 
             check(calls == 3, "a fresh callback press works after focus restoration");
+            for (const char* menu : { "DialogueMenu", "ShipDialogueMenu", "PauseMenu", "Console", "OSFSettingsMenu" }) {
+                openMenus = { menu };
+                callbackButton(1, 0);
+                check(calls == 3 && callback.status == RE::InputEvent::Status::kUnhandled,
+                    "an enabled regular mapping cannot bypass blocked menus or dialogue opt-in");
+            }
+            check(input.Register("anothermod", "talk", onPress, &calls) == SettingsError::None,
+                "register a dialogue callback");
+            callback.strUserEvent = "anothermod/talk";
+            openMenus = { "ShipDialogueMenu" };
+            callbackButton(1, 0);
+            check(calls == 4 && callback.status == RE::InputEvent::Status::kStop,
+                "a dialogue opt-in also works when the native mapping is already enabled");
+            openMenus.insert("PauseMenu");
+            callbackButton(1, 0);
+            check(calls == 4 && callback.status == RE::InputEvent::Status::kUnhandled,
+                "a dialogue opt-in cannot bypass Pause");
+            openMenus.clear();
+            ui = nullptr;
         }
         events.clear();
         HotkeyInput::Attach(&controls);

@@ -8,6 +8,7 @@
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
 
+#include <atomic>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -39,6 +40,7 @@ namespace OSFSettings::NativeHotkeys
         std::string g_hotkeyDefinitions;
         std::map<std::string, Action, std::less<>> g_actions;
         std::vector<std::string> g_registeredActions;
+        std::atomic_bool g_hasDialogueActions{};
 
         bool ExtensionVisible(std::string_view mod)
         {
@@ -93,14 +95,18 @@ namespace OSFSettings::NativeHotkeys
                     REX::ERROR("Hotkeys: unknown default key '{}' for {}", *hotkey.defaultKey, event);
                     continue;
                 }
-                // Menu actions use Pause's control mask (0x08), independent of Movement.
-                const auto mask = hotkey.menu ? RE::USER_EVENT_FLAG::TabMenuMaybe : RE::USER_EVENT_FLAG::Movement;
+                // Pause's mask keeps text and context suppression without tying callbacks to walking or jumping.
+                // A zero mask bypasses both checks and also fires in PauseMenu on 1.16.244.
+                constexpr auto mask = RE::USER_EVENT_FLAG::TabMenuMaybe;
                 // Explicit primary identity stays stable even when the default is unbound.
                 const auto keyboard = std::format("{:#x}*0", key);
                 g_hotkeyDefinitions += RE::ControlMap::FormatMappingRow(event.c_str(), keyboard.c_str(), "0xff", "0xff",
                     true, false, true, static_cast<std::uint32_t>(mask), 0u, false);
                 g_actions.emplace(event, Action{ event, schema.id, hotkey.id, hotkey.menu,
                     schema.extendsOptional ? &ExtensionVisible : nullptr, false, hotkey.allowInDialogue });
+                if (hotkey.allowInDialogue) {
+                    g_hasDialogueActions.store(true, std::memory_order_relaxed);
+                }
                 g_registeredActions.push_back(event);
                 if (!hotkey.menu) {
                     target = HotkeyInputState::Target::Callback;
@@ -115,6 +121,7 @@ namespace OSFSettings::NativeHotkeys
                 parseHook.reset();
                 g_actions.clear();
                 g_registeredActions.clear();
+                g_hasDialogueActions.store(false, std::memory_order_relaxed);
                 return false;
             }
             REX::INFO("Hotkeys: native defaults hook installed");
@@ -136,4 +143,8 @@ namespace OSFSettings::NativeHotkeys
         return found != g_actions.end() ? &found->second : nullptr;
     }
 
+    bool HasDialogueActions() noexcept
+    {
+        return g_hasDialogueActions.load(std::memory_order_relaxed);
+    }
 }

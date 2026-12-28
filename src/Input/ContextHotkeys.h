@@ -26,7 +26,6 @@ namespace OSFSettings
         // Lock-free: true while any context is enabled or any claimed button is still held.
         bool HasInput() const { return m_hasInput.load(std::memory_order_relaxed); }
         void EnableRouting() { m_routing.store(true); }
-        bool RoutingAvailable() const { return m_routing.load(); }
         void ResetHeld();
         void ResetWorld();
     private:

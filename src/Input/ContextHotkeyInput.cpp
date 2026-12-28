@@ -3,7 +3,6 @@
 #include "HotkeyInputState.h"
 #include "NativeHotkeys.h"
 #include "Harness/TestHarness.h"
-#include "RE/B/BSFixedString.h"
 #include "RE/C/ControlMap.h"
 #include "REL/FHookStore.h"
 #include "REL/THook.h"
@@ -16,8 +15,8 @@ namespace OSFSettings::HotkeyInput
     namespace
     {
         // ControlMap::ApplyEnablePolicy (ID 124142) writes reason 4 to IDEvent::disabled when
-        // BSInputEnableManager's primary UserEvents group mask rejects the mapping (for example,
-        // DialogueMenu disables Movement). Other non-zero reasons (3 = text input,
+        // BSInputEnableManager's primary UserEvents group mask rejects the mapping.
+        // Other non-zero reasons (3 = text input,
         // 5 = StopContextProcessing, 6/7 = debounce/chord) must remain suppressed.
         constexpr std::uint8_t kDisabledByUserEvents = 4;
 
@@ -46,7 +45,7 @@ namespace OSFSettings::HotkeyInput
             return reason;
         }
 
-        bool ShouldEnableCallbackButton(const RE::ButtonEvent& button)
+        bool ShouldEnableDialogueButton(const RE::ButtonEvent& button)
         {
             if (button.deviceType != RE::InputEvent::DeviceType::kKeyboard &&
                 button.deviceType != RE::InputEvent::DeviceType::kGamepad) {
@@ -54,16 +53,11 @@ namespace OSFSettings::HotkeyInput
             }
             if (DisabledReason(button) != kDisabledByUserEvents) return false;
             const auto* action = NativeHotkeys::FindAction(button.strUserEvent);
-            if (!action || action->contextual || action->menu) return false;
-            const bool press = button.value > 0 && button.heldDownSecs == 0;
-            if (!press && !action->allowInDialogue) return false;
+            if (!action || !action->allowInDialogue || action->contextual || action->menu) return false;
             if (!action->IsVisible()) return false;
             auto& input = HotkeyInputState::Get();
             if (input.Blocked() || !input.HasListener(action->event)) return false;
-            const bool allowedPress = press && input.MovementLocksAllowHotkeys();
-            if (!allowedPress && !action->allowInDialogue) return false;
-            if (!GameplayInputAllowed()) return false;
-            return DialogueMenuOpen() ? action->allowInDialogue : allowedPress;
+            return GameplayInputAllowed() && DialogueMenuOpen();
         }
 
         void Translate(RE::ControlMap* map, RE::InputEvent* event)
@@ -90,7 +84,8 @@ namespace OSFSettings::HotkeyInput
                 }
             }
 
-            if (ShouldEnableCallbackButton(*button)) {
+            // HasDialogueActions is a lock-free check, so input costs nothing when no mod opts in.
+            if (NativeHotkeys::HasDialogueActions() && ShouldEnableDialogueButton(*button)) {
                 button->disabled = false;
             }
         }
