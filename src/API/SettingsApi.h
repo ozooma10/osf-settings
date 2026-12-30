@@ -42,6 +42,7 @@ namespace OSFSettings::API
         Status CompleteAction(Invocation invocation, bool succeeded, const char* message) noexcept override;
         Status GetLanguage(char* out, std::uint32_t capacity, std::uint32_t* required) noexcept override;
         Status SetContextHotkeyEnabled(const char* mod, const char* id, bool enabled) noexcept override;
+        Status Translate(const char* mod, const char* key, const char* english, char* out, std::uint32_t capacity, std::uint32_t* required) noexcept override;
 
     private:
         template <class T> Status Read(const char* mod, const char* key, T* out) noexcept;

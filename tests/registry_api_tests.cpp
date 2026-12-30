@@ -348,7 +348,10 @@ int main()
         std::filesystem::create_directories(localization / "de");
         Write(localization / "de/alpha.json", {{"version",1},{"title","Übersetzter Titel"},
             {"groups",{{"First group",{{"label","Allgemein"}}}}},
-            {"settings",{{"enabled",{{"label","Aktivieren"}}},{"mode",{{"optionLabels",{{"quiet","Leise"}}}}}}}});
+            {"settings",{{"enabled",{{"label","Aktivieren"}}},{"mode",{{"optionLabels",{{"quiet","Leise"}}}}}}},
+            {"text",{{"robbed","Der Angreifer nahm {0} Credits."}}}});
+        const auto robbed = [&] { return client.Translate("alpha", "robbed", "Your attacker took {0} credits.", 250); };
+        check(robbed() == "Your attacker took 250 credits.", "a mod's own text is English before the language is known");
         const auto beforeLocalization = notifications.full;
         backend.Localize(localization, "de");
         check(backend.HasPendingChanges(), "catalog publication invalidates early registry consumers");
@@ -360,6 +363,12 @@ int main()
             localized.mods[0]["groups"][0]["settings"][0]["label"] == "Aktivieren", "registry shares localized display fields and stable identities");
         check(localized.mods[0]["groups"][0]["settings"][3]["options"][1]["label"] == "Leise" &&
             localized.mods[0]["groups"][0]["settings"][3]["value"] == "quiet", "localized registry options retain stored values");
+        check(robbed() == "Der Angreifer nahm 250 Credits." && client.Translate("alpha", "later", "Later") == "Later" &&
+            client.Translate("nocatalog", "robbed", "Open") == "Open", "a mod's own text comes from its catalog, or stays English");
+        std::uint32_t required{};
+        check(client.Raw()->Translate("alpha", nullptr, "English", nullptr, 0, &required) == Status::InvalidArgument &&
+            client.Raw()->Translate("alpha", "robbed", nullptr, nullptr, 0, &required) == Status::InvalidArgument && required == 0,
+            "a translation needs a key and an English text");
         check(client.SetEnum("alpha", "mode", "Leise") == Status::InvalidValue, "translated labels are not accepted as enum values");
         backend.Localize(localization, "en");
         backend.DispatchChanges();

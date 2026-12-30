@@ -16,7 +16,7 @@ For mod authors, start with [Settings](docs/SETTINGS.md) to define a page and co
 <summary>additional integrations</summary>
 
 - [Menu launchers](docs/LAUNCHERS.md): add native menus or custom interfaces to the launch cards listing.
-- [Localization](docs/LOCALIZATION.md): Translate an existing mod with drop-in catalogs
+- [Localization](docs/LOCALIZATION.md): translate an existing mod with drop-in catalogs, or show your mod's own text in the player's language
 - [Runtime providers](docs/PROVIDERS.md): register settings with caller-owned persistence and observe key settings.
 
 </details>

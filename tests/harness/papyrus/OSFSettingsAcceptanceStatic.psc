@@ -23,6 +23,7 @@ Function ReadValues() Global
     Bool ok = OSFSettings.GetBool("osfacceptance", "enabled") && OSFSettings.GetInt("osfacceptance", "count") == 7
     ok = OSFSettings.GetFloat("osfacceptance", "volume") > 0.64 && ok
     ok = OSFSettings.GetEnum("osfacceptance", "mode") == "quiet" && ok
+    ok = OSFSettings.Translate("osfacceptance", "robbed", "{1} took {0} credits.", 7, "Bandit") == "Bandit took 7 credits." && ok
     OSFSettingsAcceptanceProbe.Record("static", "read", "caption", OSFSettings.GetString("osfacceptance", "caption"), ok)
 EndFunction
 Function InspectFixture() Global

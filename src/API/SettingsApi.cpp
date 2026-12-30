@@ -171,6 +171,18 @@ namespace OSFSettings::API
         return CopyOut(Localization::Get()->Language(), out, capacity, required);
     }
 
+    Status SettingsApi::Translate(const char* mod, const char* key, const char* english, char* out, std::uint32_t capacity, std::uint32_t* required) noexcept
+    {
+        if (!mod || !key || !english || !required || (!out && capacity)) return Status::InvalidArgument;
+        try {
+            const auto translation = Localization::Get()->Translate(mod, key, english);
+            if (!translation.problem.empty()) REX::WARN("Localization {}", translation.problem);
+            return CopyOut(translation.text, out, capacity, required);
+        } catch (...) {
+            return Status::InternalError;
+        }
+    }
+
     Status SettingsApi::ReadRegistry(const char* mod, RegistryFn callback, void* context) noexcept
     {
         if (!callback || (mod && !IsValidModId(mod))) return Status::InvalidArgument;

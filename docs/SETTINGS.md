@@ -295,6 +295,14 @@ status = settings.ResetMod("mymod");
 Check each returned `Status`. `Ok` means success, including an unchanged value; writes and resets are already saved. Failed writes preserve the previous value.
 Common errors are `NotReady`, `UnknownMod`, `UnknownSetting`, `TypeMismatch`, `InvalidValue`, and `SaveFailed`. All statuses and raw buffer signatures are in [the header](../sdk/OSFSettings.h).
 
+### Translate your own text
+
+```cpp
+std::string text = settings.Translate("mymod", "robbed", "Your attacker took {0} credits.", taken);
+```
+
+Returns your mod's text in the game's language, or the English text you pass. See [Localization](LOCALIZATION.md#your-mods-own-text).
+
 ### Watch for changes
 
 Subscribe before your first read if the mod needs live updates:
@@ -354,6 +362,14 @@ Bool saved = OSFSettings.SetBool("mymod", "enabled", !enabled)
 - Writes/resets return `true` when saved; failure leaves the old value unchanged. Check the result; failures are logged in `OSF Settings.log`.
 - IDs, keys, and enum options use the schema's exact spelling. Enums and strings are distinct types. There are no Papyrus `GetKey` / `SetKey` functions.
 - Papyrus integers are 32-bit and floats are single precision. Reads that overflow return the fallback; float precision may be reduced.
+
+### Show translated text
+
+```papyrus
+Debug.Notification(OSFSettings.Translate("mymod", "robbed", "Your attacker took {0} credits.", taken))
+```
+
+Shows your mod's text in the game's language, or the English text you pass. See [Localization](LOCALIZATION.md#your-mods-own-text).
 
 See the [instance](../examples/papyrus/OSFSettingsExample.psc) and [Global](../examples/papyrus/OSFSettingsExampleGlobal.psc) examples, with their [schema](../examples/papyrus/papyrusexample.json), for all value types, hotkeys, and action callbacks.
 

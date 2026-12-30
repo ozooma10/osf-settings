@@ -1,7 +1,11 @@
 // OSF Settings native service.
 #pragma once
 
+#include <charconv>
+#include <cstddef>
 #include <cstdint>
+#include <format>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <limits>
@@ -11,10 +15,12 @@ namespace OSFSettings::API
 {
     // Packed major.minor ABI versions, independent of the plugin release version.
     // The initial contract stays at 1.0 until launch. After launch, existing slots, signatures and status values are frozen; additions require a minor bump.
-    inline constexpr std::uint32_t kVersion = 0x00010001u;
+    inline constexpr std::uint32_t kVersion = 0x00010002u;
     inline constexpr std::uint32_t kBaseVersion = 0x00010000u;
     // 1.1 adds SetContextHotkeyEnabled and Status::Unavailable.
     inline constexpr std::uint32_t kContextHotkeysVersion = 0x00010001u;
+    // 1.2 adds Translate.
+    inline constexpr std::uint32_t kTranslateVersion = 0x00010002u;
     inline constexpr wchar_t kModuleName[] = L"OSFSettings.dll";
     inline constexpr char kRequestExportName[] = "OSFSettings_RequestAPI";
     inline constexpr std::uint32_t kUnboundKey = 0xFF; // Allowed only when the schema permits unbinding.
@@ -137,6 +143,10 @@ namespace OSFSettings::API
         // and off when that ends. Register its callback with RegisterHotkey. Contexts start off and clear when a save
         // loads. Unavailable: the input hook did not install on this game version.
         virtual Status SetContextHotkeyEnabled(const char* mod, const char* id, bool enabled) noexcept = 0;
+
+        // ABI 1.2. The mod's own text in the game's language, or english when no catalog has a translation that fits.
+        // Client::Translate also fills in values.
+        virtual Status Translate(const char* mod, const char* key, const char* english, char* out, std::uint32_t capacity, std::uint32_t* required) noexcept = 0;
 
     protected:
         ~ISettings() = default;
@@ -301,7 +311,41 @@ namespace OSFSettings::API
             return ReadText(out, [&](char* data, std::uint32_t capacity, std::uint32_t* required) { return GetLanguage(data, capacity, required); });
         }
 
+        // The mod's own text in the game's language, with {0}, {1}... replaced by the values:
+        //     settings.Translate("mymod", "robbed", "Your attacker took {0} credits.", taken)
+        // Translations are the "text" entries of translations/<language>/<mod>.json. Without one, or with OSF Settings
+        // missing or older than ABI 1.2, this returns the English text. Call it when showing the text: the game's
+        // language is not known while plugins load.
+        template <class... Values>
+        [[nodiscard]] std::string Translate(const char* mod, const char* key, const char* english, const Values&... values) const
+        {
+            std::string text;
+            const auto read = [&](char* out, std::uint32_t capacity, std::uint32_t* required) { return m_api->Translate(mod, key, english, out, capacity, required); };
+            if (!Has(kTranslateVersion) || ReadText(text, read) != Status::Ok) text = english;
+            if constexpr (sizeof...(values) != 0) text = Fill(text, { std::format("{}", values)... });
+            return text;
+        }
+
     private:
+        // Values are inserted as they are. A placeholder without a value stays visible.
+        static std::string Fill(std::string_view text, std::initializer_list<std::string> values)
+        {
+            std::string result;
+            while (!text.empty()) {
+                const auto* const end = text.data() + text.size();
+                std::size_t index{};
+                const auto number = text.front() == '{' ? std::from_chars(text.data() + 1, end, index) : std::from_chars_result{ end, std::errc::invalid_argument };
+                if (number.ec == std::errc{} && number.ptr != end && *number.ptr == '}' && index < values.size()) {
+                    result += values.begin()[index];
+                    text.remove_prefix(number.ptr + 1 - text.data());
+                } else {
+                    result += text.front();
+                    text.remove_prefix(1);
+                }
+            }
+            return result;
+        }
+
         // Grows a buffer until the text fits; out changes only on Ok.
         template <class Read>
         static Status ReadText(std::string& out, Read read) noexcept

@@ -4,6 +4,7 @@
 #include "Values.h"
 #include "Actions.h"
 #include "Issues.h"
+#include "API/SettingsApi.h"
 #include <charconv>
 #include "RE/B/BSScriptUtil.h"
 #include "RE/E/Events.h"
@@ -105,6 +106,13 @@ namespace OSFSettings::Papyrus
         }
         String GetString(VM&, std::uint32_t, std::monostate, String mod, String key, String fallback) { 
             return String(Access().Read("GetString", mod.c_str(), key.c_str(), std::string(fallback.c_str()))); 
+        }
+
+        String Translate(VM&, std::uint32_t, std::monostate, String mod, String key, String english, String value0, String value1, String value2, String value3)
+        {
+            API::Client client;
+            client.Attach(&API::SettingsApi::Get());
+            return String(client.Translate(mod.c_str(), key.c_str(), english.c_str(), value0.c_str(), value1.c_str(), value2.c_str(), value3.c_str()));
         }
 
         bool SetBool(VM&, std::uint32_t, std::monostate, String mod, String key, bool value) { 
@@ -230,6 +238,7 @@ namespace OSFSettings::Papyrus
             vm.BindNativeMethod(Script, "GetFloat", &GetFloat, false, false);
             vm.BindNativeMethod(Script, "GetEnum", &GetEnum, false, false);
             vm.BindNativeMethod(Script, "GetString", &GetString, false, false);
+            vm.BindNativeMethod(Script, "Translate", &Translate, false, false);
             vm.BindNativeMethod(Script, "SetBool", &SetBool, false, false);
             vm.BindNativeMethod(Script, "SetInt", &SetInt, false, false);
             vm.BindNativeMethod(Script, "SetFloat", &SetFloat, false, false);

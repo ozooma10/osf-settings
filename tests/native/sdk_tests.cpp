@@ -71,6 +71,19 @@ namespace
             Status ReadRegistry(const char*, RegistryFn, void*) noexcept override { return Status::NotReady; }
             Status RegisterAction(const char*, const char*, ActionFn, void*) noexcept override { return Status::NotReady; }
             Status CompleteAction(Invocation, bool, const char*) noexcept override { return Status::NotReady; }
+            std::string translation{ "{1} nahm {0} Credits." };
+            Status translateStatus{ Status::Ok };
+            int translateCalls{};
+            Status Translate(const char*, const char*, const char*, char* out, std::uint32_t capacity, std::uint32_t* required) noexcept override
+            {
+                ++translateCalls;
+                if (translateStatus != Status::Ok) return translateStatus;
+                *required = static_cast<std::uint32_t>(translation.size() + 1);
+                if (!out || capacity < *required) return Status::BufferTooSmall;
+                translation.copy(out, translation.size());
+                out[translation.size()] = '\0';
+                return Status::Ok;
+            }
             int contextCalls{};
             Status SetContextHotkeyEnabled(const char*, const char*, bool) noexcept override { ++contextCalls; return Status::Ok; }
             Status GetLanguage(char* out, std::uint32_t capacity, std::uint32_t* required) noexcept override
@@ -137,6 +150,25 @@ namespace
         provider.language = "ptbr";
         Check(client.Attach(&provider, kBaseVersion) && client.GetLanguage(language) == Status::Ok && language == "ptbr",
             "SDK language reads use the current 1.0 contract and exclude the terminating NUL");
+
+        const auto robbed = [&] { return client.Translate("learning", "robbed", "{1} took {0} credits.", 250, "Bandit"); };
+        client.Attach(nullptr);
+        Check(robbed() == "Bandit took 250 credits.", "a detached client shows the English text with its values");
+        Check(client.Attach(&provider, kContextHotkeysVersion) && robbed() == "Bandit took 250 credits." && provider.translateCalls == 0,
+            "a 1.1 service lacks the translate slot, so the client never calls it");
+        Check(client.Attach(&provider, kTranslateVersion) && robbed() == "Bandit nahm 250 Credits.", "a 1.2 service supplies the translation");
+        provider.translateStatus = Status::InternalError;
+        Check(robbed() == "Bandit took 250 credits.", "a failed translation shows the English text");
+        provider.translateStatus = Status::Ok;
+        const auto fill = [&](const char* text, const auto&... values) {
+            provider.translation = text;
+            return client.Translate("learning", "text", "English", values...);
+        };
+        Check(fill("Öffnen") == "Öffnen" && fill("") == "" && fill("{0} {") == "{0} {", "a text without values stays as it is");
+        Check(fill("{0}/{0}", 1.5f) == "1.5/1.5" && fill("{0}", std::string("text")) == "text" && fill("{0}", std::string_view("view")) == "view",
+            "numbers and strings fill repeated placeholders");
+        Check(fill("{0}{1}", "{1}", "{0}") == "{1}{0}", "placeholders inside values are not replaced");
+        Check(fill("{0} {1} {name} {} {-1} {0", 5) == "5 {1} {name} {} {-1} {0", "placeholders without a value stay visible");
 
         Check(!client.Attach(&provider, 0x00020000u) && !client && !client.Raw() && client.Version() == 0,
             "incompatible SDK attachment clears an existing service");
