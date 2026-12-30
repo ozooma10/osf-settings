@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <atomic>
 #include <fstream>
+#include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <nlohmann/json.hpp>
 
@@ -28,6 +30,12 @@ namespace OSFSettings::Localization
                 i = end;
             }
             return result;
+        }
+
+        bool SamePlaceholders(std::string_view left, std::string_view right)
+        {
+            const auto isPlain = [](std::string_view text) { return text.find_first_of("{}") == text.npos; };
+            return (isPlain(left) && isPlain(right)) || Placeholders(left) == Placeholders(right);
         }
 
         bool ValidText(const Json& value, bool multiline, bool empty)
@@ -230,6 +238,24 @@ namespace OSFSettings::Localization
                 }
             }
 
+            // By folded key.
+            Messages OwnText(const Json& document)
+            {
+                Messages result;
+                const auto entries = document.find("text");
+                if (entries == document.end()) return result;
+                if (!entries->is_object()) {
+                    Error("text");
+                    return result;
+                }
+                for (const auto& [key, value] : entries->items()) {
+                    if (key.empty() || !ValidText(value, true, false) || !result.emplace(FoldAscii(key), value.get<std::string>()).second) {
+                        Error("text/" + key);
+                    }
+                }
+                return result;
+            }
+
             void Interface(const Json& document, std::string_view mod, Messages& ui)
             {
                 if (auto messages = document.find("ui"); messages != document.end()) {
@@ -293,49 +319,104 @@ namespace OSFSettings::Localization
 
     struct Catalog::Overlays : std::map<std::string, std::vector<Json>, std::less<>> {};
 
+    struct Catalog::Texts
+    {
+        struct File
+        {
+            std::string language;
+            Messages messages;
+        };
+        std::map<std::string, std::vector<File>, std::less<>> mods; // English first.
+        std::mutex reportedMutex;
+        std::set<std::pair<std::string, std::string>> reported; // Mod and key of the problems the log already has.
+    };
+
     Catalog::Catalog() : m_ui(Json::parse(English).at("ui").get<Messages>()) {}
 
     Catalog::Catalog(const std::filesystem::path& directory, std::string_view language, std::span<const ModSettings> mods) : Catalog()
     {
         m_language = NormalizeLanguage(language);
         m_overlays = std::make_shared<Overlays>();
+        m_texts = std::make_shared<Texts>();
         // Validate against the schemas registered now; Apply re-resolves every entry against the live schema.
         std::map<std::string_view, const ModSchema*, std::less<>> schemas;
         for (const auto& mod : mods) schemas.try_emplace(mod.schema.id, &mod.schema);
         // Interface messages must work even when the OSF hotkey schema is absent.
         const ModSchema interfaceSchema{ .id = "osfsettings" };
         const bool interfaceOnly = schemas.try_emplace(interfaceSchema.id, &interfaceSchema).second;
-        for (const auto& locale : m_language == "en" ? std::vector<std::string>{ "en" } : std::vector<std::string>{ "en", m_language }) {
-            for (auto& [id, schema] : schemas) {
-                const auto file = directory / locale / (std::string(id) + ".json");
-                try {
-                    if (!std::filesystem::exists(file)) continue;
-                    std::ifstream input(file, std::ios::binary);
-                    if (!input) { m_errors.push_back({ file, "cannot open translation catalog" }); continue; }
-                    std::vector<std::set<std::string>> keys;
-                    auto document = Json::parse(input, [&](int depth, Json::parse_event_t event, Json& value) {
-                        if (event == Json::parse_event_t::object_start) {
-                            if (keys.size() <= static_cast<std::size_t>(depth + 1)) keys.resize(depth + 2);
-                            keys[depth + 1].clear();
-                        } else if (event == Json::parse_event_t::key && !keys[depth].insert(value.get<std::string>()).second) {
-                            throw std::runtime_error("duplicate translation field: " + value.get<std::string>());
-                        }
-                        return true;
-                    });
-                    if (!document.is_object()) { m_errors.push_back({ file, "translation catalog must be an object" }); continue; }
-                    if (document.contains("version") && (!document["version"].is_number_integer() || document["version"] != 1)) {
-                        m_errors.push_back({ file, "translation version must be integer 1" }); continue;
+        // A mod without a settings page has no schema, only text of its own.
+        const auto load = [&](const std::string& locale, std::string_view id, const ModSchema* schema) {
+            const auto file = directory / locale / (std::string(id) + ".json");
+            try {
+                if (!std::filesystem::exists(file)) return;
+                std::ifstream input(file, std::ios::binary);
+                if (!input) { m_errors.push_back({ file, "cannot open translation catalog" }); return; }
+                std::vector<std::set<std::string>> keys;
+                auto document = Json::parse(input, [&](int depth, Json::parse_event_t event, Json& value) {
+                    if (event == Json::parse_event_t::object_start) {
+                        if (keys.size() <= static_cast<std::size_t>(depth + 1)) keys.resize(depth + 2);
+                        keys[depth + 1].clear();
+                    } else if (event == Json::parse_event_t::key && !keys[depth].insert(value.get<std::string>()).second) {
+                        throw std::runtime_error("duplicate translation field: " + value.get<std::string>());
                     }
-                    Overlay overlay{ file, &m_errors };
-                    overlay.Fields(document, { "version", "title", "description", "groups", "settings", "hotkeys", "actions", "ui" }, "");
-                    overlay.Interface(document, id, m_ui);
-                    if (interfaceOnly && id == "osfsettings") continue;
-                    document.erase("ui");
-                    overlay.Validate(document, *schema);
-                    (*m_overlays)[std::string(id)].push_back(std::move(document));
-                } catch (const std::exception& error) { m_errors.push_back({ file, error.what() }); }
+                    return true;
+                });
+                if (!document.is_object()) { m_errors.push_back({ file, "translation catalog must be an object" }); return; }
+                if (document.contains("version") && (!document["version"].is_number_integer() || document["version"] != 1)) {
+                    m_errors.push_back({ file, "translation version must be integer 1" }); return;
+                }
+                Overlay overlay{ file, &m_errors };
+                m_texts->mods[std::string(id)].push_back({ locale, overlay.OwnText(document) });
+                if (!schema) return;
+                overlay.Fields(document, { "version", "title", "description", "groups", "settings", "hotkeys", "actions", "text", "ui" }, "");
+                overlay.Interface(document, id, m_ui);
+                if (interfaceOnly && id == "osfsettings") return;
+                document.erase("text");
+                document.erase("ui");
+                overlay.Validate(document, *schema);
+                (*m_overlays)[std::string(id)].push_back(std::move(document));
+            } catch (const std::exception& error) { m_errors.push_back({ file, error.what() }); }
+        };
+        for (const auto& locale : m_language == "en" ? std::vector<std::string>{ "en" } : std::vector<std::string>{ "en", m_language }) {
+            for (const auto& [id, schema] : schemas) load(locale, id, schema);
+            try {
+                std::error_code ignored; // Most languages have no directory.
+                for (const auto& entry : std::filesystem::directory_iterator(directory / locale, ignored)) {
+                    const auto name = entry.path().filename().u8string();
+                    const auto file = FoldAscii({ reinterpret_cast<const char*>(name.data()), name.size() });
+                    if (!file.ends_with(".json")) continue;
+                    const auto id = std::string_view(file).substr(0, file.size() - 5);
+                    if (IsValidModId(id) && !schemas.contains(id)) load(locale, id, nullptr);
+                }
+            } catch (const std::exception& error) { m_errors.push_back({ directory / locale, error.what() }); }
+        }
+    }
+
+    Translation Catalog::Translate(std::string_view mod, std::string_view key, std::string_view english) const
+    {
+        Translation result{ .text = std::string(english) };
+        if (!m_texts) return result;
+        const auto files = m_texts->mods.find(FoldAscii(mod));
+        if (files == m_texts->mods.end()) return result;
+        const auto id = FoldAscii(key);
+        const Texts::File* incomplete{};
+        for (const auto& file : files->second | std::views::reverse) {
+            const auto found = file.messages.find(id);
+            if (found != file.messages.end() && SamePlaceholders(found->second, english)) {
+                result.text = found->second;
+                break;
+            }
+            // An English catalog only needs the texts it rewords.
+            if (!incomplete && (found != file.messages.end() || file.language != "en")) incomplete = &file;
+        }
+        if (incomplete) {
+            std::scoped_lock lock(m_texts->reportedMutex);
+            if (m_texts->reported.emplace(files->first, id).second) {
+                result.problem = incomplete->language + "/" + files->first + ".json: text/" + std::string(key) +
+                    (incomplete->messages.contains(id) ? " needs the placeholders of the English text: " : " is missing: ") + std::string(english);
             }
         }
+        return result;
     }
 
     void Catalog::Apply(ModSchema& schema) const

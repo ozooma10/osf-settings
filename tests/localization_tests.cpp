@@ -156,6 +156,41 @@ int main()
         unversioned.Apply(translated);
         check(unversioned.Errors().empty() && translated.title == "Ohne Version", "missing version defaults to 1");
 
+        write("de", "example", {{"title","Deutsch"},{"text",{{"jumpThrough","Hindurchspringen"},{"robbed","{1} nahm {0} Credits."},
+            {"count","{0} von {1}"},{"broken","Zahl {0"},{"empty",""},{"number",5}}}});
+        write("en", "example", {{"text",{{"reworded","Better English"},{"count","{0}/{1}"}}}});
+        write("de", "nopage", {{"settings",{{"unregistered",{{"label","Ignoriert"}}}}},{"text",{{"open","Öffnen"}}}});
+        write("de", "pageonly", {{"title","Nur die Seite"}});
+        Localization::Catalog texts(root, "de", mods);
+        check(texts.Errors().size() == 2, "empty and non-string texts report diagnostics, and a mod without a page reports no unknown fields");
+        const auto text = [&](std::string_view id, std::string_view key, std::string_view source) { return texts.Translate(id, key, source).text; };
+        check(text("example", "jumpThrough", "Jump through") == "Hindurchspringen", "a mod's own text is translated");
+        check(text("EXAMPLE", "JUMPTHROUGH", "Jump through") == "Hindurchspringen", "Papyrus casing of the mod and key still matches");
+        check(text("nopage", "open", "Open") == "Öffnen", "a mod without a settings page has its own text");
+        check(text("example", "robbed", "{0} credits taken by {1}.") == "{1} nahm {0} Credits.", "a translation may reorder placeholders");
+        check(text("example", "robbed", "{0} credits taken.") == "{0} credits taken.", "a translation with other placeholders is not used");
+        check(text("example", "count", "{0} of {1}") == "{0} von {1}" && text("example", "count", "{name}") == "{name}", "no catalog text fits other placeholders");
+        check(text("example", "broken", "Number {0}") == "Number {0}" && text("example", "broken", "Number") == "Number", "a malformed placeholder is not used");
+        check(text("example", "empty", "Empty") == "Empty" && text("example", "number", "Number") == "Number", "rejected texts use the source text");
+        check(text("example", "reworded", "English") == "Better English", "the English catalog is used where the language has no text");
+        check(text("missing", "open", "Open") == "Open" && text("", "", "") == "", "a mod without a catalog uses its source text");
+
+        Localization::Catalog reported(root, "de", mods);
+        check(reported.Translate("example", "jumpThrough", "Jump through").problem.empty(), "a translated text has nothing to report");
+        check(reported.Translate("example", "later", "Later").problem == "de/example.json: text/later is missing: Later", "a missing text names the file and the source text");
+        check(reported.Translate("example", "LATER", "Later").problem.empty(), "a missing text is reported once");
+        check(reported.Translate("example", "robbed", "{0} credits").problem == "de/example.json: text/robbed needs the placeholders of the English text: {0} credits",
+            "other placeholders are reported");
+        check(reported.Translate("example", "reworded", "English").problem == "de/example.json: text/reworded is missing: English",
+            "falling back to the English catalog still reports the missing translation");
+        check(reported.Translate("pageonly", "open", "Open").problem == "de/pageonly.json: text/open is missing: Open", "a catalog without own text is incomplete");
+        check(reported.Translate("missing", "open", "Open").problem.empty(), "a mod nobody has translated is not reported");
+        Localization::Catalog englishTexts(root, "en", mods);
+        check(englishTexts.Translate("example", "later", "Later").problem.empty() && englishTexts.Translate("example", "count", "{0} of {1}").text == "{0}/{1}",
+            "an English catalog only needs the texts it rewords");
+        check(Localization::Catalog().Translate("example", "jumpThrough", "Jump through").text == "Jump through", "text is English before the language is known");
+        std::filesystem::remove(root / "en/example.json");
+
         write("en", "osfsettings", {{"version",1},{"hotkeys",{{"openMenu",{{"label","Open mod settings"}}}}}});
         Localization::Catalog interfaceOnly(root, "en", mods);
         check(interfaceOnly.Errors().empty(), "OSF schema translations are ignored when only the interface is installed");
