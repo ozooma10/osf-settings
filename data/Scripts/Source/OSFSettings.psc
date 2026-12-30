@@ -12,7 +12,7 @@ Float Function GetFloat(String modId, String key, Float fallback = 0.0) Global N
 String Function GetEnum(String modId, String key, String fallback = "") Global Native
 String Function GetString(String modId, String key, String fallback = "") Global Native
 
-; Your mod's own text in the game's language, with {0} to {3} replaced by the values. Needs an OSF Settings release after 1.4.1.
+; Your mod's own text in the game's language, with {0} to {3} replaced by the values. Needs OSF Settings 1.5.0.
 ;     Debug.Notification(OSFSettings.Translate("mymod", "robbed", "Your attacker took {0} credits.", taken))
 ; Translations are the "text" entries of translations/<language>/<modId>.json. Without one you get the English text.
 String Function Translate(String modId, String key, String english, String value0 = "", String value1 = "", String value2 = "", String value3 = "") Global Native

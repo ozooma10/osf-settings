@@ -1,4 +1,4 @@
-OSF Settings 1.4.1 - Native MCM and Keybindings
+OSF Settings 1.5.0 - Native MCM and Keybindings
 
 Requirements: Starfield 1.16.244.0 (Steam), matching SFSE, and Address Library
 for SFSE Plugins with the 1.16.244.0 database (v21). OSF UI and WebView2 are
@@ -23,7 +23,8 @@ No ESM/ESP activation is required for the framework itself.
 OSF follows the game's language at startup. English and Japanese are included.
 Separate translation mods can provide UTF-8 JSON catalogs in
 SFSE/Plugins/OSF/Settings/translations/<language>/<modId>.json without changing a mod's
-schema. Restart after changing language or installing translations. The source
+schema. Restart after changing language or installing translations. The same files
+can translate notifications and prompts of mods that support it. The source
 repository's docs/LOCALIZATION.md describes the format and fallback rules.
 
 The menu includes Default (the original OSF Settings colors), Light (cream and teal),

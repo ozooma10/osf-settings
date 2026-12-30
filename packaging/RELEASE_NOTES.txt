@@ -1,15 +1,18 @@
-OSF Settings 1.4.1
+OSF Settings 1.5.0
 
-- Fixed mod hotkeys that stopped working when a scene locked player
-  movement in third person or vanity camera. Movement stays locked and
-  active scene controls still take priority.
-- Fixed a startup failure when another program had the Settings log open.
-  Settings can now use a numbered log file instead.
+- Mods can now show their own texts, such as notifications and prompts, in
+  the game's language. The translations are in the same files as those of the
+  settings pages, so anyone can add a language without a new build of the mod.
+  Without a translation, the text stays in English.
 
 Replace the previous OSF Settings installation and restart Starfield.
 Keep your existing settings and keybindings. No mod updates or rebinding
 are required.
 
-For mod authors, disabling movement alone now leaves regular hotkeys active.
-Use a hotkey block when a view needs exclusive input. Dialogue still requires
-allowInDialogue. The native API, Papyrus API and schema version are unchanged.
+For mod authors: call Translate from C++ or Papyrus with an ID and the English
+text, and put translations under "text" in translations/<language>/<modId>.json.
+It also works without a settings page. The native API is now 1.2 and mods built
+for older versions remain compatible. With OSF Settings 1.4.1 or older, C++ mods
+show their English text, but Papyrus mods show an empty message. Papyrus mods
+should therefore declare "osfsettings": "1.5.0" in dependencies. The schema
+version is unchanged. See docs/LOCALIZATION.md.

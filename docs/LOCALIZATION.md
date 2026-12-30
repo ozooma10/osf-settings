@@ -75,10 +75,10 @@ There is nothing to declare and nothing to check. You always get a text to show:
 - If a catalog exists for the player's language but lacks a text, `OSF Settings.log` names the file, the ID and the English text, once each. Translators can play the mod to find what is left.
 - An `en` catalog can reword the English text without a new build of the mod.
 
-`Translate` needs an OSF Settings release after 1.4.1. In C++ an older or missing OSF Settings gives you the English text, values included. In Papyrus the function does not exist there and the message stays empty. Papyrus mods should ask for that release in their settings schema, so Mod Issues tells the player to update:
+`Translate` needs OSF Settings 1.5.0. In C++ an older or missing OSF Settings gives you the English text, values included. In Papyrus the function does not exist there and the message stays empty. Papyrus mods should ask for that release in their settings schema, so Mod Issues tells the player to update:
 
 ```json
-"dependencies": { "osfsettings": "1.4.2" }
+"dependencies": { "osfsettings": "1.5.0" }
 ```
 
 See the complete example: a [schema](../examples/localization/schemas/localization-example.json) and its [German catalog](../examples/localization/translations/de/localization-example.json).
